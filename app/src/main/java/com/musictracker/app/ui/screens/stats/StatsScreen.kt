@@ -315,7 +315,7 @@ private fun ShareActionSheet(
     }
 }
 
-private val RANKED_CARD_MIN_HEIGHT = 388.dp
+private val RANKED_CARD_MIN_HEIGHT = 448.dp
 
 @Composable
 fun StatsScreenContent(

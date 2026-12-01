@@ -318,288 +318,114 @@ fun GenresBreakdownCard(
     val totalMs = remember(genres) {
         genres.sumOf { it.totalListenedMs }.coerceAtLeast(1L)
     }
-
-    val slices = remember(genres, totalMs, palette) {
-        var cursor = -90f
-        genres.mapIndexed { index, stat ->
-            val share = (stat.totalListenedMs.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-            val sweep = share * 360f
-            val slice = DonutSliceGeometry(
-                index = index,
-                stat = stat,
-                share = share,
-                startAngle = cursor,
-                sweepAngle = sweep,
-                color = palette[index % palette.size]
-            )
-            cursor += sweep
-            slice
-        }
+    val maxListenedMs = remember(genres) {
+        genres.maxOfOrNull { it.totalListenedMs }?.coerceAtLeast(1L) ?: 1L
     }
-
-    var selectedIndex by remember(genres) { mutableStateOf<Int?>(null) }
-    var hasEntered by remember(genres) { mutableStateOf(accessibility.reduceMotion) }
-
-    LaunchedEffect(genres, accessibility.reduceMotion) {
-        hasEntered = true
-    }
-
-    val sweepProgress by animateFloatAsState(
-        targetValue = if (hasEntered) 1f else 0f,
-        animationSpec = LiquidGlassMotion.fluidSpec(accessibility.reduceMotion),
-        label = "genre_donut_sweep"
-    )
-
-    val animatedSliceStrokes = slices.map { slice ->
-        val isSelected = selectedIndex == slice.index
-        animateFloatAsState(
-            targetValue = if (isSelected) 28f else 22f,
-            animationSpec = LiquidGlassMotion.fluidSpec(accessibility.reduceMotion),
-            label = "genre_slice_stroke_${slice.index}"
-        ).value.dp
-    }
-
-    val animatedSliceOffsets = slices.map { slice ->
-        val isSelected = selectedIndex == slice.index
-        animateFloatAsState(
-            targetValue = if (isSelected) 4f else 0f,
-            animationSpec = LiquidGlassMotion.fluidSpec(accessibility.reduceMotion),
-            label = "genre_slice_offset_${slice.index}"
-        ).value.dp
-    }
-
-    val activeSlice = selectedIndex?.let { slices.getOrNull(it) } ?: slices.first()
-    val isSliceSelected = selectedIndex != null
 
     StandardMaterialCard(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(16.dp)
+        contentPadding = PaddingValues(vertical = 8.dp)
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier.size(148.dp),
-                contentAlignment = Alignment.Center
+        genres.forEachIndexed { index, stat ->
+            val sharePercent = ((stat.totalListenedMs.toFloat() / totalMs.toFloat()) * 100f)
+                .roundToInt()
+                .coerceIn(0, 100)
+            val ratio = (stat.totalListenedMs.toFloat() / maxListenedMs.toFloat())
+                .coerceIn(0.04f, 1f)
+            val animatedRatio by animateFloatAsState(
+                targetValue = ratio,
+                animationSpec = LiquidGlassMotion.fluidSpec(accessibility.reduceMotion),
+                label = "genre_bar_ratio_$index"
+            )
+            val accentColor = palette[index % palette.size]
+            val artistLabel = if (stat.uniqueArtistCount == 1) "1 artist" else "${stat.uniqueArtistCount} artists"
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(slices) {
-                            detectTapGestures { tapOffset ->
-                                val centerX = size.width / 2f
-                                val centerY = size.height / 2f
-                                val dx = tapOffset.x - centerX
-                                val dy = tapOffset.y - centerY
-                                val dist = hypot(dx, dy)
-                                val outerR = minOf(size.width, size.height) / 2f
-                                val innerR = outerR * 0.42f
-                                if (dist in innerR..outerR) {
-                                    // Convert atan2 angle to match Canvas arc angles starting at -90 deg
-                                    val rawDeg = (atan2(dy.toDouble(), dx.toDouble()) * 180.0 / PI).toFloat()
-                                    val fromTopDeg = (rawDeg + 90f + 360f) % 360f
-                                    val hit = slices.firstOrNull { s ->
-                                        val sStart = (s.startAngle + 90f + 360f) % 360f
-                                        val sEnd = sStart + s.sweepAngle
-                                        fromTopDeg >= sStart && fromTopDeg <= sEnd
-                                    }
-                                    if (hit != null) {
-                                        selectedIndex = if (selectedIndex == hit.index) null else hit.index
-                                    }
-                                } else if (dist < innerR) {
-                                    selectedIndex = null
-                                }
-                            }
-                        }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    val baseRadius = (minOf(size.width, size.height) / 2f) - 24.dp.toPx()
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val gapPx = 2.dp.toPx()
-                    val angularGapDeg = if (slices.size > 1 && baseRadius > 0f) {
-                        ((gapPx / baseRadius) * (180.0 / PI)).toFloat().coerceAtMost(4f)
-                    } else {
-                        0f
+                    Box(
+                        modifier = Modifier.width(34.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "#${index + 1}",
+                            style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                            color = if (index == 0) colors.accentAmber else colors.labelTertiary
+                        )
                     }
 
-                    // Subtle background track ring
-                    drawCircle(
-                        color = colors.controlTrackFill.copy(alpha = 0.45f),
-                        radius = baseRadius,
-                        center = center,
-                        style = Stroke(width = 25.dp.toPx())
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(CircleShape)
+                            .background(accentColor)
                     )
 
-                    slices.forEachIndexed { idx, slice ->
-                        val strokePx = animatedSliceStrokes[idx].toPx()
-                        val radialPopPx = animatedSliceOffsets[idx].toPx()
-                        val drawnSweep = (slice.sweepAngle * sweepProgress - angularGapDeg)
-                            .coerceAtLeast(0f)
-                        if (drawnSweep <= 0.1f) return@forEachIndexed
-
-                        val drawStart = slice.startAngle + (angularGapDeg / 2f)
-                        val midRad = Math.toRadians((drawStart + drawnSweep / 2f).toDouble())
-                        val sliceCenter = Offset(
-                            x = center.x + (cos(midRad) * radialPopPx).toFloat(),
-                            y = center.y + (sin(midRad) * radialPopPx).toFloat()
-                        )
-                        val arcTopLeft = Offset(
-                            x = sliceCenter.x - baseRadius,
-                            y = sliceCenter.y - baseRadius
-                        )
-                        val arcSize = Size(baseRadius * 2f, baseRadius * 2f)
-                        val dimFactor = if (selectedIndex != null && selectedIndex != idx) 0.42f else 1f
-
-                        drawArc(
-                            color = slice.color.copy(alpha = dimFactor),
-                            startAngle = drawStart,
-                            sweepAngle = drawnSweep,
-                            useCenter = false,
-                            topLeft = arcTopLeft,
-                            size = arcSize,
-                            style = Stroke(
-                                width = strokePx,
-                                cap = StrokeCap.Butt
-                            )
-                        )
-                    }
-                }
-
-                // Center callout with smooth AnimatedContent cross-fade
-                AnimatedContent(
-                    targetState = Triple(activeSlice, isSliceSelected, totalMs),
-                    transitionSpec = {
-                        if (accessibility.reduceMotion) {
-                            fadeIn() togetherWith fadeOut()
-                        } else {
-                            (fadeIn() + scaleIn(initialScale = 0.92f)) togetherWith fadeOut()
-                        }
-                    },
-                    label = "genre_donut_center"
-                ) { (slice, explicitSelection, totalDurationMs) ->
-                    val sharePercent = (slice.share * 100f).roundToInt().coerceIn(0, 100)
                     Column(
-                        modifier = Modifier
-                            .width(126.dp)
-                            .padding(horizontal = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = if (explicitSelection) "Selected" else "Top Genre",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.labelTertiary,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = slice.stat.genre,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            text = stat.genre,
+                            style = MaterialTheme.typography.titleSmall,
                             color = colors.labelPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "$sharePercent%",
-                            style = MaterialTheme.typography.headlineSmall.withTabularNumerals()
-                                .copy(fontWeight = FontWeight.Bold),
-                            color = slice.color,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = if (explicitSelection) {
-                                formatSummaryDuration(slice.stat.totalListenedMs)
-                            } else {
-                                "${formatSummaryDuration(totalDurationMs)} total"
-                            },
-                            style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
-                            color = colors.labelSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Text(
+                            text = artistLabel,
+                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                            color = colors.labelSecondary,
+                            maxLines = 1
+                        )
+                    }
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = formatSummaryDuration(stat.totalListenedMs),
+                            style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                            color = colors.labelPrimary
+                        )
+                        Text(
+                            text = "$sharePercent% of listening",
+                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                            color = colors.labelTertiary
+                        )
                     }
                 }
-            }
 
-            HorizontalDivider(color = colors.standardCardBorder)
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                slices.forEach { slice ->
-                    GenreLegendRow(
-                        slice = slice,
-                        selected = selectedIndex == slice.index,
-                        onClick = {
-                            selectedIndex = if (selectedIndex == slice.index) null else slice.index
-                        }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(CircleShape)
+                        .background(colors.controlTrackFill)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(animatedRatio)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(accentColor)
                     )
                 }
             }
+
+            if (index < genres.lastIndex) {
+                HorizontalDivider(
+                    color = colors.standardCardBorder,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
         }
-    }
-}
-
-@Composable
-private fun GenreLegendRow(
-    slice: DonutSliceGeometry,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val colors = LiquidGlassTheme.colors
-    val sharePercent = (slice.share * 100f).roundToInt().coerceIn(0, 100)
-    val artistLabel = if (slice.stat.uniqueArtistCount == 1) {
-        "1 artist"
-    } else {
-        "${slice.stat.uniqueArtistCount} artists"
-    }
-
-    val rowBg by animateColorAsState(
-        targetValue = if (selected) slice.color.copy(alpha = 0.14f) else Color.Transparent,
-        label = "genre_legend_bg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) slice.color.copy(alpha = 0.45f) else Color.Transparent,
-        label = "genre_legend_border"
-    )
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(rowBg)
-            .border(width = 1.dp, color = borderColor, shape = RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(slice.color)
-        )
-
-        Text(
-            text = slice.stat.genre,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-            ),
-            color = colors.labelPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-
-        Text(
-            text = "$sharePercent% · ${formatSummaryDuration(slice.stat.totalListenedMs)}",
-            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-            color = if (selected) slice.color else colors.labelSecondary,
-            maxLines = 1
-        )
     }
 }
 

@@ -98,8 +98,8 @@ fun RecentAlbumsSection(
 
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            contentPadding = PaddingValues(end = 4.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            contentPadding = PaddingValues(horizontal = 0.dp)
         ) {
             items(
                 items = albums,
