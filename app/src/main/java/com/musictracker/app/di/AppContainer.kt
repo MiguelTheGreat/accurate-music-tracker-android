@@ -21,7 +21,9 @@ import com.musictracker.app.data.preferences.AccessibilityPreferencesStore
 import com.musictracker.app.data.preferences.AllowlistRepository
 import com.musictracker.app.data.preferences.AllowlistStore
 import com.musictracker.app.data.preferences.ArtworkPreferencesStore
+import com.musictracker.app.data.preferences.DigestPreferencesStore
 import com.musictracker.app.data.preferences.ThemePreferencesStore
+import com.musictracker.app.worker.WeeklyDigestScheduler
 import com.musictracker.app.data.repository.ListeningRepository
 import com.musictracker.app.data.repository.ListeningRepositoryImpl
 import com.musictracker.app.domain.clock.TrackerClock
@@ -70,7 +72,9 @@ class AppContainer(
             appContext,
             MusicTrackerDatabase::class.java,
             MusicTrackerDatabase.DATABASE_NAME
-        ).build()
+        )
+            .addMigrations(MusicTrackerDatabase.MIGRATION_1_2)
+            .build()
     }
 
     val listeningRepository: ListeningRepository by lazy {
@@ -96,6 +100,14 @@ class AppContainer(
         ThemePreferencesStore(dataStore = preferencesDataStore)
     }
 
+    val digestPreferencesStore: DigestPreferencesStore by lazy {
+        DigestPreferencesStore(dataStore = preferencesDataStore)
+    }
+
+    val weeklyDigestScheduler: WeeklyDigestScheduler by lazy {
+        WeeklyDigestScheduler(context = appContext)
+    }
+
     val artworkHttpClient: ArtworkHttpClient by lazy {
         UrlConnectionArtworkHttpClient(ioDispatcher = ioDispatcher)
     }
@@ -114,7 +126,9 @@ class AppContainer(
             onlineFetcher = onlineArtworkFetcher,
             onlineArtworkEnabledFlow = artworkPreferencesStore.onlineArtworkEnabled,
             contentResolver = appContext.contentResolver,
-            ioDispatcher = ioDispatcher
+            ioDispatcher = ioDispatcher,
+            trackDao = database.trackDao(),
+            artistMetadataDao = database.artistMetadataDao()
         )
     }
 

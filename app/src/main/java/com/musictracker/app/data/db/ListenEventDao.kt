@@ -4,8 +4,11 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import com.musictracker.app.domain.model.ArtistDetailStats
+import com.musictracker.app.domain.model.GenreStat
 import com.musictracker.app.domain.model.ListenEventInsightSample
+import com.musictracker.app.domain.model.RecentAlbumStat
 import com.musictracker.app.domain.model.RecentListenItem
+import com.musictracker.app.domain.model.TopAlbumStat
 import com.musictracker.app.domain.model.TopArtistStat
 import com.musictracker.app.domain.model.TopTrackStat
 import com.musictracker.app.domain.model.TrackDetailStats
@@ -221,9 +224,18 @@ interface ListenEventDao {
                 THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
                 ELSE LOWER(TRIM(t.normalized_artist))
             END AS artistKey,
-            e.was_skipped AS wasSkipped
+            e.was_skipped AS wasSkipped,
+            t.album AS album,
+            COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(am.primary_genre), '')) AS genre,
+            t.album_track_count AS albumTrackCount,
+            t.track_number AS trackNumber
         FROM listen_events e
         INNER JOIN tracks t ON e.track_id = t.id
+        LEFT JOIN artist_metadata am
+            ON am.normalized_artist = CASE WHEN INSTR(t.dedup_key, '::') > 1
+                THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
+                ELSE LOWER(TRIM(t.normalized_artist))
+            END
         ORDER BY e.started_at_epoch ASC
         """
     )
@@ -285,4 +297,147 @@ interface ListenEventDao {
         endEpochMs: Long,
         limit: Int
     ): Flow<List<TopArtistStat>>
+
+    @Query(
+        """
+        SELECT
+            MIN(TRIM(t.album)) AS album,
+            MIN(TRIM(t.normalized_artist)) AS artist,
+            MAX(CASE WHEN t.artwork_uri_or_hash IS NOT NULL AND TRIM(t.artwork_uri_or_hash) != ''
+                     THEN t.artwork_uri_or_hash ELSE NULL END) AS artworkUri,
+            COALESCE(SUM(e.actual_listened_ms), 0) AS totalListenedMs,
+            COUNT(e.id) AS playCount,
+            COUNT(DISTINCT t.id) AS uniqueTrackCount,
+            MAX(t.album_track_count) AS albumTrackCount
+        FROM listen_events e
+        INNER JOIN tracks t ON e.track_id = t.id
+        WHERE e.started_at_epoch >= :sinceEpochMs
+          AND TRIM(t.album) != ''
+        GROUP BY
+            LOWER(TRIM(t.album)),
+            CASE WHEN INSTR(t.dedup_key, '::') > 1
+                THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
+                ELSE LOWER(TRIM(t.normalized_artist))
+            END
+        ORDER BY totalListenedMs DESC, playCount DESC, album ASC
+        LIMIT :limit
+        """
+    )
+    fun observeTopAlbums(sinceEpochMs: Long, limit: Int): Flow<List<TopAlbumStat>>
+
+    @Query(
+        """
+        SELECT
+            MIN(TRIM(t.album)) AS album,
+            MIN(TRIM(t.normalized_artist)) AS artist,
+            MAX(CASE WHEN t.artwork_uri_or_hash IS NOT NULL AND TRIM(t.artwork_uri_or_hash) != ''
+                     THEN t.artwork_uri_or_hash ELSE NULL END) AS artworkUri,
+            COALESCE(SUM(e.actual_listened_ms), 0) AS totalListenedMs,
+            COUNT(e.id) AS playCount,
+            COUNT(DISTINCT t.id) AS uniqueTrackCount,
+            MAX(t.album_track_count) AS albumTrackCount
+        FROM listen_events e
+        INNER JOIN tracks t ON e.track_id = t.id
+        WHERE e.started_at_epoch >= :startEpochMs
+          AND e.started_at_epoch < :endEpochMs
+          AND TRIM(t.album) != ''
+        GROUP BY
+            LOWER(TRIM(t.album)),
+            CASE WHEN INSTR(t.dedup_key, '::') > 1
+                THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
+                ELSE LOWER(TRIM(t.normalized_artist))
+            END
+        ORDER BY totalListenedMs DESC, playCount DESC, album ASC
+        LIMIT :limit
+        """
+    )
+    fun observeTopAlbumsInRange(
+        startEpochMs: Long,
+        endEpochMs: Long,
+        limit: Int
+    ): Flow<List<TopAlbumStat>>
+
+    @Query(
+        """
+        SELECT
+            MIN(COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(am.primary_genre), ''))) AS genre,
+            COALESCE(SUM(e.actual_listened_ms), 0) AS totalListenedMs,
+            COUNT(e.id) AS playCount,
+            COUNT(DISTINCT CASE WHEN INSTR(t.dedup_key, '::') > 1
+                THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
+                ELSE LOWER(TRIM(t.normalized_artist))
+            END) AS uniqueArtistCount
+        FROM listen_events e
+        INNER JOIN tracks t ON e.track_id = t.id
+        LEFT JOIN artist_metadata am
+            ON am.normalized_artist = CASE WHEN INSTR(t.dedup_key, '::') > 1
+                THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
+                ELSE LOWER(TRIM(t.normalized_artist))
+            END
+        WHERE e.started_at_epoch >= :sinceEpochMs
+          AND COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(am.primary_genre), '')) IS NOT NULL
+        GROUP BY LOWER(COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(am.primary_genre), '')))
+        ORDER BY totalListenedMs DESC, playCount DESC, genre ASC
+        LIMIT :limit
+        """
+    )
+    fun observeGenreBreakdown(sinceEpochMs: Long, limit: Int): Flow<List<GenreStat>>
+
+    @Query(
+        """
+        SELECT
+            MIN(COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(am.primary_genre), ''))) AS genre,
+            COALESCE(SUM(e.actual_listened_ms), 0) AS totalListenedMs,
+            COUNT(e.id) AS playCount,
+            COUNT(DISTINCT CASE WHEN INSTR(t.dedup_key, '::') > 1
+                THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
+                ELSE LOWER(TRIM(t.normalized_artist))
+            END) AS uniqueArtistCount
+        FROM listen_events e
+        INNER JOIN tracks t ON e.track_id = t.id
+        LEFT JOIN artist_metadata am
+            ON am.normalized_artist = CASE WHEN INSTR(t.dedup_key, '::') > 1
+                THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
+                ELSE LOWER(TRIM(t.normalized_artist))
+            END
+        WHERE e.started_at_epoch >= :startEpochMs
+          AND e.started_at_epoch < :endEpochMs
+          AND COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(am.primary_genre), '')) IS NOT NULL
+        GROUP BY LOWER(COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(am.primary_genre), '')))
+        ORDER BY totalListenedMs DESC, playCount DESC, genre ASC
+        LIMIT :limit
+        """
+    )
+    fun observeGenreBreakdownInRange(
+        startEpochMs: Long,
+        endEpochMs: Long,
+        limit: Int
+    ): Flow<List<GenreStat>>
+
+    @Query(
+        """
+        SELECT
+            MIN(TRIM(t.album)) AS album,
+            MIN(TRIM(t.normalized_artist)) AS artist,
+            MAX(CASE WHEN t.artwork_uri_or_hash IS NOT NULL AND TRIM(t.artwork_uri_or_hash) != ''
+                     THEN t.artwork_uri_or_hash ELSE NULL END) AS artworkUri,
+            MAX(e.started_at_epoch) AS lastPlayedEpochMs,
+            COALESCE(SUM(e.actual_listened_ms), 0) AS totalListenedMs,
+            COUNT(e.id) AS playCount,
+            COUNT(DISTINCT t.id) AS uniqueTrackCount,
+            MAX(t.album_track_count) AS albumTrackCount
+        FROM listen_events e
+        INNER JOIN tracks t ON e.track_id = t.id
+        WHERE TRIM(t.album) != ''
+        GROUP BY
+            LOWER(TRIM(t.album)),
+            CASE WHEN INSTR(t.dedup_key, '::') > 1
+                THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
+                ELSE LOWER(TRIM(t.normalized_artist))
+            END
+        ORDER BY lastPlayedEpochMs DESC, totalListenedMs DESC, album ASC
+        LIMIT :limit
+        """
+    )
+    fun observeRecentAlbums(limit: Int): Flow<List<RecentAlbumStat>>
 }

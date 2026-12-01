@@ -336,6 +336,190 @@ class ListeningInsightsCalculatorTest {
         )
     }
 
+    @Test
+    fun findCompletedAlbumsInOrder_fullSequentialAlbum_unlocksAlbumCompletion() {
+        val base = epochAt(LocalDate.of(2026, 6, 15), 14, utc)
+        // Intentionally supply out-of-order list to verify chronological sorting by startedAtEpoch ASC.
+        val events = listOf(
+            albumEvent(base + 300_000L, trackId = 4L, artist = "  Daft Punk ", album = "Discovery ", trackNumber = 4, trackCount = 4),
+            albumEvent(base + 100_000L, trackId = 2L, artist = "Daft Punk", album = "Discovery", trackNumber = 2, trackCount = 4),
+            albumEvent(base + 0L, trackId = 1L, artist = "DAFT PUNK", album = "DISCOVERY", trackNumber = 1, trackCount = 4),
+            albumEvent(base + 200_000L, trackId = 3L, artist = "daft punk", album = "discovery", trackNumber = 3, trackCount = 4)
+        )
+
+        val completed = ListeningInsightsCalculator.findCompletedAlbumsInOrder(events)
+        val expectedKey = ListeningInsightsCalculator.albumKey("Daft Punk", "Discovery")
+        assertEquals(setOf(expectedKey), completed)
+
+        val streak = ListeningInsightsCalculator.computeStreak(events, base + 400_000L, utc)
+        val milestones = ListeningInsightsCalculator.computeMilestones(events, streak, utc)
+            .associateBy { it.type }
+        val albumBadge = milestones.getValue(MilestoneType.ALBUM_COMPLETION)
+        assertTrue(albumBadge.unlocked)
+        assertEquals(1L, albumBadge.currentValue)
+    }
+
+    @Test
+    fun findCompletedAlbumsInOrder_immediateRepeatOfTrack_stillUnlocks() {
+        val base = epochAt(LocalDate.of(2026, 6, 15), 15, utc)
+        val events = listOf(
+            albumEvent(base + 0L, trackId = 1L, trackNumber = 1, trackCount = 4),
+            albumEvent(base + 60_000L, trackId = 2L, trackNumber = 2, trackCount = 4),
+            albumEvent(base + 120_000L, trackId = 2L, trackNumber = 2, trackCount = 4), // immediate repeat
+            albumEvent(base + 180_000L, trackId = 3L, trackNumber = 3, trackCount = 4),
+            albumEvent(base + 240_000L, trackId = 4L, trackNumber = 4, trackCount = 4)
+        )
+
+        val completed = ListeningInsightsCalculator.findCompletedAlbumsInOrder(events)
+        assertEquals(setOf("daft punk::discovery"), completed)
+    }
+
+    @Test
+    fun findCompletedAlbumsInOrder_scatteredOrReversedTracks_doesNotUnlock() {
+        val base = epochAt(LocalDate.of(2026, 6, 15), 16, utc)
+        val shuffled = listOf(
+            albumEvent(base + 0L, trackId = 1L, trackNumber = 1, trackCount = 4),
+            albumEvent(base + 60_000L, trackId = 3L, trackNumber = 3, trackCount = 4),
+            albumEvent(base + 120_000L, trackId = 2L, trackNumber = 2, trackCount = 4),
+            albumEvent(base + 180_000L, trackId = 4L, trackNumber = 4, trackCount = 4)
+        )
+        assertTrue(ListeningInsightsCalculator.findCompletedAlbumsInOrder(shuffled).isEmpty())
+
+        val reversed = listOf(
+            albumEvent(base + 0L, trackId = 4L, trackNumber = 4, trackCount = 4),
+            albumEvent(base + 60_000L, trackId = 3L, trackNumber = 3, trackCount = 4),
+            albumEvent(base + 120_000L, trackId = 2L, trackNumber = 2, trackCount = 4),
+            albumEvent(base + 180_000L, trackId = 1L, trackNumber = 1, trackCount = 4)
+        )
+        assertTrue(ListeningInsightsCalculator.findCompletedAlbumsInOrder(reversed).isEmpty())
+    }
+
+    @Test
+    fun findCompletedAlbumsInOrder_missingTrack_doesNotUnlock() {
+        val base = epochAt(LocalDate.of(2026, 6, 15), 17, utc)
+        val events = listOf(
+            albumEvent(base + 0L, trackId = 1L, trackNumber = 1, trackCount = 4),
+            albumEvent(base + 60_000L, trackId = 2L, trackNumber = 2, trackCount = 4),
+            albumEvent(base + 120_000L, trackId = 4L, trackNumber = 4, trackCount = 4)
+        )
+
+        assertTrue(ListeningInsightsCalculator.findCompletedAlbumsInOrder(events).isEmpty())
+    }
+
+    @Test
+    fun findCompletedAlbumsInOrder_interruptedByAnotherAlbum_doesNotUnlock() {
+        val base = epochAt(LocalDate.of(2026, 6, 15), 18, utc)
+        val events = listOf(
+            albumEvent(base + 0L, trackId = 1L, album = "Discovery", trackNumber = 1, trackCount = 4),
+            albumEvent(base + 60_000L, trackId = 2L, album = "Discovery", trackNumber = 2, trackCount = 4),
+            albumEvent(base + 120_000L, trackId = 99L, artist = "justice", album = "Cross", trackNumber = 1, trackCount = 12),
+            albumEvent(base + 180_000L, trackId = 3L, album = "Discovery", trackNumber = 3, trackCount = 4),
+            albumEvent(base + 240_000L, trackId = 4L, album = "Discovery", trackNumber = 4, trackCount = 4)
+        )
+
+        assertTrue(ListeningInsightsCalculator.findCompletedAlbumsInOrder(events).isEmpty())
+    }
+
+    @Test
+    fun findCompletedAlbumsInOrder_skippedTrackInMiddle_doesNotUnlock() {
+        val base = epochAt(LocalDate.of(2026, 6, 15), 19, utc)
+        val events = listOf(
+            albumEvent(base + 0L, trackId = 1L, trackNumber = 1, trackCount = 4, wasSkipped = false),
+            albumEvent(base + 60_000L, trackId = 2L, trackNumber = 2, trackCount = 4, wasSkipped = true),
+            albumEvent(base + 120_000L, trackId = 3L, trackNumber = 3, trackCount = 4, wasSkipped = false),
+            albumEvent(base + 180_000L, trackId = 4L, trackNumber = 4, trackCount = 4, wasSkipped = false)
+        )
+
+        assertTrue(ListeningInsightsCalculator.findCompletedAlbumsInOrder(events).isEmpty())
+        val streak = ListeningInsightsCalculator.computeStreak(events, base + 240_000L, utc)
+        val badge = ListeningInsightsCalculator.computeMilestones(events, streak, utc)
+            .associateBy { it.type }
+            .getValue(MilestoneType.ALBUM_COMPLETION)
+        assertFalse(badge.unlocked)
+        assertEquals(0L, badge.currentValue)
+    }
+
+    @Test
+    fun computeMilestones_genreExplorer_countsDistinctCaseInsensitiveNonBlankGenres() {
+        val day = LocalDate.of(2026, 6, 15)
+        val genres = listOf("Electronic", "electronic ", "Indie Rock", "Jazz", "Hip-Hop", "  ", null, "Ambient")
+        val events = genres.mapIndexed { idx, genre ->
+            ListenEventInsightSample(
+                startedAtEpoch = epochAt(day, 12, utc) + idx * 60_000L,
+                actualListenedMs = 180_000L,
+                trackId = idx.toLong() + 1L,
+                artistKey = "artist_$idx",
+                wasSkipped = false,
+                genre = genre
+            )
+        }
+
+        val streak = ListeningInsightsCalculator.computeStreak(events, epochAt(day, 20, utc), utc)
+        val badge = ListeningInsightsCalculator.computeMilestones(events, streak, utc)
+            .associateBy { it.type }
+            .getValue(MilestoneType.GENRE_EXPLORER)
+
+        assertTrue(badge.unlocked)
+        assertEquals(5L, badge.currentValue)
+    }
+
+    @Test
+    fun computeMilestones_nightOwlAndEarlyBird_respectHourWindowsAndIgnoreSkipped() {
+        val day = LocalDate.of(2026, 6, 15)
+        // 10 non-skipped plays across hours 0..4 + 2 skipped plays in hours 0..4
+        val nightEvents = (0 until 10).map { idx ->
+            eventOn(day, hour = idx % 5, listenedMs = 180_000L, wasSkipped = false)
+        } + listOf(
+            eventOn(day, hour = 2, listenedMs = 5_000L, wasSkipped = true),
+            eventOn(day, hour = 3, listenedMs = 5_000L, wasSkipped = true)
+        )
+        // 9 non-skipped plays across hours 5..8 + 1 skipped in hour 6 + 1 non-skipped in hour 9 (outside 5..8)
+        val morningEventsNotEnough = (0 until 9).map { idx ->
+            eventOn(day, hour = 5 + (idx % 4), listenedMs = 180_000L, wasSkipped = false)
+        } + listOf(
+            eventOn(day, hour = 6, listenedMs = 5_000L, wasSkipped = true),
+            eventOn(day, hour = 9, listenedMs = 180_000L, wasSkipped = false)
+        )
+
+        val events1 = nightEvents + morningEventsNotEnough
+        val streak1 = ListeningInsightsCalculator.computeStreak(events1, epochAt(day, 20, utc), utc)
+        val milestones1 = ListeningInsightsCalculator.computeMilestones(events1, streak1, utc)
+            .associateBy { it.type }
+
+        assertTrue(milestones1.getValue(MilestoneType.NIGHT_OWL).unlocked)
+        assertEquals(10L, milestones1.getValue(MilestoneType.NIGHT_OWL).currentValue)
+        assertFalse(milestones1.getValue(MilestoneType.EARLY_BIRD).unlocked)
+        assertEquals(9L, milestones1.getValue(MilestoneType.EARLY_BIRD).currentValue)
+
+        // Add 1 more non-skipped play at hour 8 -> EARLY_BIRD reaches 10 and unlocks
+        val events2 = events1 + eventOn(day, hour = 8, listenedMs = 180_000L, wasSkipped = false)
+        val streak2 = ListeningInsightsCalculator.computeStreak(events2, epochAt(day, 20, utc), utc)
+        val milestones2 = ListeningInsightsCalculator.computeMilestones(events2, streak2, utc)
+            .associateBy { it.type }
+
+        assertTrue(milestones2.getValue(MilestoneType.EARLY_BIRD).unlocked)
+        assertEquals(10L, milestones2.getValue(MilestoneType.EARLY_BIRD).currentValue)
+    }
+
+    private fun albumEvent(
+        startedAtEpoch: Long,
+        trackId: Long,
+        artist: String = "daft punk",
+        album: String = "Discovery",
+        trackNumber: Int?,
+        trackCount: Int?,
+        wasSkipped: Boolean = false
+    ): ListenEventInsightSample = ListenEventInsightSample(
+        startedAtEpoch = startedAtEpoch,
+        actualListenedMs = 180_000L,
+        trackId = trackId,
+        artistKey = artist,
+        wasSkipped = wasSkipped,
+        album = album,
+        albumTrackCount = trackCount,
+        trackNumber = trackNumber
+    )
+
     private fun eventOn(
         date: LocalDate,
         hour: Int,

@@ -4,6 +4,13 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.Locale
 
+data class TrackOnlineMetadata(
+    val coverUrl: String? = null,
+    val genre: String? = null,
+    val albumTrackCount: Int? = null,
+    val trackNumber: Int? = null
+)
+
 class OnlineArtworkFetcher(
     private val httpClient: ArtworkHttpClient
 ) {
@@ -46,6 +53,49 @@ class OnlineArtworkFetcher(
         return itunesJson?.let(::parseItunesTrackCoverUrl)
     }
 
+    suspend fun fetchTrackMetadata(artist: String, title: String): TrackOnlineMetadata? {
+        val query = buildTrackQuery(artist = artist, title = title) ?: return null
+        val encoded = encodeQuery(query)
+
+        val deezerJson = httpClient.getText("$DEEZER_TRACK_SEARCH_URL?q=$encoded&limit=1")
+        val deezerHit = deezerJson?.let(::parseDeezerTrackSearchHit)
+        if (deezerHit != null) {
+            var genre: String? = null
+            var albumTrackCount: Int? = null
+            var trackNumber: Int? = deezerHit.trackPosition
+
+            if (deezerHit.albumId > 0L) {
+                val albumJson = httpClient.getText("$DEEZER_ALBUM_URL/${deezerHit.albumId}")
+                val albumDetails = albumJson?.let {
+                    parseDeezerAlbumDetails(
+                        jsonText = it,
+                        targetTrackId = deezerHit.trackId,
+                        targetTitle = title
+                    )
+                }
+                if (albumDetails != null) {
+                    genre = albumDetails.genre
+                    albumTrackCount = albumDetails.albumTrackCount
+                    if (trackNumber == null) {
+                        trackNumber = albumDetails.trackNumber
+                    }
+                }
+            }
+
+            return TrackOnlineMetadata(
+                coverUrl = deezerHit.coverUrl,
+                genre = genre,
+                albumTrackCount = albumTrackCount,
+                trackNumber = trackNumber
+            )
+        }
+
+        val itunesJson = httpClient.getText(
+            "$ITUNES_TRACK_SEARCH_URL?term=$encoded&entity=song&limit=1"
+        )
+        return itunesJson?.let(::parseItunesTrackMetadata)
+    }
+
     suspend fun downloadImageBytes(url: String): ByteArray? {
         val trimmed = url.trim()
         if (!isHttpUrl(trimmed)) return null
@@ -67,31 +117,124 @@ class OnlineArtworkFetcher(
     }
 
     internal fun parseDeezerTrackCoverUrl(jsonText: String): String? {
-        return runCatching {
-            val root = JSONObject(jsonText)
-            val data = root.optJSONArray("data") ?: return null
-            if (data.length() == 0) return null
-            val first = data.optJSONObject(0) ?: return null
-            val album = first.optJSONObject("album") ?: return null
-            firstValidHttpUrl(
-                album.optString("cover_xl"),
-                album.optString("cover_big"),
-                album.optString("cover_medium")
-            )
-        }.getOrNull()
+        return parseDeezerTrackSearchHit(jsonText)?.coverUrl
     }
 
     internal fun parseItunesTrackCoverUrl(jsonText: String): String? {
+        return parseItunesTrackMetadata(jsonText)?.coverUrl
+    }
+
+    internal fun parseItunesTrackMetadata(jsonText: String): TrackOnlineMetadata? {
         return runCatching {
             val root = JSONObject(jsonText)
             val results = root.optJSONArray("results") ?: return null
             if (results.length() == 0) return null
             val first = results.optJSONObject(0) ?: return null
             val rawUrl = first.optString("artworkUrl100").trim()
-            if (!isHttpUrl(rawUrl)) return null
-            rawUrl.replace("100x100bb", "600x600bb")
+            val coverUrl = if (isHttpUrl(rawUrl)) {
+                rawUrl.replace("100x100bb", "600x600bb")
+            } else {
+                null
+            }
+            val genre = first.optString("primaryGenreName").trim().ifBlank { null }
+            val trackCount = first.optInt("trackCount", -1).takeIf { it > 0 }
+            val trackNumber = first.optInt("trackNumber", -1).takeIf { it > 0 }
+            if (coverUrl == null && genre == null && trackCount == null && trackNumber == null) {
+                null
+            } else {
+                TrackOnlineMetadata(
+                    coverUrl = coverUrl,
+                    genre = genre,
+                    albumTrackCount = trackCount,
+                    trackNumber = trackNumber
+                )
+            }
         }.getOrNull()
     }
+
+    private fun parseDeezerTrackSearchHit(jsonText: String): DeezerTrackSearchHit? {
+        return runCatching {
+            val root = JSONObject(jsonText)
+            val data = root.optJSONArray("data") ?: return null
+            if (data.length() == 0) return null
+            val first = data.optJSONObject(0) ?: return null
+            val album = first.optJSONObject("album")
+            val coverUrl = album?.let {
+                firstValidHttpUrl(
+                    it.optString("cover_xl"),
+                    it.optString("cover_big"),
+                    it.optString("cover_medium")
+                )
+            }
+            val trackId = first.optLong("id", -1L)
+            val albumId = album?.optLong("id", -1L) ?: -1L
+            val trackPosition = first.optInt("track_position", -1).takeIf { it > 0 }
+            if (coverUrl == null && albumId <= 0L && trackId <= 0L && trackPosition == null) {
+                null
+            } else {
+                DeezerTrackSearchHit(
+                    coverUrl = coverUrl,
+                    trackId = trackId,
+                    albumId = albumId,
+                    trackPosition = trackPosition
+                )
+            }
+        }.getOrNull()
+    }
+
+    internal fun parseDeezerAlbumDetails(
+        jsonText: String,
+        targetTrackId: Long,
+        targetTitle: String
+    ): DeezerAlbumDetails? {
+        return runCatching {
+            val root = JSONObject(jsonText)
+            val genresData = root.optJSONObject("genres")?.optJSONArray("data")
+            val genre = if (genresData != null && genresData.length() > 0) {
+                genresData.optJSONObject(0)?.optString("name")?.trim()?.ifBlank { null }
+            } else {
+                null
+            }
+            val nbTracks = root.optInt("nb_tracks", -1).takeIf { it > 0 }
+
+            var trackNumber: Int? = null
+            val tracksData = root.optJSONObject("tracks")?.optJSONArray("data")
+            if (tracksData != null && tracksData.length() > 0) {
+                val normalizedTargetTitle = normalizeTitleForMatch(targetTitle)
+                var titleMatchPosition: Int? = null
+                for (index in 0 until tracksData.length()) {
+                    val item = tracksData.optJSONObject(index) ?: continue
+                    val itemPosition = item.optInt("track_position", -1).takeIf { it > 0 } ?: (index + 1)
+                    if (targetTrackId > 0L && item.optLong("id", -1L) == targetTrackId) {
+                        trackNumber = itemPosition
+                        break
+                    }
+                    if (titleMatchPosition == null && normalizedTargetTitle.isNotEmpty()) {
+                        val itemTitle = normalizeTitleForMatch(item.optString("title"))
+                        if (itemTitle == normalizedTargetTitle) {
+                            titleMatchPosition = itemPosition
+                        }
+                    }
+                }
+                if (trackNumber == null) {
+                    trackNumber = titleMatchPosition
+                }
+            }
+
+            if (genre == null && nbTracks == null && trackNumber == null) {
+                null
+            } else {
+                DeezerAlbumDetails(
+                    genre = genre,
+                    albumTrackCount = nbTracks,
+                    trackNumber = trackNumber
+                )
+            }
+        }.getOrNull()
+    }
+
+    private fun normalizeTitleForMatch(title: String): String =
+        title.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
 
     private fun buildTrackQuery(artist: String, title: String): String? {
         val cleanTitle = title.trim()
@@ -125,9 +268,23 @@ class OnlineArtworkFetcher(
         url.startsWith("https://", ignoreCase = true) ||
             url.startsWith("http://", ignoreCase = true)
 
+    private data class DeezerTrackSearchHit(
+        val coverUrl: String?,
+        val trackId: Long,
+        val albumId: Long,
+        val trackPosition: Int?
+    )
+
+    internal data class DeezerAlbumDetails(
+        val genre: String?,
+        val albumTrackCount: Int?,
+        val trackNumber: Int?
+    )
+
     companion object {
         private const val DEEZER_ARTIST_SEARCH_URL = "https://api.deezer.com/search/artist"
         private const val DEEZER_TRACK_SEARCH_URL = "https://api.deezer.com/search"
+        private const val DEEZER_ALBUM_URL = "https://api.deezer.com/album"
         private const val ITUNES_TRACK_SEARCH_URL = "https://itunes.apple.com/search"
 
         private val GENERIC_ARTISTS = setOf(

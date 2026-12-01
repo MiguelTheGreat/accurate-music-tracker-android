@@ -8,8 +8,10 @@ import com.musictracker.app.data.repository.ListeningRepository
 import com.musictracker.app.di.AppContainer
 import com.musictracker.app.domain.clock.TrackerClock
 import com.musictracker.app.domain.model.ArtistDetailStats
+import com.musictracker.app.domain.model.GenreStat
 import com.musictracker.app.domain.model.ListeningSummary
 import com.musictracker.app.domain.model.StatsTimeframe
+import com.musictracker.app.domain.model.TopAlbumStat
 import com.musictracker.app.domain.model.TopArtistStat
 import com.musictracker.app.domain.model.TopTrackStat
 import com.musictracker.app.domain.model.TrackDetailStats
@@ -43,10 +45,26 @@ class StatsViewModel(
     artworkResolver: (suspend (key: String, isArtist: Boolean) -> File?)? = null
 ) : ViewModel() {
 
+    val repository: ListeningRepository
+        get() = listeningRepository
+
     val artworkResolver: suspend (key: String, isArtist: Boolean) -> File? =
         artworkResolver ?: { key, isArtist ->
             resolveArtworkForShare(key = key, isArtist = isArtist)
         }
+
+    fun getCachedAlbumArtworkFile(artist: String, album: String): File? {
+        val repo = artworkRepository ?: return null
+        val albumKey = MusicMetadataNormalizer.buildDedupKey(artist, album)
+        repo.getCachedTrackArtworkFile(albumKey)?.let { return it }
+        val state = uiState.value
+        val matchingTrack = (state.topTracks + state.selectedArtistTopTracks).firstOrNull {
+            it.artist.equals(artist, ignoreCase = true)
+        }
+        return matchingTrack?.let {
+            repo.getCachedTrackArtworkFile(MusicMetadataNormalizer.buildDedupKey(it.artist, it.title))
+        }
+    }
 
     private val selectedTimeframeFlow = MutableStateFlow(StatsTimeframe.TODAY)
     private val refreshTickFlow = MutableStateFlow(0L)
@@ -166,7 +184,14 @@ class StatsViewModel(
             )
         }
 
-        combine(currentCoreFlow, previousPeriodFlow) { core, prev ->
+        val albumsAndGenresFlow: Flow<Pair<List<TopAlbumStat>, List<GenreStat>>> = combine(
+            listeningRepository.observeTopAlbums(window.sinceEpochMs, limit = TOP_ALBUMS_LIMIT),
+            listeningRepository.observeGenreBreakdown(window.sinceEpochMs, limit = TOP_GENRES_LIMIT)
+        ) { albums, genres ->
+            albums to genres
+        }
+
+        combine(currentCoreFlow, previousPeriodFlow, albumsAndGenresFlow) { core, prev, (topAlbums, genres) ->
             val topTracks = core.blendTopTracks.take(TOP_LIST_LIMIT)
             val topArtists = core.blendTopArtists.take(TOP_LIST_LIMIT)
             val insights = ListeningInsightsCalculator.computeAll(
@@ -229,6 +254,8 @@ class StatsViewModel(
                 summaryDelta = summaryDelta,
                 topTracks = topTracks,
                 topArtists = topArtists,
+                topAlbums = topAlbums,
+                genres = genres,
                 blendTopTracks = core.blendTopTracks,
                 blendTopArtists = core.blendTopArtists,
                 trackRankDeltas = trackRankDeltas,
@@ -248,6 +275,7 @@ class StatsViewModel(
             prefetchArtwork(
                 topTracks = state.topTracks,
                 topArtists = state.topArtists,
+                topAlbums = state.topAlbums,
                 artistTopTracks = state.selectedArtistTopTracks
             )
         }
@@ -311,6 +339,7 @@ class StatsViewModel(
     private fun prefetchArtwork(
         topTracks: List<TopTrackStat>,
         topArtists: List<TopArtistStat>,
+        topAlbums: List<TopAlbumStat>,
         artistTopTracks: List<TopTrackStat>
     ) {
         val repo = artworkRepository ?: return
@@ -331,6 +360,13 @@ class StatsViewModel(
                     )
                 }
             }
+            viewModelScope.launch {
+                repo.enrichTrackMetadataIfMissing(
+                    dedupKey = dedupKey,
+                    artist = track.artist,
+                    title = track.title
+                )
+            }
         }
 
         for (artist in topArtists) {
@@ -342,6 +378,20 @@ class StatsViewModel(
                         artistKey = artistKey,
                         artistName = artist.artist,
                         fallbackTrackDedupKey = fallbackDedupKey
+                    )
+                }
+            }
+        }
+
+        for (album in topAlbums) {
+            val albumKey = MusicMetadataNormalizer.buildDedupKey(album.artist, album.album)
+            if (repo.getCachedTrackArtworkFile(albumKey) == null) {
+                viewModelScope.launch {
+                    repo.resolveTrackArtwork(
+                        dedupKey = albumKey,
+                        artist = album.artist,
+                        title = album.album,
+                        rawArtworkUri = album.artworkUri
                     )
                 }
             }
@@ -414,6 +464,8 @@ class StatsViewModel(
 
     companion object {
         private const val TOP_LIST_LIMIT = 5
+        private const val TOP_ALBUMS_LIMIT = 10
+        private const val TOP_GENRES_LIMIT = 10
         private const val BLEND_TOP_TRACKS_LIMIT = 10
         private const val BLEND_TOP_ARTISTS_LIMIT = 15
         private const val PREVIOUS_RANK_LIMIT = 20

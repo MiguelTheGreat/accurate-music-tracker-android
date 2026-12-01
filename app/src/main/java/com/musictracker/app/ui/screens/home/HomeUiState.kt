@@ -14,6 +14,7 @@ data class HomeUiState(
     val nowTracking: NowTrackingState? = null,
     val todaySummary: ListeningSummary = ListeningSummary(),
     val recentHistory: List<RecentListenItem> = emptyList(),
+    val recentAlbums: List<RecentAlbumItem> = emptyList(),
     val isFullHistoryUnlocked: Boolean = false,
     val hasMoreHistory: Boolean = false,
     val nowTrackingArtworkPath: String? = null,

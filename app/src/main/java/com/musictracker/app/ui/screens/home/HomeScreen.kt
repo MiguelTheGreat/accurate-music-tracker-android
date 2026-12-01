@@ -38,6 +38,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,6 +86,7 @@ import com.musictracker.app.ui.components.glass.LiquidGlassSurface
 import com.musictracker.app.ui.components.glass.LiquidGlassVariant
 import com.musictracker.app.ui.components.glass.estimateColorLuminance
 import com.musictracker.app.ui.navigation.TestTags
+import com.musictracker.app.ui.share.AlbumShareSheet
 import com.musictracker.app.ui.theme.LiquidGlassMetrics
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
@@ -143,6 +145,7 @@ fun HomeScreenContent(
 
     val unlockThresholdPx = remember(density) { with(density) { 420.dp.toPx() } }
     var unlockDragPx by remember { mutableFloatStateOf(0f) }
+    var selectedAlbum by remember { mutableStateOf<RecentAlbumItem?>(null) }
 
     val canUnlockMore = !uiState.isFullHistoryUnlocked && uiState.hasMoreHistory
     val unlockProgress = if (canUnlockMore && unlockThresholdPx > 0f) {
@@ -255,6 +258,15 @@ fun HomeScreenContent(
             TodaySummaryBento(summary = uiState.todaySummary)
         }
 
+        if (uiState.recentAlbums.isNotEmpty()) {
+            item(key = "home_recent_albums") {
+                RecentAlbumsSection(
+                    albums = uiState.recentAlbums,
+                    onAlbumClick = { selectedAlbum = it }
+                )
+            }
+        }
+
         item(key = "home_recent_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -308,6 +320,14 @@ fun HomeScreenContent(
                 }
             }
         }
+    }
+
+    val activeAlbum = selectedAlbum
+    if (activeAlbum != null) {
+        AlbumShareSheet(
+            item = activeAlbum,
+            onDismiss = { selectedAlbum = null }
+        )
     }
 }
 

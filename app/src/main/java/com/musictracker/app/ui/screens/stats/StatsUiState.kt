@@ -3,11 +3,13 @@ package com.musictracker.app.ui.screens.stats
 import androidx.compose.runtime.Immutable
 import com.musictracker.app.domain.model.ArtistDetailStats
 import com.musictracker.app.domain.model.DiscoveryTag
+import com.musictracker.app.domain.model.GenreStat
 import com.musictracker.app.domain.model.ListeningInsights
 import com.musictracker.app.domain.model.ListeningSummary
 import com.musictracker.app.domain.model.RankDelta
 import com.musictracker.app.domain.model.StatsTimeframe
 import com.musictracker.app.domain.model.SummaryDelta
+import com.musictracker.app.domain.model.TopAlbumStat
 import com.musictracker.app.domain.model.TopArtistStat
 import com.musictracker.app.domain.model.TopTrackStat
 import com.musictracker.app.domain.model.TrackDetailStats
@@ -19,6 +21,8 @@ data class StatsUiState(
     val summaryDelta: SummaryDelta? = null,
     val topTracks: List<TopTrackStat> = emptyList(),
     val topArtists: List<TopArtistStat> = emptyList(),
+    val topAlbums: List<TopAlbumStat> = emptyList(),
+    val genres: List<GenreStat> = emptyList(),
     val blendTopTracks: List<TopTrackStat> = emptyList(),
     val blendTopArtists: List<TopArtistStat> = emptyList(),
     val trackRankDeltas: Map<Long, RankDelta> = emptyMap(),

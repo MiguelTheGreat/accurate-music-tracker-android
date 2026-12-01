@@ -16,8 +16,8 @@ android {
         applicationId = "com.musictracker.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 25
-        versionName = (project.findProperty("appVersionName") as String?) ?: "2.5.0-preview.1"
+        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 38
+        versionName = (project.findProperty("appVersionName") as String?) ?: "3.0.0-preview.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -71,6 +71,10 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("test").assets.srcDir("$projectDir/schemas")
+    }
+
     lint {
         abortOnError = false
     }
@@ -122,6 +126,7 @@ dependencies {
 
     // DataStore & KotlinX
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
@@ -139,6 +144,7 @@ dependencies {
     testImplementation(libs.androidx.test.core.ktx)
     testImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.androidx.room.testing)
+    testImplementation(libs.androidx.work.testing)
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)
 }

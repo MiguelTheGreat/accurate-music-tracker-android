@@ -9,7 +9,11 @@ data class ListenEventInsightSample(
     val actualListenedMs: Long,
     val trackId: Long,
     val artistKey: String,
-    val wasSkipped: Boolean
+    val wasSkipped: Boolean,
+    val album: String = "",
+    val genre: String? = null,
+    val albumTrackCount: Int? = null,
+    val trackNumber: Int? = null
 )
 
 /**
@@ -104,6 +108,26 @@ enum class MilestoneType(
         title = "500 Club",
         description = "Reach 500 total tracked plays",
         targetValue = 500L
+    ),
+    ALBUM_COMPLETION(
+        title = "Album Purist",
+        description = "Listen to a full album front-to-back in track order",
+        targetValue = 1L
+    ),
+    GENRE_EXPLORER(
+        title = "Genre Explorer",
+        description = "Explore 5 or more distinct genres",
+        targetValue = 5L
+    ),
+    NIGHT_OWL(
+        title = "Night Owl",
+        description = "Log 10+ late-night plays (12 AM – 5 AM)",
+        targetValue = 10L
+    ),
+    EARLY_BIRD(
+        title = "Early Bird",
+        description = "Log 10+ morning plays (5 AM – 9 AM)",
+        targetValue = 10L
     )
 }
 

@@ -3,6 +3,9 @@ package com.musictracker.app.data.artwork
 import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.net.Uri
+import com.musictracker.app.data.db.ArtistMetadataDao
+import com.musictracker.app.data.db.ArtistMetadataEntity
+import com.musictracker.app.data.db.TrackDao
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -14,13 +17,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 
 class ArtworkRepository(
     private val cacheManager: ArtworkCacheManager,
     private val onlineFetcher: OnlineArtworkFetcher,
     private val onlineArtworkEnabledFlow: Flow<Boolean>,
     private val contentResolver: ContentResolver? = null,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val trackDao: TrackDao? = null,
+    private val artistMetadataDao: ArtistMetadataDao? = null,
+    private val nowMsProvider: () -> Long = System::currentTimeMillis
 ) {
     private val _artworkRevision = MutableStateFlow(0)
     val artworkRevision: StateFlow<Int> = _artworkRevision.asStateFlow()
@@ -78,20 +85,73 @@ class ArtworkRepository(
                     return@withContext null
                 }
 
-                val fetchedBytes = onlineFetcher.fetchTrackCoverBytes(
+                val metadata = onlineFetcher.fetchTrackMetadata(
                     artist = artist,
                     title = title
                 )
-                if (fetchedBytes != null) {
-                    val saved = cacheManager.saveTrackBytes(dedupKey, fetchedBytes)
-                    if (saved != null) {
-                        notifyArtworkUpdated()
-                        return@withContext saved
+                if (metadata != null) {
+                    persistOnlineMetadata(
+                        dedupKey = dedupKey,
+                        artist = artist,
+                        metadata = metadata
+                    )
+                    val fetchedBytes = metadata.coverUrl?.let { onlineFetcher.downloadImageBytes(it) }
+                    if (fetchedBytes != null) {
+                        val saved = cacheManager.saveTrackBytes(dedupKey, fetchedBytes)
+                        if (saved != null) {
+                            notifyArtworkUpdated()
+                            return@withContext saved
+                        }
                     }
                 }
 
                 cacheManager.recordNegativeMiss(cacheKey)
                 null
+            }
+        }
+    }
+
+    suspend fun enrichTrackMetadataIfMissing(
+        dedupKey: String,
+        artist: String,
+        title: String
+    ) {
+        if (dedupKey.isBlank()) return
+        if (trackDao == null && artistMetadataDao == null) return
+
+        withContext(ioDispatcher) {
+            if (!isOnlineArtworkEnabled()) return@withContext
+
+            val existing = trackDao?.findByDedupKey(dedupKey)
+            val hasGenre = !existing?.genre.isNullOrBlank()
+            val hasTrackCount = (existing?.albumTrackCount ?: 0) > 0
+            val hasTrackNumber = (existing?.trackNumber ?: 0) > 0
+            if (existing != null && hasGenre && hasTrackCount && hasTrackNumber) {
+                return@withContext
+            }
+
+            val metadataCacheKey = "$METADATA_CACHE_KEY_PREFIX$dedupKey"
+            if (cacheManager.isNegativelyCached(metadataCacheKey)) {
+                return@withContext
+            }
+
+            val metadata = onlineFetcher.fetchTrackMetadata(
+                artist = artist,
+                title = title
+            )
+            val hasAnyMetadata = metadata != null && (
+                !metadata.genre.isNullOrBlank() ||
+                    (metadata.albumTrackCount ?: 0) > 0 ||
+                    (metadata.trackNumber ?: 0) > 0
+                )
+            if (hasAnyMetadata) {
+                persistOnlineMetadata(
+                    dedupKey = dedupKey,
+                    artist = artist,
+                    metadata = metadata
+                )
+            } else {
+                cacheManager.recordNegativeMiss(metadataCacheKey)
             }
         }
     }
@@ -140,6 +200,60 @@ class ArtworkRepository(
         return fallbackTrackDedupKey
             ?.takeIf { it.isNotBlank() }
             ?.let { cacheManager.getTrackFile(it) }
+    }
+
+    private suspend fun persistOnlineMetadata(
+        dedupKey: String,
+        artist: String,
+        metadata: TrackOnlineMetadata
+    ) {
+        val cleanGenre = metadata.genre?.trim()?.ifBlank { null }
+        val validTrackCount = metadata.albumTrackCount?.takeIf { it > 0 }
+        val validTrackNumber = metadata.trackNumber?.takeIf { it > 0 }
+
+        if (cleanGenre != null || validTrackCount != null || validTrackNumber != null) {
+            runCatching {
+                trackDao?.patchTrackMetadata(
+                    dedupKey = dedupKey,
+                    genre = cleanGenre,
+                    albumTrackCount = validTrackCount,
+                    trackNumber = validTrackNumber
+                )
+            }
+        }
+
+        val artistDao = artistMetadataDao
+        if (cleanGenre != null && artistDao != null) {
+            val canonicalArtist = extractCanonicalArtistKey(dedupKey = dedupKey, artist = artist)
+            if (canonicalArtist.isNotEmpty()) {
+                runCatching {
+                    val now = nowMsProvider()
+                    val existing = artistDao.findByArtist(canonicalArtist)
+                    val shouldUpsert = existing == null ||
+                        existing.primaryGenre.isNullOrBlank() ||
+                        (now - existing.fetchedAtEpochMs) >= ARTIST_METADATA_TTL_MS
+                    if (shouldUpsert) {
+                        artistDao.upsert(
+                            ArtistMetadataEntity(
+                                normalizedArtist = canonicalArtist,
+                                primaryGenre = cleanGenre,
+                                fetchedAtEpochMs = now
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun extractCanonicalArtistKey(dedupKey: String, artist: String): String {
+        val separatorIdx = dedupKey.indexOf("::")
+        val fromDedup = if (separatorIdx > 0) {
+            dedupKey.substring(0, separatorIdx).trim().lowercase(Locale.ROOT)
+        } else {
+            ""
+        }
+        return fromDedup.ifEmpty { artist.trim().lowercase(Locale.ROOT) }
     }
 
     private suspend fun fetchFromRawUri(dedupKey: String, rawUri: String): File? {
@@ -209,5 +323,10 @@ class ArtworkRepository(
 
     private fun notifyArtworkUpdated() {
         _artworkRevision.update { it + 1 }
+    }
+
+    companion object {
+        private const val METADATA_CACHE_KEY_PREFIX = "meta:"
+        private const val ARTIST_METADATA_TTL_MS = 30L * 24L * 60L * 60L * 1000L
     }
 }

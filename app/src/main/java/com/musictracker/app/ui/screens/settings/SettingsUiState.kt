@@ -46,7 +46,9 @@ data class SettingsUiState(
     val onlineArtworkEnabled: Boolean = true,
     val isCleaningLibrary: Boolean = false,
     val libraryCleanupFeedback: String? = null,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val weeklyDigestEnabled: Boolean = false,
+    val weeklyDigestPermissionDenied: Boolean = false
 ) {
     val isExporting: Boolean
         get() = exportState is ExportUiState.InProgress

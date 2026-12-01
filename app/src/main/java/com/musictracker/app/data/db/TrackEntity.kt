@@ -39,5 +39,14 @@ data class TrackEntity(
     val rawArtist: String,
 
     @ColumnInfo(name = "artwork_uri_or_hash")
-    val artworkUriOrHash: String? = null
+    val artworkUriOrHash: String? = null,
+
+    @ColumnInfo(name = "genre")
+    val genre: String? = null,
+
+    @ColumnInfo(name = "album_track_count")
+    val albumTrackCount: Int? = null,
+
+    @ColumnInfo(name = "track_number")
+    val trackNumber: Int? = null
 )

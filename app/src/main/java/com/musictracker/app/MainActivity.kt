@@ -16,9 +16,11 @@ import com.musictracker.app.data.preferences.ThemeMode
 import com.musictracker.app.ui.blend.BlendCalculator
 import com.musictracker.app.ui.navigation.MusicTrackerNavHost
 import com.musictracker.app.ui.theme.MusicTrackerTheme
+import com.musictracker.app.worker.WeeklyDigestWorker
 
 class MainActivity : ComponentActivity() {
     private val pendingBlendCode = mutableStateOf<String?>(null)
+    private val pendingOpenRoute = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,7 +66,9 @@ class MainActivity : ComponentActivity() {
                 MusicTrackerNavHost(
                     appContainer = appContainer,
                     incomingBlendCode = pendingBlendCode.value,
-                    onConsumeIncomingBlendCode = { pendingBlendCode.value = null }
+                    onConsumeIncomingBlendCode = { pendingBlendCode.value = null },
+                    incomingOpenRoute = pendingOpenRoute.value,
+                    onConsumeIncomingOpenRoute = { pendingOpenRoute.value = null }
                 )
             }
         }
@@ -77,6 +81,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
+        val openRoute = intent?.getStringExtra(WeeklyDigestWorker.EXTRA_OPEN_ROUTE)?.trim()
+        if (!openRoute.isNullOrBlank()) {
+            pendingOpenRoute.value = openRoute
+        }
         val data = intent?.dataString?.trim() ?: return
         if (data.startsWith(BlendCalculator.PREFIX, ignoreCase = true)) {
             pendingBlendCode.value = data

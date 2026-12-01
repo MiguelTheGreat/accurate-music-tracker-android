@@ -3,6 +3,9 @@ package com.musictracker.app.ui.screens.stats
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,13 +23,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,6 +53,8 @@ import com.musictracker.app.domain.model.ListeningRhythm
 import com.musictracker.app.domain.model.ListeningStreak
 import com.musictracker.app.domain.model.MilestoneType
 import com.musictracker.app.ui.components.content.StandardMaterialCard
+import com.musictracker.app.ui.components.glass.liquidBounce
+import com.musictracker.app.ui.components.glass.touchPointIllumination
 import com.musictracker.app.ui.share.formatPeakHourLabel
 import com.musictracker.app.ui.theme.LiquidGlassMotion
 import com.musictracker.app.ui.theme.LiquidGlassShapes
@@ -183,7 +192,8 @@ fun ListeningRhythmCard(
 fun StreaksAndMilestonesSection(
     streak: ListeningStreak,
     milestones: List<CollectorMilestone>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onViewAllBadges: (() -> Unit)? = null
 ) {
     val colors = LiquidGlassTheme.colors
     val unlockedCount = remember(milestones) { milestones.count { it.unlocked } }
@@ -261,16 +271,55 @@ fun StreaksAndMilestonesSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Collector Milestones",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.labelPrimary
-                )
-                Text(
-                    text = "$unlockedCount / ${milestones.size} unlocked",
-                    style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
-                    color = colors.labelTertiary
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = "Collector Milestones",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.labelPrimary
+                    )
+                    if (onViewAllBadges != null) {
+                        Text(
+                            text = "$unlockedCount / ${milestones.size} unlocked",
+                            style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                            color = colors.labelTertiary
+                        )
+                    }
+                }
+                if (onViewAllBadges != null) {
+                    val triggerInteraction = remember { MutableInteractionSource() }
+                    val triggerPressed by triggerInteraction.collectIsPressedAsState()
+                    Box(
+                        modifier = Modifier
+                            .liquidBounce(pressed = triggerPressed)
+                            .clip(LiquidGlassShapes.Capsule)
+                            .background(colors.accentBlue.copy(alpha = 0.14f))
+                            .border(
+                                width = 1.dp,
+                                color = colors.accentBlue.copy(alpha = 0.30f),
+                                shape = LiquidGlassShapes.Capsule
+                            )
+                            .touchPointIllumination()
+                            .clickable(
+                                interactionSource = triggerInteraction,
+                                indication = null,
+                                onClick = onViewAllBadges
+                            )
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "All Badges →",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.accentBlue
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "$unlockedCount / ${milestones.size} unlocked",
+                        style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
+                        color = colors.labelTertiary
+                    )
+                }
             }
 
             LazyRow(
@@ -373,7 +422,7 @@ private fun MilestoneBadgeCard(
 }
 
 @Composable
-private fun milestoneAccentColor(type: MilestoneType): Color {
+internal fun milestoneAccentColor(type: MilestoneType): Color {
     val colors = LiquidGlassTheme.colors
     return when (type) {
         MilestoneType.FIRST_SPIN -> colors.accentBlue
@@ -382,19 +431,27 @@ private fun milestoneAccentColor(type: MilestoneType): Color {
         MilestoneType.ARTIST_100 -> colors.accentRed
         MilestoneType.DISCOVERY_50 -> colors.accentBlue
         MilestoneType.CENTURION_500 -> colors.accentGreen
+        MilestoneType.ALBUM_COMPLETION -> colors.accentAmber
+        MilestoneType.GENRE_EXPLORER -> colors.accentGreen
+        MilestoneType.NIGHT_OWL -> colors.accentBlue
+        MilestoneType.EARLY_BIRD -> colors.accentAmber
     }
 }
 
-private fun milestoneIcon(type: MilestoneType): ImageVector = when (type) {
+internal fun milestoneIcon(type: MilestoneType): ImageVector = when (type) {
     MilestoneType.FIRST_SPIN -> Icons.Rounded.MusicNote
     MilestoneType.STREAK_3, MilestoneType.STREAK_7, MilestoneType.STREAK_30 -> Icons.Rounded.LocalFireDepartment
     MilestoneType.WEEKLY_10H -> Icons.Rounded.Schedule
     MilestoneType.ARTIST_100 -> Icons.Rounded.Favorite
     MilestoneType.DISCOVERY_50 -> Icons.Rounded.Explore
     MilestoneType.CENTURION_500 -> Icons.Rounded.EmojiEvents
+    MilestoneType.ALBUM_COMPLETION -> Icons.Rounded.Album
+    MilestoneType.GENRE_EXPLORER -> Icons.Rounded.LibraryMusic
+    MilestoneType.NIGHT_OWL -> Icons.Rounded.NightsStay
+    MilestoneType.EARLY_BIRD -> Icons.Rounded.WbSunny
 }
 
-private fun formatMilestoneProgress(milestone: CollectorMilestone): String {
+internal fun formatMilestoneProgress(milestone: CollectorMilestone): String {
     if (milestone.unlocked) return "Unlocked"
     return when (milestone.type) {
         MilestoneType.WEEKLY_10H -> {
@@ -403,7 +460,16 @@ private fun formatMilestoneProgress(milestone: CollectorMilestone): String {
         }
         MilestoneType.STREAK_3, MilestoneType.STREAK_7, MilestoneType.STREAK_30 ->
             "${milestone.currentValue} / ${milestone.targetValue}d"
-        else ->
+        MilestoneType.ALBUM_COMPLETION ->
+            "${milestone.currentValue} / ${milestone.targetValue} album"
+        MilestoneType.GENRE_EXPLORER ->
+            "${milestone.currentValue} / ${milestone.targetValue} genres"
+        MilestoneType.NIGHT_OWL, MilestoneType.EARLY_BIRD ->
+            "${milestone.currentValue} / ${milestone.targetValue} plays"
+        MilestoneType.FIRST_SPIN,
+        MilestoneType.ARTIST_100,
+        MilestoneType.DISCOVERY_50,
+        MilestoneType.CENTURION_500 ->
             "${milestone.currentValue} / ${milestone.targetValue}"
     }
 }

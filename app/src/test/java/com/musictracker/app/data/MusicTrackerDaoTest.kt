@@ -476,4 +476,392 @@ class MusicTrackerDaoTest {
         assertEquals(4, topArtists[1].playCount)
         assertEquals(1, topArtists[1].uniqueTrackCount)
     }
+
+    @Test
+    fun observeTopAlbums_ranksByListenedMs_excludesBlankAlbums_andSeparatesByArtist() = runTest {
+        val ramTrack1 = trackDao.insertIgnore(
+            TrackEntity(
+                dedupKey = "daft punk::give life back to music",
+                normalizedTitle = "Give Life Back to Music",
+                normalizedArtist = "Daft Punk",
+                album = "Random Access Memories",
+                rawTitle = "Give Life Back to Music",
+                rawArtist = "Daft Punk",
+                artworkUriOrHash = "content://art/ram",
+                albumTrackCount = 13,
+                trackNumber = 1
+            )
+        )
+        val ramTrack2 = trackDao.insertIgnore(
+            TrackEntity(
+                dedupKey = "daft punk::instant crush",
+                normalizedTitle = "Instant Crush",
+                normalizedArtist = "Daft Punk",
+                album = "random access memories",
+                rawTitle = "Instant Crush",
+                rawArtist = "Daft Punk",
+                albumTrackCount = 13,
+                trackNumber = 5
+            )
+        )
+        val otherArtistSameAlbum = trackDao.insertIgnore(
+            TrackEntity(
+                dedupKey = "other artist::track",
+                normalizedTitle = "Track",
+                normalizedArtist = "Other Artist",
+                album = "Random Access Memories",
+                rawTitle = "Track",
+                rawArtist = "Other Artist"
+            )
+        )
+        val blankAlbumTrack = trackDao.insertIgnore(
+            TrackEntity(
+                dedupKey = "single::no album",
+                normalizedTitle = "No Album",
+                normalizedArtist = "Single",
+                album = "   ",
+                rawTitle = "No Album",
+                rawArtist = "Single"
+            )
+        )
+
+        listenEventDao.insert(
+            ListenEventEntity(
+                trackId = ramTrack1,
+                sourcePackage = "com.spotify.music",
+                startedAtEpoch = 100_000L,
+                endedAtEpoch = 220_000L,
+                actualListenedMs = 120_000L,
+                completedRatio = 0.9f,
+                wasSkipped = false
+            )
+        )
+        listenEventDao.insert(
+            ListenEventEntity(
+                trackId = ramTrack2,
+                sourcePackage = "com.spotify.music",
+                startedAtEpoch = 300_000L,
+                endedAtEpoch = 480_000L,
+                actualListenedMs = 180_000L,
+                completedRatio = 1.0f,
+                wasSkipped = false
+            )
+        )
+        listenEventDao.insert(
+            ListenEventEntity(
+                trackId = otherArtistSameAlbum,
+                sourcePackage = "com.spotify.music",
+                startedAtEpoch = 500_000L,
+                endedAtEpoch = 590_000L,
+                actualListenedMs = 90_000L,
+                completedRatio = 0.8f,
+                wasSkipped = false
+            )
+        )
+        listenEventDao.insert(
+            ListenEventEntity(
+                trackId = blankAlbumTrack,
+                sourcePackage = "com.spotify.music",
+                startedAtEpoch = 600_000L,
+                endedAtEpoch = 999_000L,
+                actualListenedMs = 399_000L,
+                completedRatio = 1.0f,
+                wasSkipped = false
+            )
+        )
+
+        val topAlbums = listenEventDao.observeTopAlbums(sinceEpochMs = 0L, limit = 10).first()
+        assertEquals(2, topAlbums.size)
+        assertEquals("Random Access Memories", topAlbums[0].album)
+        assertEquals("Daft Punk", topAlbums[0].artist)
+        assertEquals("content://art/ram", topAlbums[0].artworkUri)
+        assertEquals(300_000L, topAlbums[0].totalListenedMs)
+        assertEquals(2, topAlbums[0].playCount)
+        assertEquals(2, topAlbums[0].uniqueTrackCount)
+        assertEquals(13, topAlbums[0].albumTrackCount)
+
+        assertEquals("Other Artist", topAlbums[1].artist)
+        assertEquals(90_000L, topAlbums[1].totalListenedMs)
+
+        val rangeAlbums = listenEventDao.observeTopAlbumsInRange(
+            startEpochMs = 250_000L,
+            endEpochMs = 550_000L,
+            limit = 10
+        ).first()
+        assertEquals(2, rangeAlbums.size)
+        assertEquals(180_000L, rangeAlbums[0].totalListenedMs)
+        assertEquals(1, rangeAlbums[0].uniqueTrackCount)
+    }
+
+    @Test
+    fun observeGenreBreakdown_combinesTrackGenreAndArtistMetadataFallback_caseInsensitively() = runTest {
+        val trackWithGenre = trackDao.insertIgnore(
+            TrackEntity(
+                dedupKey = "daft punk::around the world",
+                normalizedTitle = "Around the World",
+                normalizedArtist = "Daft Punk",
+                rawTitle = "Around the World",
+                rawArtist = "Daft Punk",
+                genre = "Electronic"
+            )
+        )
+        val trackFallbackGenre = trackDao.insertIgnore(
+            TrackEntity(
+                dedupKey = "justice::d.a.n.c.e.",
+                normalizedTitle = "D.A.N.C.E.",
+                normalizedArtist = "Justice",
+                rawTitle = "D.A.N.C.E.",
+                rawArtist = "Justice",
+                genre = null
+            )
+        )
+        val trackRock = trackDao.insertIgnore(
+            TrackEntity(
+                dedupKey = "radiohead::reckoner",
+                normalizedTitle = "Reckoner",
+                normalizedArtist = "Radiohead",
+                rawTitle = "Reckoner",
+                rawArtist = "Radiohead",
+                genre = "Alternative"
+            )
+        )
+        val trackUnknown = trackDao.insertIgnore(
+            TrackEntity(
+                dedupKey = "mystery::untitled",
+                normalizedTitle = "Untitled",
+                normalizedArtist = "Mystery",
+                rawTitle = "Untitled",
+                rawArtist = "Mystery",
+                genre = null
+            )
+        )
+
+        database.artistMetadataDao().upsert(
+            com.musictracker.app.data.db.ArtistMetadataEntity(
+                normalizedArtist = "justice",
+                primaryGenre = "electronic",
+                fetchedAtEpochMs = 1_000L
+            )
+        )
+
+        listenEventDao.insert(
+            ListenEventEntity(
+                trackId = trackWithGenre,
+                sourcePackage = "com.spotify.music",
+                startedAtEpoch = 10_000L,
+                endedAtEpoch = 110_000L,
+                actualListenedMs = 100_000L,
+                completedRatio = 1.0f,
+                wasSkipped = false
+            )
+        )
+        listenEventDao.insert(
+            ListenEventEntity(
+                trackId = trackFallbackGenre,
+                sourcePackage = "com.spotify.music",
+                startedAtEpoch = 120_000L,
+                endedAtEpoch = 270_000L,
+                actualListenedMs = 150_000L,
+                completedRatio = 1.0f,
+                wasSkipped = false
+            )
+        )
+        listenEventDao.insert(
+            ListenEventEntity(
+                trackId = trackRock,
+                sourcePackage = "com.spotify.music",
+                startedAtEpoch = 300_000L,
+                endedAtEpoch = 420_000L,
+                actualListenedMs = 120_000L,
+                completedRatio = 1.0f,
+                wasSkipped = false
+            )
+        )
+        listenEventDao.insert(
+            ListenEventEntity(
+                trackId = trackUnknown,
+                sourcePackage = "com.spotify.music",
+                startedAtEpoch = 500_000L,
+                endedAtEpoch = 700_000L,
+                actualListenedMs = 200_000L,
+                completedRatio = 1.0f,
+                wasSkipped = false
+            )
+        )
+
+        val genres = listenEventDao.observeGenreBreakdown(sinceEpochMs = 0L, limit = 10).first()
+        assertEquals(2, genres.size)
+        assertEquals("Electronic", genres[0].genre)
+        assertEquals(250_000L, genres[0].totalListenedMs)
+        assertEquals(2, genres[0].playCount)
+        assertEquals(2, genres[0].uniqueArtistCount)
+
+        assertEquals("Alternative", genres[1].genre)
+        assertEquals(120_000L, genres[1].totalListenedMs)
+        assertEquals(1, genres[1].uniqueArtistCount)
+
+        val rangeGenres = listenEventDao.observeGenreBreakdownInRange(
+            startEpochMs = 200_000L,
+            endEpochMs = 450_000L,
+            limit = 10
+        ).first()
+        assertEquals(1, rangeGenres.size)
+        assertEquals("Alternative", rangeGenres[0].genre)
+    }
+
+    @Test
+    fun observeRecentAlbums_ordersByMostRecentPlayAndAggregatesCounts() = runTest {
+        val olderAlbumTrack = trackDao.insertIgnore(
+            TrackEntity(
+                dedupKey = "artist a::t1",
+                normalizedTitle = "T1",
+                normalizedArtist = "Artist A",
+                album = "Older Album",
+                rawTitle = "T1",
+                rawArtist = "Artist A",
+                albumTrackCount = 10
+            )
+        )
+        val newerAlbumTrack1 = trackDao.insertIgnore(
+            TrackEntity(
+                dedupKey = "artist b::s1",
+                normalizedTitle = "S1",
+                normalizedArtist = "Artist B",
+                album = "Newer Album",
+                rawTitle = "S1",
+                rawArtist = "Artist B",
+                albumTrackCount = 8
+            )
+        )
+        val newerAlbumTrack2 = trackDao.insertIgnore(
+            TrackEntity(
+                dedupKey = "artist b::s2",
+                normalizedTitle = "S2",
+                normalizedArtist = "Artist B",
+                album = "Newer Album",
+                rawTitle = "S2",
+                rawArtist = "Artist B",
+                albumTrackCount = 8
+            )
+        )
+
+        listenEventDao.insert(
+            ListenEventEntity(
+                trackId = olderAlbumTrack,
+                sourcePackage = "com.spotify.music",
+                startedAtEpoch = 50_000L,
+                endedAtEpoch = 350_000L,
+                actualListenedMs = 300_000L,
+                completedRatio = 1.0f,
+                wasSkipped = false
+            )
+        )
+        listenEventDao.insert(
+            ListenEventEntity(
+                trackId = newerAlbumTrack1,
+                sourcePackage = "com.spotify.music",
+                startedAtEpoch = 400_000L,
+                endedAtEpoch = 460_000L,
+                actualListenedMs = 60_000L,
+                completedRatio = 1.0f,
+                wasSkipped = false
+            )
+        )
+        listenEventDao.insert(
+            ListenEventEntity(
+                trackId = newerAlbumTrack2,
+                sourcePackage = "com.spotify.music",
+                startedAtEpoch = 500_000L,
+                endedAtEpoch = 590_000L,
+                actualListenedMs = 90_000L,
+                completedRatio = 1.0f,
+                wasSkipped = false
+            )
+        )
+
+        val recent = listenEventDao.observeRecentAlbums(limit = 5).first()
+        assertEquals(2, recent.size)
+        assertEquals("Newer Album", recent[0].album)
+        assertEquals(500_000L, recent[0].lastPlayedEpochMs)
+        assertEquals(150_000L, recent[0].totalListenedMs)
+        assertEquals(2, recent[0].playCount)
+        assertEquals(2, recent[0].uniqueTrackCount)
+        assertEquals(8, recent[0].albumTrackCount)
+
+        assertEquals("Older Album", recent[1].album)
+        assertEquals(50_000L, recent[1].lastPlayedEpochMs)
+    }
+
+    @Test
+    fun observeAllListenEventTimestamps_projectsAlbumGenreTrackCountAndTrackNumber() = runTest {
+        val track1 = trackDao.insertIgnore(
+            TrackEntity(
+                dedupKey = "pink floyd::speak to me",
+                normalizedTitle = "Speak to Me",
+                normalizedArtist = "Pink Floyd",
+                album = "The Dark Side of the Moon",
+                rawTitle = "Speak to Me",
+                rawArtist = "Pink Floyd",
+                genre = null,
+                albumTrackCount = 10,
+                trackNumber = 1
+            )
+        )
+        val track2 = trackDao.insertIgnore(
+            TrackEntity(
+                dedupKey = "pink floyd::breathe",
+                normalizedTitle = "Breathe",
+                normalizedArtist = "Pink Floyd",
+                album = "The Dark Side of the Moon",
+                rawTitle = "Breathe",
+                rawArtist = "Pink Floyd",
+                genre = "Progressive Rock",
+                albumTrackCount = 10,
+                trackNumber = 2
+            )
+        )
+
+        database.artistMetadataDao().upsert(
+            com.musictracker.app.data.db.ArtistMetadataEntity(
+                normalizedArtist = "pink floyd",
+                primaryGenre = "Classic Rock",
+                fetchedAtEpochMs = 1_000L
+            )
+        )
+
+        listenEventDao.insert(
+            ListenEventEntity(
+                trackId = track1,
+                sourcePackage = "com.spotify.music",
+                startedAtEpoch = 1_000L,
+                endedAtEpoch = 61_000L,
+                actualListenedMs = 60_000L,
+                completedRatio = 1.0f,
+                wasSkipped = false
+            )
+        )
+        listenEventDao.insert(
+            ListenEventEntity(
+                trackId = track2,
+                sourcePackage = "com.spotify.music",
+                startedAtEpoch = 70_000L,
+                endedAtEpoch = 230_000L,
+                actualListenedMs = 160_000L,
+                completedRatio = 1.0f,
+                wasSkipped = false
+            )
+        )
+
+        val samples = listenEventDao.observeAllListenEventTimestamps().first()
+        assertEquals(2, samples.size)
+        assertEquals("The Dark Side of the Moon", samples[0].album)
+        assertEquals("Classic Rock", samples[0].genre)
+        assertEquals(10, samples[0].albumTrackCount)
+        assertEquals(1, samples[0].trackNumber)
+
+        assertEquals("The Dark Side of the Moon", samples[1].album)
+        assertEquals("Progressive Rock", samples[1].genre)
+        assertEquals(10, samples[1].albumTrackCount)
+        assertEquals(2, samples[1].trackNumber)
+    }
 }

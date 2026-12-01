@@ -39,6 +39,37 @@ interface TrackDao {
         artworkUriOrHash: String?
     )
 
+    @Query(
+        """
+        UPDATE tracks
+        SET
+            genre = CASE
+                WHEN (genre IS NULL OR TRIM(genre) = '') AND :genre IS NOT NULL AND TRIM(:genre) != ''
+                THEN TRIM(:genre)
+                ELSE genre
+            END,
+            album_track_count = CASE
+                WHEN (album_track_count IS NULL OR album_track_count <= 0)
+                     AND :albumTrackCount IS NOT NULL AND :albumTrackCount > 0
+                THEN :albumTrackCount
+                ELSE album_track_count
+            END,
+            track_number = CASE
+                WHEN (track_number IS NULL OR track_number <= 0)
+                     AND :trackNumber IS NOT NULL AND :trackNumber > 0
+                THEN :trackNumber
+                ELSE track_number
+            END
+        WHERE dedup_key = :dedupKey
+        """
+    )
+    suspend fun patchTrackMetadata(
+        dedupKey: String,
+        genre: String?,
+        albumTrackCount: Int?,
+        trackNumber: Int?
+    )
+
     @Query("SELECT * FROM tracks ORDER BY id ASC")
     suspend fun getAll(): List<TrackEntity>
 

@@ -1,6 +1,9 @@
 package com.musictracker.app.ui.screens.settings
 
+import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -53,6 +56,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,6 +92,16 @@ fun SettingsRoute(
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshSystemStatus()
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.onToggleWeeklyDigest(true)
+        } else {
+            viewModel.onWeeklyDigestPermissionDenied()
+        }
     }
 
     val jsonExportLauncher = rememberLauncherForActivityResult(
@@ -166,6 +180,22 @@ fun SettingsRoute(
         onToggleOnlineArtwork = viewModel::onToggleOnlineArtwork,
         onCleanLibraryClick = viewModel::cleanAndRenormalizeLibrary,
         onSelectThemeMode = viewModel::onSelectThemeMode,
+        onToggleWeeklyDigest = { enabled ->
+            if (!enabled) {
+                viewModel.onToggleWeeklyDigest(false)
+            } else if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                viewModel.onToggleWeeklyDigest(true)
+            }
+        },
+        onDismissWeeklyDigestPermissionBanner = viewModel::dismissWeeklyDigestPermissionBanner,
         modifier = modifier
     )
 
@@ -211,7 +241,9 @@ fun SettingsScreenContent(
     onCleanLibraryClick: () -> Unit = {},
     onSelectThemeMode: (ThemeMode) -> Unit = {},
     onImportClick: () -> Unit = {},
-    onDismissImportFeedback: () -> Unit = {}
+    onDismissImportFeedback: () -> Unit = {},
+    onToggleWeeklyDigest: (Boolean) -> Unit = {},
+    onDismissWeeklyDigestPermissionBanner: () -> Unit = {}
 ) {
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
@@ -236,6 +268,18 @@ fun SettingsScreenContent(
                 style = MaterialTheme.typography.headlineMedium,
                 color = colors.labelPrimary
             )
+        }
+
+        if (uiState.weeklyDigestPermissionDenied) {
+            item(key = "settings_weekly_digest_permission_banner") {
+                LiquidGlassBanner(
+                    title = "Notifications Disabled",
+                    subtitle = "Enable notifications for Collecto in system settings to receive your Sunday Weekly Digest.",
+                    onDismiss = onDismissWeeklyDigestPermissionBanner,
+                    dismissContentDescription = "Dismiss notification permission banner",
+                    modifier = Modifier.testTag("settings_weekly_digest_permission_banner")
+                )
+            }
         }
 
         // Export Feedback Banner (floating Regular glass when Success or Error)
@@ -507,7 +551,7 @@ fun SettingsScreenContent(
                             color = colors.labelPrimary
                         )
                         Text(
-                            text = "Follow your system theme or force Light, Dark, or AMOLED Black Liquid Glass.",
+                            text = "Follow your system theme or force Light, Dark, or AMOLED Black.",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.labelSecondary
                         )
@@ -628,7 +672,44 @@ fun SettingsScreenContent(
             }
         }
 
-        // Section 5: App Allowlist Manager
+        // Section 5: Notifications
+        item(key = "settings_notifications_section") {
+            SettingsSectionTitle(text = "Notifications")
+            Spacer(modifier = Modifier.height(8.dp))
+            StandardMaterialCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Weekly Digest",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.labelPrimary
+                        )
+                        Text(
+                            text = "Get a Sunday summary of your week's listening time and #1 artist.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.labelSecondary
+                        )
+                    }
+                    LiquidGlassSwitch(
+                        checked = uiState.weeklyDigestEnabled,
+                        onCheckedChange = onToggleWeeklyDigest,
+                        modifier = Modifier.testTag("settings_weekly_digest_switch")
+                    )
+                }
+            }
+        }
+
+        // Section 6: App Allowlist Manager
         item(key = "settings_allowlist_header") {
             SettingsSectionTitle(text = "App Allowlist")
             Spacer(modifier = Modifier.height(8.dp))

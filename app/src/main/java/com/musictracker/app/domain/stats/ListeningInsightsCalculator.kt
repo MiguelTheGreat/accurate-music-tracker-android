@@ -133,6 +133,87 @@ object ListeningInsightsCalculator {
     }
 
     /**
+     * Canonical lowercase key identifying an album by its artist key and album title.
+     */
+    fun albumKey(artistKey: String, album: String): String =
+        "${artistKey.trim().lowercase()}::${album.trim().lowercase()}"
+
+    /**
+     * Detects full albums listened to front-to-back in strict sequential track order
+     * (`1 -> 2 -> ... -> N` where `N == albumTrackCount` and `N >= 2`).
+     *
+     * Rules:
+     * - Only non-skipped plays (`!wasSkipped`) are considered, ordered by `startedAtEpoch ASC`.
+     * - Requires non-blank `album`, `trackNumber >= 1`, and `albumTrackCount >= 2` (with
+     *   `trackNumber <= albumTrackCount`).
+     * - Playing `trackNumber == 1` starts (or restarts) an active run for that album.
+     * - Playing `trackNumber == nextExpectedTrack` advances the run; reaching `expectedTotal`
+     *   marks the album completed and resets the active run.
+     * - Immediate repeat of the just-played track (`trackNumber == nextExpectedTrack - 1`)
+     *   is tolerated without breaking the active run.
+     * - Any other album, missing metadata, or out-of-order track resets the active run.
+     */
+    fun findCompletedAlbumsInOrder(events: List<ListenEventInsightSample>): Set<String> {
+        if (events.isEmpty()) return emptySet()
+
+        val orderedNonSkipped = events
+            .asSequence()
+            .filter { !it.wasSkipped }
+            .sortedBy { it.startedAtEpoch }
+
+        val completedAlbums = LinkedHashSet<String>()
+        var activeAlbumKey: String? = null
+        var nextExpectedTrack = 0
+        var expectedTotal = 0
+
+        for (event in orderedNonSkipped) {
+            val album = event.album
+            val trackNumber = event.trackNumber
+            val albumTrackCount = event.albumTrackCount
+
+            if (album.isBlank() ||
+                trackNumber == null || trackNumber < 1 ||
+                albumTrackCount == null || albumTrackCount < 2 ||
+                trackNumber > albumTrackCount
+            ) {
+                activeAlbumKey = null
+                nextExpectedTrack = 0
+                expectedTotal = 0
+                continue
+            }
+
+            val key = albumKey(event.artistKey, album)
+            if (trackNumber == 1) {
+                activeAlbumKey = key
+                nextExpectedTrack = 2
+                expectedTotal = albumTrackCount
+            } else if (key == activeAlbumKey) {
+                if (trackNumber == nextExpectedTrack) {
+                    nextExpectedTrack += 1
+                    if (nextExpectedTrack > expectedTotal) {
+                        completedAlbums.add(key)
+                        activeAlbumKey = null
+                        nextExpectedTrack = 0
+                        expectedTotal = 0
+                    }
+                } else if (trackNumber == nextExpectedTrack - 1) {
+                    // Tolerate immediate repeat of the just-played track.
+                } else {
+                    activeAlbumKey = null
+                    nextExpectedTrack = 0
+                    expectedTotal = 0
+                }
+            } else {
+                activeAlbumKey = null
+                nextExpectedTrack = 0
+                expectedTotal = 0
+            }
+        }
+
+        return completedAlbums
+    }
+
+    /**
      * Evaluates all unlockable collector milestones across all-time listening history.
      */
     fun computeMilestones(
@@ -155,6 +236,28 @@ object ListeningInsightsCalculator {
         val max7DayListenedMs = computeMaxRolling7DayListenedMs(events, zoneId)
         val bestStreakDays = maxOf(streak.currentStreakDays, streak.longestStreakDays).toLong()
 
+        val completedAlbumsCount = findCompletedAlbumsInOrder(events).size.toLong()
+        val distinctGenreCount = events
+            .asSequence()
+            .mapNotNull { it.genre?.trim()?.lowercase() }
+            .filter { it.isNotEmpty() }
+            .toHashSet()
+            .size
+            .toLong()
+
+        var nightOwlPlays = 0L
+        var earlyBirdPlays = 0L
+        for (event in events) {
+            if (event.wasSkipped) continue
+            val hour = Instant.ofEpochMilli(event.startedAtEpoch)
+                .atZone(zoneId)
+                .hour
+            when (hour) {
+                in 0..4 -> nightOwlPlays += 1L
+                in 5..8 -> earlyBirdPlays += 1L
+            }
+        }
+
         return listOf(
             milestone(MilestoneType.FIRST_SPIN, totalPlays),
             milestone(MilestoneType.STREAK_3, bestStreakDays),
@@ -163,7 +266,11 @@ object ListeningInsightsCalculator {
             milestone(MilestoneType.WEEKLY_10H, max7DayListenedMs),
             milestone(MilestoneType.ARTIST_100, maxArtistPlays),
             milestone(MilestoneType.DISCOVERY_50, uniqueTrackCount),
-            milestone(MilestoneType.CENTURION_500, totalPlays)
+            milestone(MilestoneType.CENTURION_500, totalPlays),
+            milestone(MilestoneType.ALBUM_COMPLETION, completedAlbumsCount),
+            milestone(MilestoneType.GENRE_EXPLORER, distinctGenreCount),
+            milestone(MilestoneType.NIGHT_OWL, nightOwlPlays),
+            milestone(MilestoneType.EARLY_BIRD, earlyBirdPlays)
         )
     }
 

@@ -1,7 +1,5 @@
 package com.musictracker.app.ui.screens.stats
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,13 +47,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.musictracker.app.data.repository.ListeningRepository
 import com.musictracker.app.domain.model.ListeningSummary
 import com.musictracker.app.domain.model.RankDelta
 import com.musictracker.app.domain.model.StatsTimeframe
@@ -73,6 +75,7 @@ import com.musictracker.app.ui.components.glass.LiquidGlassSegmentedControl
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
 import com.musictracker.app.ui.components.glass.LiquidGlassVariant
 import com.musictracker.app.ui.navigation.TestTags
+import com.musictracker.app.ui.recap.RecapScreen
 import com.musictracker.app.ui.share.ShareCardMode
 import com.musictracker.app.ui.share.ShareCardSheet
 import com.musictracker.app.ui.share.ShareSheetInitialConfig
@@ -81,11 +84,14 @@ import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 import com.musictracker.app.ui.theme.withTabularNumerals
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
+import kotlin.math.abs
 
 @Composable
 fun StatsRoute(
     viewModel: StatsViewModel,
+    listeningRepository: ListeningRepository = viewModel.repository,
     incomingBlendCode: String? = null,
     onConsumeIncomingBlendCode: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -94,6 +100,8 @@ fun StatsRoute(
     var shareSheetConfig by remember { mutableStateOf<ShareSheetInitialConfig?>(null) }
     var showShareActionSheet by remember { mutableStateOf(false) }
     var showBlendSheet by remember { mutableStateOf(false) }
+    var showTrophyCabinet by remember { mutableStateOf(false) }
+    var showRecap by remember { mutableStateOf(false) }
     var pendingBlendCode by remember { mutableStateOf<String?>(null) }
 
     androidx.compose.runtime.LaunchedEffect(incomingBlendCode) {
@@ -114,6 +122,8 @@ fun StatsRoute(
         onTrackClick = viewModel::openTrackDetail,
         onArtistClick = viewModel::openArtistDetail,
         onShareClick = { showShareActionSheet = true },
+        albumArtworkResolver = viewModel::getCachedAlbumArtworkFile,
+        onViewAllBadges = { showTrophyCabinet = true },
         modifier = modifier
     )
 
@@ -130,6 +140,10 @@ fun StatsRoute(
                 pendingBlendCode = null
                 showBlendSheet = true
             },
+            onOpenRecap = {
+                showShareActionSheet = false
+                showRecap = true
+            },
             onDismiss = { showShareActionSheet = false }
         )
     }
@@ -143,6 +157,21 @@ fun StatsRoute(
                 showBlendSheet = false
                 pendingBlendCode = null
             }
+        )
+    }
+
+    if (showTrophyCabinet) {
+        TrophyCabinetSheet(
+            milestones = uiState.insights.milestones,
+            onDismiss = { showTrophyCabinet = false }
+        )
+    }
+
+    if (showRecap) {
+        RecapScreen(
+            repository = listeningRepository,
+            artworkResolver = viewModel.artworkResolver,
+            onDismiss = { showRecap = false }
         )
     }
 
@@ -199,6 +228,7 @@ fun StatsRoute(
 private fun ShareActionSheet(
     onShareStatsCard: () -> Unit,
     onBlendWithFriend: () -> Unit,
+    onOpenRecap: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = LiquidGlassTheme.colors
@@ -230,6 +260,23 @@ private fun ShareActionSheet(
                     color = colors.labelPrimary
                 )
                 LiquidGlassButton(
+                    onClick = onOpenRecap,
+                    variant = LiquidGlassVariant.Prominent,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Slideshow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Collecto Recap",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+                LiquidGlassButton(
                     onClick = onShareStatsCard,
                     variant = LiquidGlassVariant.Regular,
                     modifier = Modifier.fillMaxWidth(),
@@ -248,7 +295,7 @@ private fun ShareActionSheet(
                 }
                 LiquidGlassButton(
                     onClick = onBlendWithFriend,
-                    variant = LiquidGlassVariant.Prominent,
+                    variant = LiquidGlassVariant.Regular,
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
                 ) {
@@ -275,12 +322,16 @@ fun StatsScreenContent(
     modifier: Modifier = Modifier,
     onTrackClick: (TopTrackStat) -> Unit = {},
     onArtistClick: (TopArtistStat) -> Unit = {},
-    onShareClick: () -> Unit = {}
+    onShareClick: () -> Unit = {},
+    albumArtworkResolver: (artist: String, album: String) -> File? = { _, _ -> null },
+    onViewAllBadges: () -> Unit = {}
 ) {
     val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val pagerState = rememberPagerState(pageCount = { 2 })
+    val rankedTabs = StatsRankedTab.entries
+    val pagerState = rememberPagerState(pageCount = { rankedTabs.size })
     val coroutineScope = rememberCoroutineScope()
 
     val timeframeOptions = remember {
@@ -364,80 +415,17 @@ fun StatsScreenContent(
             }
         } else {
             item(key = "stats_ranked_pager") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val tracksColor by animateColorAsState(
-                                targetValue = if (pagerState.currentPage == 0) colors.labelPrimary else colors.labelTertiary,
-                                label = "stats_tab_tracks_color"
-                            )
-                            val artistsColor by animateColorAsState(
-                                targetValue = if (pagerState.currentPage == 1) colors.labelPrimary else colors.labelTertiary,
-                                label = "stats_tab_artists_color"
-                            )
-                            Text(
-                                text = "Top 5 Tracks",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = tracksColor,
-                                modifier = Modifier
-                                    .clip(LiquidGlassShapes.Capsule)
-                                    .clickable {
-                                        coroutineScope.launch { pagerState.animateScrollToPage(0) }
-                                    }
-                                    .padding(vertical = 2.dp)
-                            )
-                            Text(
-                                text = "Top 5 Artists",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = artistsColor,
-                                modifier = Modifier
-                                    .clip(LiquidGlassShapes.Capsule)
-                                    .clickable {
-                                        coroutineScope.launch { pagerState.animateScrollToPage(1) }
-                                    }
-                                    .padding(vertical = 2.dp)
-                            )
-                        }
-
-                        // Page indicator dots
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            repeat(2) { page ->
-                                val isCurrent = pagerState.currentPage == page
-                                val dotWidth by animateDpAsState(
-                                    targetValue = if (isCurrent) 18.dp else 6.dp,
-                                    label = "stats_dot_width_$page"
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .height(6.dp)
-                                        .width(dotWidth)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (isCurrent) colors.accentBlue else colors.labelTertiary.copy(alpha = 0.4f)
-                                        )
-                                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LiquidGlassSegmentedControl(
+                        options = rankedTabs,
+                        selectedOption = rankedTabs[pagerState.currentPage.coerceIn(0, rankedTabs.lastIndex)],
+                        onOptionSelected = { tab ->
+                            coroutineScope.launch {
+                                pagerState.animateScrollToPage(tab.ordinal)
                             }
-                        }
-                    }
-
-                    Text(
-                        text = if (pagerState.currentPage == 0) {
-                            "Swipe for Top 5 Artists"
-                        } else {
-                            "Swipe back for Top 5 Tracks"
                         },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.labelTertiary
+                        labelProvider = { it.label },
+                        modifier = Modifier.fillMaxWidth()
                     )
 
                     HorizontalPager(
@@ -446,36 +434,61 @@ fun StatsScreenContent(
                         verticalAlignment = Alignment.Top,
                         modifier = Modifier.fillMaxWidth()
                     ) { page ->
-                        when (page) {
-                            0 -> {
-                                if (topFiveTracks.isNotEmpty()) {
-                                    TopTracksCard(
-                                        tracks = topFiveTracks,
-                                        trackArtworkPaths = uiState.trackArtworkPaths,
-                                        rankDeltas = uiState.trackRankDeltas,
-                                        onTrackClick = onTrackClick,
-                                        modifier = Modifier.testTag(TestTags.STATS_TOP_TRACKS_LIST)
-                                    )
-                                } else {
-                                    EmptyStateView(
-                                        title = "No Top Tracks Yet",
-                                        subtitle = "Keep listening to populate your Top 5 Tracks."
+                        val pageModifier = Modifier.graphicsLayer {
+                            if (!accessibility.reduceMotion) {
+                                val pageOffset = (
+                                    (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                                ).let { abs(it).coerceIn(0f, 1f) }
+                                val scale = lerp(0.96f, 1f, 1f - pageOffset)
+                                scaleX = scale
+                                scaleY = scale
+                                alpha = lerp(0.76f, 1f, 1f - pageOffset)
+                            }
+                        }
+
+                        Box(modifier = pageModifier.fillMaxWidth()) {
+                            when (page) {
+                                0 -> {
+                                    if (topFiveTracks.isNotEmpty()) {
+                                        TopTracksCard(
+                                            tracks = topFiveTracks,
+                                            trackArtworkPaths = uiState.trackArtworkPaths,
+                                            rankDeltas = uiState.trackRankDeltas,
+                                            onTrackClick = onTrackClick,
+                                            modifier = Modifier.testTag(TestTags.STATS_TOP_TRACKS_LIST)
+                                        )
+                                    } else {
+                                        EmptyStateView(
+                                            title = "No Top Tracks Yet",
+                                            subtitle = "Keep listening to populate your Top 5 Tracks."
+                                        )
+                                    }
+                                }
+                                1 -> {
+                                    if (topFiveArtists.isNotEmpty()) {
+                                        TopArtistsCard(
+                                            artists = topFiveArtists,
+                                            artistArtworkPaths = uiState.artistArtworkPaths,
+                                            rankDeltas = uiState.artistRankDeltas,
+                                            onArtistClick = onArtistClick,
+                                            modifier = Modifier.testTag(TestTags.STATS_TOP_ARTISTS_LIST)
+                                        )
+                                    } else {
+                                        EmptyStateView(
+                                            title = "No Top Artists Yet",
+                                            subtitle = "Keep listening to populate your Top 5 Artists."
+                                        )
+                                    }
+                                }
+                                2 -> {
+                                    TopAlbumsCard(
+                                        albums = uiState.topAlbums,
+                                        artworkResolver = albumArtworkResolver
                                     )
                                 }
-                            }
-                            else -> {
-                                if (topFiveArtists.isNotEmpty()) {
-                                    TopArtistsCard(
-                                        artists = topFiveArtists,
-                                        artistArtworkPaths = uiState.artistArtworkPaths,
-                                        rankDeltas = uiState.artistRankDeltas,
-                                        onArtistClick = onArtistClick,
-                                        modifier = Modifier.testTag(TestTags.STATS_TOP_ARTISTS_LIST)
-                                    )
-                                } else {
-                                    EmptyStateView(
-                                        title = "No Top Artists Yet",
-                                        subtitle = "Keep listening to populate your Top 5 Artists."
+                                else -> {
+                                    GenresBreakdownCard(
+                                        genres = uiState.genres
                                     )
                                 }
                             }
@@ -493,7 +506,8 @@ fun StatsScreenContent(
             item(key = "stats_streaks_milestones") {
                 StreaksAndMilestonesSection(
                     streak = uiState.insights.streak,
-                    milestones = uiState.insights.milestones
+                    milestones = uiState.insights.milestones,
+                    onViewAllBadges = onViewAllBadges
                 )
             }
         }

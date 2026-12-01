@@ -12,6 +12,7 @@ import com.musictracker.app.domain.model.NowTrackingState
 import com.musictracker.app.domain.model.RecentListenItem
 import com.musictracker.app.domain.model.SuggestedPlayer
 import com.musictracker.app.domain.normalization.MusicMetadataNormalizer
+import com.musictracker.app.domain.stats.ListeningInsightsCalculator
 import com.musictracker.app.domain.tracking.PlaySessionEngine
 import com.musictracker.app.tracking.MusicNotificationListenerService
 import com.musictracker.app.tracking.SystemPermissionHelper
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.ZoneId
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -68,6 +70,25 @@ class HomeViewModel(
         Triple(visibleItems, unlocked, hasMore)
     }
 
+    private val recentAlbumsFlow: Flow<List<RecentAlbumItem>> = combine(
+        listeningRepository.observeRecentAlbums(limit = RECENT_ALBUMS_LIMIT),
+        listeningRepository.observeAllListenEventTimestamps()
+    ) { recentAlbums, allEvents ->
+        val completedAlbumKeys = ListeningInsightsCalculator.findCompletedAlbumsInOrder(allEvents)
+        recentAlbums.map { stat ->
+            val albumKey = ListeningInsightsCalculator.albumKey(stat.artist, stat.album)
+            RecentAlbumItem(
+                stat = stat,
+                completedInOrder = albumKey in completedAlbumKeys,
+                artworkFile = null
+            )
+        }
+    }.onEach { albums ->
+        if (artworkRepository != null) {
+            prefetchAlbumArtwork(albums)
+        }
+    }
+
     private val artworkRevisionFlow: Flow<Int> =
         artworkRepository?.artworkRevision ?: flowOf(0)
 
@@ -100,12 +121,16 @@ class HomeViewModel(
 
     val uiState: StateFlow<HomeUiState> = combine(
         baseUiStateFlow,
+        recentAlbumsFlow,
         artworkRevisionFlow,
         suggestedPlayerFlow
-    ) { state, _, suggestedPlayer ->
+    ) { state, recentAlbums, _, suggestedPlayer ->
         val repo = artworkRepository
         if (repo == null) {
-            state.copy(suggestedPlayer = suggestedPlayer)
+            state.copy(
+                suggestedPlayer = suggestedPlayer,
+                recentAlbums = recentAlbums
+            )
         } else {
             val nowTrackingPath = state.nowTracking?.let { now ->
                 val dedupKey = MusicMetadataNormalizer.buildDedupKey(
@@ -122,8 +147,21 @@ class HomeViewModel(
                     }
                 }
             }
+            val resolvedAlbums = recentAlbums.map { albumItem ->
+                val albumKey = MusicMetadataNormalizer.buildDedupKey(
+                    albumItem.stat.artist,
+                    albumItem.stat.album
+                )
+                val cachedFile = repo.getCachedTrackArtworkFile(albumKey)
+                    ?: albumItem.stat.artworkUri
+                        ?.takeIf { it.startsWith("/") }
+                        ?.let { File(it) }
+                        ?.takeIf { it.isFile }
+                albumItem.copy(artworkFile = cachedFile)
+            }
             state.copy(
                 suggestedPlayer = suggestedPlayer,
+                recentAlbums = resolvedAlbums,
                 nowTrackingArtworkPath = nowTrackingPath,
                 recentArtworkPaths = recentPaths
             )
@@ -173,6 +211,26 @@ class HomeViewModel(
         }
     }
 
+    private fun prefetchAlbumArtwork(albums: List<RecentAlbumItem>) {
+        val repo = artworkRepository ?: return
+        for (albumItem in albums.take(RECENT_ALBUMS_LIMIT)) {
+            val albumKey = MusicMetadataNormalizer.buildDedupKey(
+                albumItem.stat.artist,
+                albumItem.stat.album
+            )
+            if (repo.getCachedTrackArtworkFile(albumKey) == null) {
+                viewModelScope.launch {
+                    repo.resolveTrackArtwork(
+                        dedupKey = albumKey,
+                        artist = albumItem.stat.artist,
+                        title = albumItem.stat.album,
+                        rawArtworkUri = albumItem.stat.artworkUri
+                    )
+                }
+            }
+        }
+    }
+
     fun refreshPermissionAndDay() {
         val hasAccess = systemPermissionHelper.isNotificationAccessGranted()
         isNotificationAccessGrantedFlow.value = hasAccess
@@ -210,6 +268,7 @@ class HomeViewModel(
     companion object {
         private const val INITIAL_RECENT_HISTORY_LIMIT = 10
         private const val FULL_HISTORY_LIMIT = 500
+        private const val RECENT_ALBUMS_LIMIT = 10
 
         fun factory(appContainer: AppContainer): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {

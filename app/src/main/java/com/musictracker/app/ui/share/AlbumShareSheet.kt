@@ -1,0 +1,637 @@
+package com.musictracker.app.ui.share
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.musictracker.app.ui.common.formatSummaryDuration
+import com.musictracker.app.ui.components.content.ArtworkThumbnail
+import com.musictracker.app.ui.components.glass.LiquidGlassSheet
+import com.musictracker.app.ui.components.glass.liquidBounce
+import com.musictracker.app.ui.components.glass.liquidMaterialize
+import com.musictracker.app.ui.screens.home.RecentAlbumItem
+import com.musictracker.app.ui.theme.LiquidGlassMotion
+import com.musictracker.app.ui.theme.LiquidGlassShapes
+import com.musictracker.app.ui.theme.LiquidGlassTheme
+import com.musictracker.app.ui.theme.withTabularNumerals
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AlbumShareSheet(
+    item: RecentAlbumItem,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color.Transparent,
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
+    ) {
+        LiquidGlassSheet(
+            isExpanded = sheetState.currentValue == SheetValue.Expanded
+        ) {
+            if (item.completedInOrder) {
+                AlbumCompleteKeepsakeContent(
+                    item = item,
+                    onDismiss = onDismiss
+                )
+            } else {
+                AlbumListeningJourneyContent(
+                    item = item,
+                    onDismiss = onDismiss
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumCompleteKeepsakeContent(
+    item: RecentAlbumItem,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val colors = LiquidGlassTheme.colors
+    val coroutineScope = rememberCoroutineScope()
+
+    var renderedBitmap by remember(item) { mutableStateOf<Bitmap?>(null) }
+    var isRendering by remember(item) { mutableStateOf(true) }
+    var isExporting by remember { mutableStateOf(false) }
+    var statusFeedback by remember(item) { mutableStateOf<ShareExportResult?>(null) }
+
+    val instagramAvailable = remember(context) {
+        ShareCardExporter.isInstagramStoriesAvailable(context)
+    }
+
+    LaunchedEffect(item) {
+        isRendering = true
+        val bitmap = withContext(Dispatchers.Default) {
+            val artworkBitmap = decodeAlbumArtwork(item)
+            val trackCount = item.stat.albumTrackCount?.takeIf { it > 0 }
+                ?: item.stat.uniqueTrackCount
+            AlbumShareCardRenderer.render(
+                AlbumShareCardData(
+                    album = item.stat.album,
+                    artist = item.stat.artist,
+                    trackCount = trackCount,
+                    totalListenedMs = item.stat.totalListenedMs,
+                    completedAtEpochMs = item.stat.lastPlayedEpochMs,
+                    artwork = artworkBitmap
+                )
+            )
+        }
+        renderedBitmap = bitmap
+        isRendering = false
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Celebratory header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Verified,
+                        contentDescription = null,
+                        tint = colors.accentAmber,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = "Front-to-Back Complete",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.labelPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "${item.stat.album} · ${item.stat.artist}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.labelSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Close album keepsake sheet",
+                    tint = colors.labelSecondary
+                )
+            }
+        }
+
+        // Rendered 9:16 poster preview
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            val previewAspect = AlbumShareCardRenderer.WIDTH_PX.toFloat() /
+                AlbumShareCardRenderer.HEIGHT_PX.toFloat()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.58f)
+                    .aspectRatio(previewAspect)
+                    .liquidMaterialize()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(colors.standardCardFill)
+                    .border(
+                        width = 1.dp,
+                        color = colors.rimBorder,
+                        shape = RoundedCornerShape(20.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                val bmp = renderedBitmap
+                if (bmp != null) {
+                    val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
+                    Image(
+                        bitmap = imageBitmap,
+                        contentDescription = "Album complete keepsake preview",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (isRendering) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(28.dp),
+                        strokeWidth = 2.5.dp,
+                        color = colors.accentAmber
+                    )
+                }
+            }
+        }
+
+        // Export status feedback pill
+        statusFeedback?.let { result ->
+            val (bgColor, textColor, message) = when (result) {
+                is ShareExportResult.Success -> Triple(
+                    colors.accentGreen.copy(alpha = 0.16f),
+                    colors.accentGreen,
+                    result.message
+                )
+                is ShareExportResult.Error -> Triple(
+                    colors.accentRed.copy(alpha = 0.16f),
+                    colors.accentRed,
+                    result.message
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(LiquidGlassShapes.Capsule)
+                    .background(bgColor)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = textColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // Solid-tinted action buttons with liquidBounce (no nested LiquidGlassSurface inside sheet)
+        val canAct = renderedBitmap != null && !isRendering && !isExporting
+
+        if (instagramAvailable) {
+            SheetActionButton(
+                label = "Share to Stories",
+                icon = Icons.Rounded.AutoAwesome,
+                prominent = true,
+                enabled = canAct,
+                onClick = {
+                    val bmp = renderedBitmap ?: return@SheetActionButton
+                    coroutineScope.launch {
+                        isExporting = true
+                        statusFeedback = ShareCardExporter.shareToInstagramStories(context, bmp)
+                        isExporting = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SheetActionButton(
+                label = "Save",
+                icon = Icons.Rounded.Download,
+                prominent = false,
+                enabled = canAct,
+                onClick = {
+                    val bmp = renderedBitmap ?: return@SheetActionButton
+                    coroutineScope.launch {
+                        isExporting = true
+                        statusFeedback = ShareCardExporter.saveToGallery(
+                            context = context,
+                            bitmap = bmp,
+                            fileSlug = "album_${item.stat.album}"
+                        )
+                        isExporting = false
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            )
+
+            SheetActionButton(
+                label = "Share",
+                icon = Icons.Rounded.Share,
+                prominent = !instagramAvailable,
+                enabled = canAct,
+                onClick = {
+                    val bmp = renderedBitmap ?: return@SheetActionButton
+                    coroutineScope.launch {
+                        isExporting = true
+                        statusFeedback = ShareCardExporter.shareStandard(context, bmp)
+                        isExporting = false
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+    }
+}
+
+@Composable
+private fun AlbumListeningJourneyContent(
+    item: RecentAlbumItem,
+    onDismiss: () -> Unit
+) {
+    val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
+    val stat = item.stat
+    val totalTracks = stat.albumTrackCount?.takeIf { it > 0 }
+    val targetProgress = when {
+        totalTracks != null -> (stat.uniqueTrackCount.toFloat() / totalTracks.toFloat()).coerceIn(0.08f, 1f)
+        stat.uniqueTrackCount > 0 -> 0.45f
+        else -> 0.12f
+    }
+    var entered by remember(item) { mutableStateOf(accessibility.reduceMotion) }
+    LaunchedEffect(item) { entered = true }
+
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (entered) targetProgress else 0f,
+        animationSpec = LiquidGlassMotion.fluidSpec(accessibility.reduceMotion),
+        label = "album_journey_bar"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
+            .padding(bottom = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Calm header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Listening Journey",
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.labelPrimary
+            )
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Close album journey sheet",
+                    tint = colors.labelSecondary
+                )
+            }
+        }
+
+        // Centered artwork & title
+        ArtworkThumbnail(
+            artworkUri = item.artworkFile?.absolutePath ?: stat.artworkUri,
+            fallbackSeed = "${stat.album}|${stat.artist}",
+            contentDescription = stat.album,
+            size = 144.dp,
+            cornerRadius = LiquidGlassShapes.HeroInnerRadius,
+            modifier = Modifier.liquidMaterialize()
+        )
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = stat.album,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.labelPrimary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stat.artist,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.labelSecondary,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // Journey stats & animated progress bar
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(colors.standardCardElevatedFill)
+                .border(
+                    width = 1.dp,
+                    color = colors.standardCardBorder,
+                    shape = RoundedCornerShape(20.dp)
+                )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                JourneyStatColumn(
+                    value = if (totalTracks != null) {
+                        "${stat.uniqueTrackCount.coerceAtMost(totalTracks)}/$totalTracks"
+                    } else {
+                        "${stat.uniqueTrackCount}"
+                    },
+                    label = "Tracks Heard"
+                )
+                JourneyStatColumn(
+                    value = formatSummaryDuration(stat.totalListenedMs),
+                    label = "Listening Time"
+                )
+                JourneyStatColumn(
+                    value = "${stat.playCount}",
+                    label = if (stat.playCount == 1) "Play" else "Plays"
+                )
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(7.dp)
+                        .clip(CircleShape)
+                        .background(colors.controlTrackFill)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(animatedProgress.coerceIn(0.05f, 1f))
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(colors.accentBlue)
+                    )
+                }
+                if (totalTracks != null) {
+                    Text(
+                        text = "${stat.uniqueTrackCount.coerceAtMost(totalTracks)} of $totalTracks tracks explored",
+                        style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                        color = colors.labelTertiary
+                    )
+                }
+            }
+        }
+
+        // Warm, inviting keepsake note (non-judgmental)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(colors.accentAmber.copy(alpha = 0.11f))
+                .border(
+                    width = 1.dp,
+                    color = colors.accentAmber.copy(alpha = 0.28f),
+                    shape = RoundedCornerShape(18.dp)
+                )
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                tint = colors.accentAmber,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(18.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "Album Complete Keepsake",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.labelPrimary
+                )
+                Text(
+                    text = "Listen front-to-back to unlock the Album Complete keepsake.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.labelSecondary
+                )
+            }
+        }
+
+        SheetActionButton(
+            label = "Done",
+            icon = null,
+            prominent = false,
+            enabled = true,
+            onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+    }
+}
+
+@Composable
+private fun JourneyStatColumn(
+    value: String,
+    label: String
+) {
+    val colors = LiquidGlassTheme.colors
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium.withTabularNumerals()
+                .copy(fontWeight = FontWeight.SemiBold),
+            color = colors.labelPrimary
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.labelTertiary
+        )
+    }
+}
+
+/**
+ * Solid-tinted capsule button for use inside [LiquidGlassSheet] (avoids nesting glass on glass)
+ * with tactile [liquidBounce] press feedback.
+ */
+@Composable
+private fun SheetActionButton(
+    label: String,
+    icon: ImageVector?,
+    prominent: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LiquidGlassTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val baseBg = if (prominent) colors.accentBlue else colors.controlTrackFill
+    val bgColor = if (enabled) baseBg else baseBg.copy(alpha = 0.45f)
+    val baseFg = if (prominent) colors.onProminent else colors.labelPrimary
+    val fgColor = if (enabled) baseFg else baseFg.copy(alpha = 0.50f)
+
+    Row(
+        modifier = modifier
+            .liquidBounce(pressed = isPressed, enabled = enabled)
+            .clip(LiquidGlassShapes.Capsule)
+            .background(bgColor)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick
+            )
+            .padding(horizontal = 16.dp, vertical = 13.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fgColor,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = fgColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+private fun decodeAlbumArtwork(item: RecentAlbumItem): Bitmap? {
+    item.artworkFile?.let { file ->
+        decodeFileSafely(file)?.let { return it }
+    }
+    val uri = item.stat.artworkUri ?: return null
+    val path = when {
+        uri.startsWith("file://") -> uri.removePrefix("file://")
+        uri.startsWith("/") -> uri
+        else -> return null
+    }
+    return decodeFileSafely(File(path))
+}
+
+private fun decodeFileSafely(file: File): Bitmap? = runCatching {
+    if (!file.isFile || !file.canRead()) return@runCatching null
+    BitmapFactory.decodeFile(file.absolutePath)
+}.getOrNull()

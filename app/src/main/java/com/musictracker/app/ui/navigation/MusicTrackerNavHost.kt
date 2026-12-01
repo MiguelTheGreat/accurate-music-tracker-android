@@ -40,6 +40,7 @@ import com.musictracker.app.ui.screens.settings.SettingsViewModel
 import com.musictracker.app.ui.screens.stats.StatsRoute
 import com.musictracker.app.ui.screens.stats.StatsViewModel
 import com.musictracker.app.ui.theme.LiquidGlassTheme
+import com.musictracker.app.worker.WeeklyDigestWorker
 
 private const val NAV_TRANSITION_DURATION_MS = 260
 
@@ -82,6 +83,8 @@ fun MusicTrackerNavHost(
     appContainer: AppContainer,
     incomingBlendCode: String? = null,
     onConsumeIncomingBlendCode: () -> Unit = {},
+    incomingOpenRoute: String? = null,
+    onConsumeIncomingOpenRoute: () -> Unit = {},
     navController: NavHostController = rememberNavController(),
     modifier: Modifier = Modifier
 ) {
@@ -101,6 +104,19 @@ fun MusicTrackerNavHost(
         }
     }
 
+    androidx.compose.runtime.LaunchedEffect(incomingOpenRoute) {
+        if (incomingOpenRoute == WeeklyDigestWorker.ROUTE_STATS) {
+            navController.navigate(AppDestination.STATS.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+            onConsumeIncomingOpenRoute()
+        }
+    }
+
     MusicTrackerNavHost(
         navController = navController,
         homeContent = {
@@ -113,6 +129,7 @@ fun MusicTrackerNavHost(
         statsContent = {
             StatsRoute(
                 viewModel = statsViewModel,
+                listeningRepository = appContainer.listeningRepository,
                 incomingBlendCode = incomingBlendCode,
                 onConsumeIncomingBlendCode = onConsumeIncomingBlendCode
             )

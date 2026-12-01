@@ -210,6 +210,227 @@ class ArtworkRepositoryTest {
         assertTrue(fakeHttpClient.requestedUrls.isEmpty())
     }
 
+    @Test
+    fun resolveTrackArtwork_cachesDeezerGenreAlbumTrackCountAndTrackNumber() = runTest {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.musictracker.app.data.db.MusicTrackerDatabase::class.java
+        ).allowMainThreadQueries().build()
+
+        try {
+            val dedupKey = "daft punk::instant crush"
+            db.trackDao().insertIgnore(
+                com.musictracker.app.data.db.TrackEntity(
+                    dedupKey = dedupKey,
+                    normalizedTitle = "Instant Crush",
+                    normalizedArtist = "Daft Punk",
+                    album = "Random Access Memories",
+                    rawTitle = "Instant Crush",
+                    rawArtist = "Daft Punk"
+                )
+            )
+            val repoWithDb = ArtworkRepository(
+                cacheManager = cacheManager,
+                onlineFetcher = OnlineArtworkFetcher(fakeHttpClient),
+                onlineArtworkEnabledFlow = onlineEnabled,
+                contentResolver = null,
+                ioDispatcher = Dispatchers.Unconfined,
+                trackDao = db.trackDao(),
+                artistMetadataDao = db.artistMetadataDao(),
+                nowMsProvider = { currentTimeMs }
+            )
+
+            val imageBytes = createSamplePngBytes(Color.YELLOW)
+            fakeHttpClient.textResponses["api.deezer.com/search?"] = """
+                {
+                  "data": [
+                    {
+                      "id": 67238735,
+                      "album": {
+                        "id": 6575789,
+                        "cover_xl": "https://cdn.deezer.com/ram_xl.jpg"
+                      }
+                    }
+                  ]
+                }
+            """.trimIndent()
+            fakeHttpClient.textResponses["api.deezer.com/album/6575789"] = """
+                {
+                  "id": 6575789,
+                  "nb_tracks": 13,
+                  "genres": { "data": [{ "name": "Electronic" }] },
+                  "tracks": {
+                    "data": [
+                      { "id": 111, "title": "Give Life Back to Music" },
+                      { "id": 222, "title": "The Game of Love" },
+                      { "id": 333, "title": "Giorgio by Moroder" },
+                      { "id": 444, "title": "Within" },
+                      { "id": 67238735, "title": "Instant Crush" }
+                    ]
+                  }
+                }
+            """.trimIndent()
+            fakeHttpClient.byteResponses["https://cdn.deezer.com/ram_xl.jpg"] = imageBytes
+
+            val file = repoWithDb.resolveTrackArtwork(
+                dedupKey = dedupKey,
+                artist = "Daft Punk",
+                title = "Instant Crush",
+                rawArtworkUri = null
+            )
+
+            assertNotNull(file)
+            val updatedTrack = db.trackDao().findByDedupKey(dedupKey)
+            assertNotNull(updatedTrack)
+            assertEquals("Electronic", updatedTrack!!.genre)
+            assertEquals(13, updatedTrack.albumTrackCount)
+            assertEquals(5, updatedTrack.trackNumber)
+
+            val artistMeta = db.artistMetadataDao().findByArtist("daft punk")
+            assertNotNull(artistMeta)
+            assertEquals("Electronic", artistMeta!!.primaryGenre)
+            assertEquals(currentTimeMs, artistMeta.fetchedAtEpochMs)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun resolveTrackArtwork_cachesItunesMetadataOnDeezerFallback() = runTest {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.musictracker.app.data.db.MusicTrackerDatabase::class.java
+        ).allowMainThreadQueries().build()
+
+        try {
+            val dedupKey = "nujabes::feather"
+            db.trackDao().insertIgnore(
+                com.musictracker.app.data.db.TrackEntity(
+                    dedupKey = dedupKey,
+                    normalizedTitle = "Feather",
+                    normalizedArtist = "Nujabes",
+                    album = "Modal Soul",
+                    rawTitle = "Feather",
+                    rawArtist = "Nujabes"
+                )
+            )
+            val repoWithDb = ArtworkRepository(
+                cacheManager = cacheManager,
+                onlineFetcher = OnlineArtworkFetcher(fakeHttpClient),
+                onlineArtworkEnabledFlow = onlineEnabled,
+                contentResolver = null,
+                ioDispatcher = Dispatchers.Unconfined,
+                trackDao = db.trackDao(),
+                artistMetadataDao = db.artistMetadataDao(),
+                nowMsProvider = { currentTimeMs }
+            )
+
+            val imageBytes = createSamplePngBytes(Color.CYAN)
+            fakeHttpClient.textResponses["api.deezer.com/search?"] = """{"data":[]}"""
+            fakeHttpClient.textResponses["itunes.apple.com/search?"] = """
+                {
+                  "results": [
+                    {
+                      "artworkUrl100": "https://is1-ssl.mzstatic.com/image/100x100bb.jpg",
+                      "primaryGenreName": "Hip-Hop/Rap",
+                      "trackCount": 14,
+                      "trackNumber": 1
+                    }
+                  ]
+                }
+            """.trimIndent()
+            fakeHttpClient.byteResponses["https://is1-ssl.mzstatic.com/image/600x600bb.jpg"] = imageBytes
+
+            val file = repoWithDb.resolveTrackArtwork(
+                dedupKey = dedupKey,
+                artist = "Nujabes",
+                title = "Feather",
+                rawArtworkUri = null
+            )
+
+            assertNotNull(file)
+            val updated = db.trackDao().findByDedupKey(dedupKey)!!
+            assertEquals("Hip-Hop/Rap", updated.genre)
+            assertEquals(14, updated.albumTrackCount)
+            assertEquals(1, updated.trackNumber)
+
+            val artistMeta = db.artistMetadataDao().findByArtist("nujabes")
+            assertNotNull(artistMeta)
+            assertEquals("Hip-Hop/Rap", artistMeta!!.primaryGenre)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun enrichTrackMetadataIfMissing_respectsToggleAndSkipsAlreadyEnrichedTracks() = runTest {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.musictracker.app.data.db.MusicTrackerDatabase::class.java
+        ).allowMainThreadQueries().build()
+
+        try {
+            val dedupKey = "frank ocean::nights"
+            db.trackDao().insertIgnore(
+                com.musictracker.app.data.db.TrackEntity(
+                    dedupKey = dedupKey,
+                    normalizedTitle = "Nights",
+                    normalizedArtist = "Frank Ocean",
+                    album = "Blonde",
+                    rawTitle = "Nights",
+                    rawArtist = "Frank Ocean"
+                )
+            )
+            val repoWithDb = ArtworkRepository(
+                cacheManager = cacheManager,
+                onlineFetcher = OnlineArtworkFetcher(fakeHttpClient),
+                onlineArtworkEnabledFlow = onlineEnabled,
+                contentResolver = null,
+                ioDispatcher = Dispatchers.Unconfined,
+                trackDao = db.trackDao(),
+                artistMetadataDao = db.artistMetadataDao(),
+                nowMsProvider = { currentTimeMs }
+            )
+
+            // Toggle OFF -> zero HTTP calls
+            onlineEnabled.value = false
+            repoWithDb.enrichTrackMetadataIfMissing(dedupKey, "Frank Ocean", "Nights")
+            assertTrue(fakeHttpClient.requestedUrls.isEmpty())
+
+            // Toggle ON -> fetches and persists metadata
+            onlineEnabled.value = true
+            fakeHttpClient.textResponses["api.deezer.com/search?"] = """{"data":[]}"""
+            fakeHttpClient.textResponses["itunes.apple.com/search?"] = """
+                {
+                  "results": [
+                    {
+                      "primaryGenreName": "R&B/Soul",
+                      "trackCount": 17,
+                      "trackNumber": 9
+                    }
+                  ]
+                }
+            """.trimIndent()
+
+            repoWithDb.enrichTrackMetadataIfMissing(dedupKey, "Frank Ocean", "Nights")
+            val enriched = db.trackDao().findByDedupKey(dedupKey)!!
+            assertEquals("R&B/Soul", enriched.genre)
+            assertEquals(17, enriched.albumTrackCount)
+            assertEquals(9, enriched.trackNumber)
+            val callsAfterEnrich = fakeHttpClient.requestedUrls.size
+            assertEquals(2, callsAfterEnrich)
+
+            // Subsequent call when all 3 fields are populated -> skipped with zero new HTTP calls
+            repoWithDb.enrichTrackMetadataIfMissing(dedupKey, "Frank Ocean", "Nights")
+            assertEquals(callsAfterEnrich, fakeHttpClient.requestedUrls.size)
+        } finally {
+            db.close()
+        }
+    }
+
     private fun createSampleBitmap(color: Int): Bitmap {
         return Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply {
             eraseColor(color)

@@ -2,14 +2,19 @@ package com.musictracker.app.data.repository
 
 import com.musictracker.app.domain.model.ArtistDetailStats
 import com.musictracker.app.domain.model.CompletedListenSession
+import com.musictracker.app.domain.model.GenreStat
 import com.musictracker.app.domain.model.LibraryCleanupResult
 import com.musictracker.app.domain.model.ListenEventInsightSample
 import com.musictracker.app.domain.model.ListeningSummary
+import com.musictracker.app.domain.model.RecentAlbumStat
 import com.musictracker.app.domain.model.RecentListenItem
+import com.musictracker.app.domain.model.TopAlbumStat
 import com.musictracker.app.domain.model.TopArtistStat
 import com.musictracker.app.domain.model.TopTrackStat
 import com.musictracker.app.domain.model.TrackDetailStats
+import com.musictracker.app.domain.model.WeeklyDigestSummary
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 
 interface ListeningRepository {
@@ -38,6 +43,34 @@ interface ListeningRepository {
         endEpochMs: Long,
         limit: Int = 25
     ): Flow<List<TopArtistStat>> = flowOf(emptyList())
+    fun observeTopAlbums(sinceEpochMs: Long, limit: Int = 25): Flow<List<TopAlbumStat>> =
+        flowOf(emptyList())
+    fun observeTopAlbumsInRange(
+        startEpochMs: Long,
+        endEpochMs: Long,
+        limit: Int = 25
+    ): Flow<List<TopAlbumStat>> = flowOf(emptyList())
+    fun observeGenreBreakdown(sinceEpochMs: Long, limit: Int = 10): Flow<List<GenreStat>> =
+        flowOf(emptyList())
+    fun observeGenreBreakdownInRange(
+        startEpochMs: Long,
+        endEpochMs: Long,
+        limit: Int = 10
+    ): Flow<List<GenreStat>> = flowOf(emptyList())
+    fun observeRecentAlbums(limit: Int = 10): Flow<List<RecentAlbumStat>> =
+        flowOf(emptyList())
+    suspend fun getWeeklyDigestSummary(sinceEpochMs: Long): WeeklyDigestSummary {
+        val summary = observeSummary(sinceEpochMs).first()
+        val topArtist = observeTopArtists(sinceEpochMs, limit = 1).first().firstOrNull()?.artist
+        val topTrack = observeTopTracks(sinceEpochMs, limit = 1).first().firstOrNull()
+        return WeeklyDigestSummary(
+            totalListenedMs = summary.totalListenedMs,
+            playCount = summary.playCount,
+            topArtist = topArtist,
+            topTrackTitle = topTrack?.title,
+            topTrackArtist = topTrack?.artist
+        )
+    }
     suspend fun renormalizeAllTracks(): Int
     suspend fun cleanAndRenormalizeLibrary(): LibraryCleanupResult = LibraryCleanupResult()
 }

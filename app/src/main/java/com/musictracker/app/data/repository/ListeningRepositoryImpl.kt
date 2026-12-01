@@ -8,16 +8,21 @@ import com.musictracker.app.data.db.TrackDao
 import com.musictracker.app.data.db.TrackEntity
 import com.musictracker.app.domain.model.ArtistDetailStats
 import com.musictracker.app.domain.model.CompletedListenSession
+import com.musictracker.app.domain.model.GenreStat
 import com.musictracker.app.domain.model.LibraryCleanupResult
 import com.musictracker.app.domain.model.ListenEventInsightSample
 import com.musictracker.app.domain.model.ListeningSummary
+import com.musictracker.app.domain.model.RecentAlbumStat
 import com.musictracker.app.domain.model.RecentListenItem
+import com.musictracker.app.domain.model.TopAlbumStat
 import com.musictracker.app.domain.model.TopArtistStat
 import com.musictracker.app.domain.model.TopTrackStat
 import com.musictracker.app.domain.model.TrackDetailStats
+import com.musictracker.app.domain.model.WeeklyDigestSummary
 import com.musictracker.app.domain.normalization.AdAndPlaceholderFilter
 import com.musictracker.app.domain.normalization.MetadataNormalizer
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 class ListeningRepositoryImpl(
@@ -155,6 +160,42 @@ class ListeningRepositoryImpl(
     ): Flow<List<TopArtistStat>> =
         listenEventDao.observeTopArtistsInRange(startEpochMs, endEpochMs, limit)
 
+    override fun observeTopAlbums(sinceEpochMs: Long, limit: Int): Flow<List<TopAlbumStat>> =
+        listenEventDao.observeTopAlbums(sinceEpochMs, limit)
+
+    override fun observeTopAlbumsInRange(
+        startEpochMs: Long,
+        endEpochMs: Long,
+        limit: Int
+    ): Flow<List<TopAlbumStat>> =
+        listenEventDao.observeTopAlbumsInRange(startEpochMs, endEpochMs, limit)
+
+    override fun observeGenreBreakdown(sinceEpochMs: Long, limit: Int): Flow<List<GenreStat>> =
+        listenEventDao.observeGenreBreakdown(sinceEpochMs, limit)
+
+    override fun observeGenreBreakdownInRange(
+        startEpochMs: Long,
+        endEpochMs: Long,
+        limit: Int
+    ): Flow<List<GenreStat>> =
+        listenEventDao.observeGenreBreakdownInRange(startEpochMs, endEpochMs, limit)
+
+    override fun observeRecentAlbums(limit: Int): Flow<List<RecentAlbumStat>> =
+        listenEventDao.observeRecentAlbums(limit)
+
+    override suspend fun getWeeklyDigestSummary(sinceEpochMs: Long): WeeklyDigestSummary {
+        val summary = observeSummary(sinceEpochMs).first()
+        val topArtist = observeTopArtists(sinceEpochMs, limit = 1).first().firstOrNull()?.artist
+        val topTrack = observeTopTracks(sinceEpochMs, limit = 1).first().firstOrNull()
+        return WeeklyDigestSummary(
+            totalListenedMs = summary.totalListenedMs,
+            playCount = summary.playCount,
+            topArtist = topArtist,
+            topTrackTitle = topTrack?.title,
+            topTrackArtist = topTrack?.artist
+        )
+    }
+
     override suspend fun renormalizeAllTracks(): Int = database.withTransaction {
         val (mergedDuplicates, updatedTracks) = renormalizeTracksInTransaction()
         mergedDuplicates + updatedTracks
@@ -213,6 +254,9 @@ class ListeningRepositoryImpl(
             var mergedAlbum = survivor.album
             var mergedDuration = survivor.durationMs
             var mergedArtwork = survivor.artworkUriOrHash
+            var mergedGenre = survivor.genre
+            var mergedAlbumTrackCount = survivor.albumTrackCount
+            var mergedTrackNumber = survivor.trackNumber
 
             for (dup in duplicates) {
                 if (mergedAlbum.isEmpty() && dup.album.isNotEmpty()) {
@@ -223,6 +267,19 @@ class ListeningRepositoryImpl(
                 }
                 if (mergedArtwork.isNullOrEmpty() && !dup.artworkUriOrHash.isNullOrEmpty()) {
                     mergedArtwork = dup.artworkUriOrHash
+                }
+                if (mergedGenre.isNullOrBlank() && !dup.genre.isNullOrBlank()) {
+                    mergedGenre = dup.genre
+                }
+                if ((mergedAlbumTrackCount == null || mergedAlbumTrackCount <= 0) &&
+                    dup.albumTrackCount != null && dup.albumTrackCount > 0
+                ) {
+                    mergedAlbumTrackCount = dup.albumTrackCount
+                }
+                if ((mergedTrackNumber == null || mergedTrackNumber <= 0) &&
+                    dup.trackNumber != null && dup.trackNumber > 0
+                ) {
+                    mergedTrackNumber = dup.trackNumber
                 }
                 listenEventDao.reassignTrackId(oldTrackId = dup.id, newTrackId = survivor.id)
                 trackDao.deleteById(dup.id)
@@ -235,7 +292,10 @@ class ListeningRepositoryImpl(
                 normalizedArtist = norm.normalizedArtist,
                 album = mergedAlbum,
                 durationMs = mergedDuration,
-                artworkUriOrHash = mergedArtwork
+                artworkUriOrHash = mergedArtwork,
+                genre = mergedGenre,
+                albumTrackCount = mergedAlbumTrackCount,
+                trackNumber = mergedTrackNumber
             )
 
             if (targetEntity != survivor) {

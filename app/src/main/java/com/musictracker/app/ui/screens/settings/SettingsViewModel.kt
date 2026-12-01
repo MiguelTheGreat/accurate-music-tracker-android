@@ -10,6 +10,7 @@ import com.musictracker.app.data.importer.ImportResult
 import com.musictracker.app.data.preferences.AccessibilityPreferencesStore
 import com.musictracker.app.data.preferences.AllowlistRepository
 import com.musictracker.app.data.preferences.ArtworkPreferencesStore
+import com.musictracker.app.data.preferences.DigestPreferencesStore
 import com.musictracker.app.data.preferences.ThemeMode
 import com.musictracker.app.data.preferences.ThemePreferencesStore
 import com.musictracker.app.data.repository.ListeningRepository
@@ -18,6 +19,7 @@ import com.musictracker.app.domain.model.ExportResult
 import com.musictracker.app.domain.model.LibraryCleanupResult
 import com.musictracker.app.tracking.InstalledAppInfo
 import com.musictracker.app.tracking.SystemPermissionHelper
+import com.musictracker.app.worker.WeeklyDigestScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +48,9 @@ class SettingsViewModel(
     private val themeModeFlow: Flow<ThemeMode> = flowOf(ThemeMode.SYSTEM),
     private val setThemeMode: suspend (ThemeMode) -> Unit = {},
     private val onLibraryCleaned: () -> Unit = {},
-    private val dataImporter: DataImporter? = null
+    private val dataImporter: DataImporter? = null,
+    private val weeklyDigestEnabledFlow: Flow<Boolean> = flowOf(false),
+    private val onWeeklyDigestToggle: suspend (Boolean) -> Unit = {}
 ) : ViewModel() {
 
     constructor(
@@ -59,7 +63,9 @@ class SettingsViewModel(
         listeningRepository: ListeningRepository? = null,
         themePreferencesStore: ThemePreferencesStore? = null,
         onLibraryCleaned: () -> Unit = {},
-        dataImporter: DataImporter? = null
+        dataImporter: DataImporter? = null,
+        digestPreferencesStore: DigestPreferencesStore? = null,
+        weeklyDigestScheduler: WeeklyDigestScheduler? = null
     ) : this(
         systemPermissionHelper = systemPermissionHelper,
         allowlistRepository = allowlistRepository,
@@ -81,7 +87,12 @@ class SettingsViewModel(
             themePreferencesStore?.setThemeMode(mode)
         },
         onLibraryCleaned = onLibraryCleaned,
-        dataImporter = dataImporter
+        dataImporter = dataImporter,
+        weeklyDigestEnabledFlow = digestPreferencesStore?.weeklyDigestEnabled ?: flowOf(false),
+        onWeeklyDigestToggle = { enabled ->
+            digestPreferencesStore?.setWeeklyDigestEnabled(enabled)
+            weeklyDigestScheduler?.setEnabled(enabled)
+        }
     )
 
     private val isNotificationAccessGrantedFlow = MutableStateFlow(
@@ -97,6 +108,7 @@ class SettingsViewModel(
     private val importStateFlow = MutableStateFlow<ImportUiState>(ImportUiState.Idle)
     private val isCleaningLibraryFlow = MutableStateFlow(false)
     private val libraryCleanupFeedbackFlow = MutableStateFlow<String?>(null)
+    private val weeklyDigestPermissionDeniedFlow = MutableStateFlow(false)
 
     private val filteredAppsFlow = combine(
         installedAppsFlow,
@@ -137,7 +149,9 @@ class SettingsViewModel(
         val onlineArtworkEnabled: Boolean,
         val isCleaningLibrary: Boolean,
         val libraryCleanupFeedback: String?,
-        val themeMode: ThemeMode
+        val themeMode: ThemeMode,
+        val weeklyDigestEnabled: Boolean,
+        val weeklyDigestPermissionDenied: Boolean
     )
 
     private val systemStatusFlow = combine(
@@ -148,7 +162,14 @@ class SettingsViewModel(
         SystemStatusSnapshot(hasNotif, isIgnoringBattery, query)
     }
 
-    private val preferenceTogglesFlow = combine(
+    private val digestPreferencesFlow = combine(
+        weeklyDigestEnabledFlow,
+        weeklyDigestPermissionDeniedFlow
+    ) { enabled, permissionDenied ->
+        enabled to permissionDenied
+    }
+
+    private val basePreferenceTogglesFlow = combine(
         reduceTransparencyFlow,
         onlineArtworkEnabledFlow,
         isCleaningLibraryFlow,
@@ -160,7 +181,19 @@ class SettingsViewModel(
             onlineArtworkEnabled = onlineArtwork,
             isCleaningLibrary = isCleaningLibrary,
             libraryCleanupFeedback = cleanupFeedback,
-            themeMode = themeMode
+            themeMode = themeMode,
+            weeklyDigestEnabled = false,
+            weeklyDigestPermissionDenied = false
+        )
+    }
+
+    private val preferenceTogglesFlow = combine(
+        basePreferenceTogglesFlow,
+        digestPreferencesFlow
+    ) { base, (digestEnabled, permissionDenied) ->
+        base.copy(
+            weeklyDigestEnabled = digestEnabled,
+            weeklyDigestPermissionDenied = permissionDenied
         )
     }
 
@@ -190,7 +223,9 @@ class SettingsViewModel(
             onlineArtworkEnabled = toggles.onlineArtworkEnabled,
             isCleaningLibrary = toggles.isCleaningLibrary,
             libraryCleanupFeedback = toggles.libraryCleanupFeedback,
-            themeMode = toggles.themeMode
+            themeMode = toggles.themeMode,
+            weeklyDigestEnabled = toggles.weeklyDigestEnabled,
+            weeklyDigestPermissionDenied = toggles.weeklyDigestPermissionDenied
         )
     }.stateIn(
         scope = viewModelScope,
@@ -249,6 +284,23 @@ class SettingsViewModel(
         viewModelScope.launch {
             setThemeMode(mode)
         }
+    }
+
+    fun onToggleWeeklyDigest(enabled: Boolean) {
+        if (enabled) {
+            weeklyDigestPermissionDeniedFlow.value = false
+        }
+        viewModelScope.launch {
+            onWeeklyDigestToggle(enabled)
+        }
+    }
+
+    fun onWeeklyDigestPermissionDenied() {
+        weeklyDigestPermissionDeniedFlow.value = true
+    }
+
+    fun dismissWeeklyDigestPermissionBanner() {
+        weeklyDigestPermissionDeniedFlow.value = false
     }
 
     fun cleanAndRenormalizeLibrary() {
@@ -452,7 +504,9 @@ class SettingsViewModel(
                         listeningRepository = appContainer.listeningRepository,
                         themePreferencesStore = appContainer.themePreferencesStore,
                         onLibraryCleaned = { appContainer.widgetUpdater.requestUpdate() },
-                        dataImporter = appContainer.dataImporter
+                        dataImporter = appContainer.dataImporter,
+                        digestPreferencesStore = appContainer.digestPreferencesStore,
+                        weeklyDigestScheduler = appContainer.weeklyDigestScheduler
                     ) as T
                 }
             }
