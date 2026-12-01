@@ -235,7 +235,7 @@ class OnlineArtworkFetcher(
 
     private fun isAlternateEdition(normalizedAlbum: String): Boolean {
         if (normalizedAlbum.isEmpty()) return false
-        return ALTERNATE_EDITION_KEYWORDS.any { keyword -> normalizedAlbum.contains(keyword) }
+        return ALTERNATE_EDITION_REGEX.containsMatchIn(normalizedAlbum)
     }
 
     internal fun parseDeezerAlbumDetails(
@@ -353,18 +353,9 @@ class OnlineArtworkFetcher(
             "artist"
         )
 
-        private val ALTERNATE_EDITION_KEYWORDS = listOf(
-            "deluxe",
-            "expanded",
-            "remaster",
-            "anniversary",
-            "special edition",
-            "bonus",
-            "collector",
-            "complete",
-            "super deluxe",
-            "tour edition",
-            "live"
+        private val ALTERNATE_EDITION_REGEX = Regex(
+            "\\b(?:deluxe|expanded|remaster(?:ed)?|anniversary|special edition|bonus|collector(?:'s)?|complete|super deluxe|tour edition|live)\\b",
+            RegexOption.IGNORE_CASE
         )
     }
 }

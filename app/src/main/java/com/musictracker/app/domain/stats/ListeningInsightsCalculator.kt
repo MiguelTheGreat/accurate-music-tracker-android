@@ -135,8 +135,15 @@ object ListeningInsightsCalculator {
     /**
      * Canonical lowercase key identifying an album by its artist key and album title.
      */
-    fun albumKey(artistKey: String, album: String): String =
-        "${artistKey.trim().lowercase()}::${album.trim().lowercase()}"
+    fun albumKey(artistKey: String, album: String): String {
+        val canonicalArtist = java.text.Normalizer.normalize(artistKey.trim(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .lowercase(java.util.Locale.ROOT)
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+        val canonicalAlbum = album.trim().lowercase(java.util.Locale.ROOT)
+        return "$canonicalArtist::$canonicalAlbum"
+    }
 
     /**
      * Detects full albums listened to front-to-back in strict sequential track order

@@ -509,7 +509,10 @@ fun StatsScreenContent(
 
                     val activeStatsAlbum = selectedStatsAlbum
                     if (activeStatsAlbum != null) {
-                        val albumKey = "${activeStatsAlbum.artist.trim().lowercase(Locale.ROOT)}::${activeStatsAlbum.album.trim().lowercase(Locale.ROOT)}"
+                        val albumKey = com.musictracker.app.domain.stats.ListeningInsightsCalculator.albumKey(
+                            activeStatsAlbum.artist,
+                            activeStatsAlbum.album
+                        )
                         val isCompletedInOrder = albumKey in uiState.completedAlbumKeys
                         val resolvedFile = remember(activeStatsAlbum.artist, activeStatsAlbum.album, albumArtworkResolver) {
                             runCatching { albumArtworkResolver(activeStatsAlbum.artist, activeStatsAlbum.album) }.getOrNull()

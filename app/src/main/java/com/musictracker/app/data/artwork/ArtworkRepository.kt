@@ -59,7 +59,8 @@ class ArtworkRepository(
         dedupKey: String,
         artist: String,
         title: String,
-        rawArtworkUri: String?
+        rawArtworkUri: String?,
+        album: String = ""
     ): File? {
         if (dedupKey.isBlank()) return null
 
@@ -85,9 +86,13 @@ class ArtworkRepository(
                     return@withContext null
                 }
 
+                val resolvedAlbum = album.ifBlank {
+                    trackDao?.findByDedupKey(dedupKey)?.album.orEmpty()
+                }
                 val metadata = onlineFetcher.fetchTrackMetadata(
                     artist = artist,
-                    title = title
+                    title = title,
+                    album = resolvedAlbum
                 )
                 if (metadata != null) {
                     persistOnlineMetadata(
@@ -114,7 +119,8 @@ class ArtworkRepository(
     suspend fun enrichTrackMetadataIfMissing(
         dedupKey: String,
         artist: String,
-        title: String
+        title: String,
+        album: String = ""
     ) {
         if (dedupKey.isBlank()) return
         if (trackDao == null && artistMetadataDao == null) return
@@ -135,9 +141,11 @@ class ArtworkRepository(
                 return@withContext
             }
 
+            val resolvedAlbum = album.ifBlank { existing?.album.orEmpty() }
             val metadata = onlineFetcher.fetchTrackMetadata(
                 artist = artist,
-                title = title
+                title = title,
+                album = resolvedAlbum
             )
             val hasAnyMetadata = metadata != null && (
                 !metadata.genre.isNullOrBlank() ||
