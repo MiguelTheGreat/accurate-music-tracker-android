@@ -53,12 +53,16 @@ class OnlineArtworkFetcher(
         return itunesJson?.let(::parseItunesTrackCoverUrl)
     }
 
-    suspend fun fetchTrackMetadata(artist: String, title: String): TrackOnlineMetadata? {
+    suspend fun fetchTrackMetadata(
+        artist: String,
+        title: String,
+        album: String = ""
+    ): TrackOnlineMetadata? {
         val query = buildTrackQuery(artist = artist, title = title) ?: return null
         val encoded = encodeQuery(query)
 
-        val deezerJson = httpClient.getText("$DEEZER_TRACK_SEARCH_URL?q=$encoded&limit=1")
-        val deezerHit = deezerJson?.let(::parseDeezerTrackSearchHit)
+        val deezerJson = httpClient.getText("$DEEZER_TRACK_SEARCH_URL?q=$encoded&limit=10")
+        val deezerHit = deezerJson?.let { parseDeezerTrackSearchHit(it, targetAlbum = album) }
         if (deezerHit != null) {
             var genre: String? = null
             var albumTrackCount: Int? = null
@@ -91,9 +95,9 @@ class OnlineArtworkFetcher(
         }
 
         val itunesJson = httpClient.getText(
-            "$ITUNES_TRACK_SEARCH_URL?term=$encoded&entity=song&limit=1"
+            "$ITUNES_TRACK_SEARCH_URL?term=$encoded&entity=song&limit=10"
         )
-        return itunesJson?.let(::parseItunesTrackMetadata)
+        return itunesJson?.let { parseItunesTrackMetadata(it, targetAlbum = album) }
     }
 
     suspend fun downloadImageBytes(url: String): ByteArray? {
@@ -124,21 +128,33 @@ class OnlineArtworkFetcher(
         return parseItunesTrackMetadata(jsonText)?.coverUrl
     }
 
-    internal fun parseItunesTrackMetadata(jsonText: String): TrackOnlineMetadata? {
+    internal fun parseItunesTrackMetadata(
+        jsonText: String,
+        targetAlbum: String = ""
+    ): TrackOnlineMetadata? {
         return runCatching {
             val root = JSONObject(jsonText)
             val results = root.optJSONArray("results") ?: return null
             if (results.length() == 0) return null
-            val first = results.optJSONObject(0) ?: return null
-            val rawUrl = first.optString("artworkUrl100").trim()
+            var bestObj = results.optJSONObject(0) ?: return null
+            var bestScore = scoreAlbumCandidate(bestObj.optString("collectionName"), targetAlbum)
+            for (i in 1 until results.length()) {
+                val candidate = results.optJSONObject(i) ?: continue
+                val score = scoreAlbumCandidate(candidate.optString("collectionName"), targetAlbum)
+                if (score > bestScore) {
+                    bestScore = score
+                    bestObj = candidate
+                }
+            }
+            val rawUrl = bestObj.optString("artworkUrl100").trim()
             val coverUrl = if (isHttpUrl(rawUrl)) {
                 rawUrl.replace("100x100bb", "600x600bb")
             } else {
                 null
             }
-            val genre = first.optString("primaryGenreName").trim().ifBlank { null }
-            val trackCount = first.optInt("trackCount", -1).takeIf { it > 0 }
-            val trackNumber = first.optInt("trackNumber", -1).takeIf { it > 0 }
+            val genre = bestObj.optString("primaryGenreName").trim().ifBlank { null }
+            val trackCount = bestObj.optInt("trackCount", -1).takeIf { it > 0 }
+            val trackNumber = bestObj.optInt("trackNumber", -1).takeIf { it > 0 }
             if (coverUrl == null && genre == null && trackCount == null && trackNumber == null) {
                 null
             } else {
@@ -152,13 +168,29 @@ class OnlineArtworkFetcher(
         }.getOrNull()
     }
 
-    private fun parseDeezerTrackSearchHit(jsonText: String): DeezerTrackSearchHit? {
+    private fun parseDeezerTrackSearchHit(
+        jsonText: String,
+        targetAlbum: String = ""
+    ): DeezerTrackSearchHit? {
         return runCatching {
             val root = JSONObject(jsonText)
             val data = root.optJSONArray("data") ?: return null
             if (data.length() == 0) return null
-            val first = data.optJSONObject(0) ?: return null
-            val album = first.optJSONObject("album")
+            var bestObj = data.optJSONObject(0) ?: return null
+            var bestScore = scoreAlbumCandidate(
+                bestObj.optJSONObject("album")?.optString("title").orEmpty(),
+                targetAlbum
+            )
+            for (i in 1 until data.length()) {
+                val candidate = data.optJSONObject(i) ?: continue
+                val albumTitle = candidate.optJSONObject("album")?.optString("title").orEmpty()
+                val score = scoreAlbumCandidate(albumTitle, targetAlbum)
+                if (score > bestScore) {
+                    bestScore = score
+                    bestObj = candidate
+                }
+            }
+            val album = bestObj.optJSONObject("album")
             val coverUrl = album?.let {
                 firstValidHttpUrl(
                     it.optString("cover_xl"),
@@ -166,9 +198,9 @@ class OnlineArtworkFetcher(
                     it.optString("cover_medium")
                 )
             }
-            val trackId = first.optLong("id", -1L)
+            val trackId = bestObj.optLong("id", -1L)
             val albumId = album?.optLong("id", -1L) ?: -1L
-            val trackPosition = first.optInt("track_position", -1).takeIf { it > 0 }
+            val trackPosition = bestObj.optInt("track_position", -1).takeIf { it > 0 }
             if (coverUrl == null && albumId <= 0L && trackId <= 0L && trackPosition == null) {
                 null
             } else {
@@ -180,6 +212,30 @@ class OnlineArtworkFetcher(
                 )
             }
         }.getOrNull()
+    }
+
+    private fun scoreAlbumCandidate(candidateAlbum: String, targetAlbum: String): Int {
+        val cand = normalizeTitleForMatch(candidateAlbum)
+        val target = normalizeTitleForMatch(targetAlbum)
+        val targetWantsEdition = target.isNotEmpty() && isAlternateEdition(target)
+        val candIsEdition = isAlternateEdition(cand)
+
+        var score = 0
+        if (target.isNotEmpty()) {
+            when {
+                cand == target -> score += 100
+                cand.startsWith(target) || target.startsWith(cand) -> score += 40
+            }
+        }
+        if (candIsEdition && !targetWantsEdition) {
+            score -= 50
+        }
+        return score
+    }
+
+    private fun isAlternateEdition(normalizedAlbum: String): Boolean {
+        if (normalizedAlbum.isEmpty()) return false
+        return ALTERNATE_EDITION_KEYWORDS.any { keyword -> normalizedAlbum.contains(keyword) }
     }
 
     internal fun parseDeezerAlbumDetails(
@@ -295,6 +351,20 @@ class OnlineArtworkFetcher(
             "various artists",
             "<unknown>",
             "artist"
+        )
+
+        private val ALTERNATE_EDITION_KEYWORDS = listOf(
+            "deluxe",
+            "expanded",
+            "remaster",
+            "anniversary",
+            "special edition",
+            "bonus",
+            "collector",
+            "complete",
+            "super deluxe",
+            "tour edition",
+            "live"
         )
     }
 }

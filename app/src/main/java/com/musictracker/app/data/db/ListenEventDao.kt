@@ -308,7 +308,7 @@ interface ListenEventDao {
             COALESCE(SUM(e.actual_listened_ms), 0) AS totalListenedMs,
             COUNT(e.id) AS playCount,
             COUNT(DISTINCT t.id) AS uniqueTrackCount,
-            MAX(t.album_track_count) AS albumTrackCount
+            MIN(NULLIF(t.album_track_count, 0)) AS albumTrackCount
         FROM listen_events e
         INNER JOIN tracks t ON e.track_id = t.id
         WHERE e.started_at_epoch >= :sinceEpochMs
@@ -335,7 +335,7 @@ interface ListenEventDao {
             COALESCE(SUM(e.actual_listened_ms), 0) AS totalListenedMs,
             COUNT(e.id) AS playCount,
             COUNT(DISTINCT t.id) AS uniqueTrackCount,
-            MAX(t.album_track_count) AS albumTrackCount
+            MIN(NULLIF(t.album_track_count, 0)) AS albumTrackCount
         FROM listen_events e
         INNER JOIN tracks t ON e.track_id = t.id
         WHERE e.started_at_epoch >= :startEpochMs
@@ -425,7 +425,7 @@ interface ListenEventDao {
             COALESCE(SUM(e.actual_listened_ms), 0) AS totalListenedMs,
             COUNT(e.id) AS playCount,
             COUNT(DISTINCT t.id) AS uniqueTrackCount,
-            MAX(t.album_track_count) AS albumTrackCount
+            MIN(NULLIF(t.album_track_count, 0)) AS albumTrackCount
         FROM listen_events e
         INNER JOIN tracks t ON e.track_id = t.id
         WHERE TRIM(t.album) != ''

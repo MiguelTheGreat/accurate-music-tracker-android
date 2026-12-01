@@ -146,6 +146,7 @@ private fun RecentAlbumCard(
     StandardMaterialCard(
         modifier = modifier
             .width(164.dp)
+            .height(242.dp)
             .liquidBounce(pressed = isPressed, shape = LiquidGlassShapes.ContentGroup)
             .clip(LiquidGlassShapes.ContentGroup)
             .then(
@@ -168,109 +169,121 @@ private fun RecentAlbumCard(
         contentPadding = PaddingValues(12.dp)
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f)
-            ) {
-                ArtworkThumbnail(
-                    artworkUri = item.artworkFile?.absolutePath ?: stat.artworkUri,
-                    fallbackSeed = "${stat.album}|${stat.artist}",
-                    contentDescription = stat.album,
-                    size = 140.dp,
-                    cornerRadius = LiquidGlassShapes.ContentGroupInnerRadius,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (item.completedInOrder) {
-                    EarnedFrontToBackSeal(
-                        shimmerFraction = -1f,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                    )
-                }
-            }
-
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = stat.album,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.labelPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = stat.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.labelSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            if (item.completedInOrder) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
                 ) {
-                    Text(
-                        text = "Full Listen",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.accentAmber,
-                        maxLines = 1
+                    ArtworkThumbnail(
+                        artworkUri = item.artworkFile?.absolutePath ?: stat.artworkUri,
+                        fallbackSeed = "${stat.album}|${stat.artist}",
+                        contentDescription = stat.album,
+                        size = 140.dp,
+                        cornerRadius = LiquidGlassShapes.ContentGroupInnerRadius,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    Text(
-                        text = formatSummaryDuration(stat.totalListenedMs),
-                        style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
-                        color = colors.labelTertiary,
-                        maxLines = 1
-                    )
+
+                    if (item.completedInOrder) {
+                        EarnedFrontToBackSeal(
+                            shimmerFraction = -1f,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp)
+                        )
+                    }
                 }
-            } else {
+
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    if (rawProgress != null) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(CircleShape)
-                                .background(colors.controlTrackFill)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(animatedProgress.coerceIn(0.06f, 1f))
-                                    .fillMaxHeight()
-                                    .clip(CircleShape)
-                                    .background(colors.accentBlue.copy(alpha = 0.78f))
-                            )
-                        }
-                    }
-                    val cueText = when {
-                        totalTracks != null -> "${stat.uniqueTrackCount.coerceAtMost(totalTracks)}/$totalTracks tracks"
-                        stat.uniqueTrackCount > 0 -> {
-                            val tLabel = if (stat.uniqueTrackCount == 1) "1 track" else "${stat.uniqueTrackCount} tracks"
-                            "$tLabel · ${formatSummaryDuration(stat.totalListenedMs)}"
-                        }
-                        else -> formatSummaryDuration(stat.totalListenedMs)
-                    }
                     Text(
-                        text = cueText,
-                        style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
-                        color = colors.labelTertiary,
+                        text = stat.album,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.labelPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Text(
+                        text = stat.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.labelSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(24.dp),
+                contentAlignment = Alignment.BottomStart
+            ) {
+                if (item.completedInOrder) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Full Listen",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.accentAmber,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = formatSummaryDuration(stat.totalListenedMs),
+                            style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                            color = colors.labelTertiary,
+                            maxLines = 1
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (rawProgress != null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.controlTrackFill)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(animatedProgress.coerceIn(0.06f, 1f))
+                                        .fillMaxHeight()
+                                        .clip(CircleShape)
+                                        .background(colors.accentBlue.copy(alpha = 0.78f))
+                                )
+                            }
+                        }
+                        val cueText = when {
+                            totalTracks != null -> "${stat.uniqueTrackCount.coerceAtMost(totalTracks)}/$totalTracks tracks"
+                            stat.uniqueTrackCount > 0 -> {
+                                val tLabel = if (stat.uniqueTrackCount == 1) "1 track" else "${stat.uniqueTrackCount} tracks"
+                                "$tLabel · ${formatSummaryDuration(stat.totalListenedMs)}"
+                            }
+                            else -> formatSummaryDuration(stat.totalListenedMs)
+                        }
+                        Text(
+                            text = cueText,
+                            style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                            color = colors.labelTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
