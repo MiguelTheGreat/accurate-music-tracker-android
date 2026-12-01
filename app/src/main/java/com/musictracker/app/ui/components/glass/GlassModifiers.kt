@@ -12,6 +12,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -19,6 +21,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import com.musictracker.app.ui.theme.LiquidGlassMetrics
 import com.musictracker.app.ui.theme.LiquidGlassMotion
+import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 
 /**
@@ -28,7 +31,8 @@ import com.musictracker.app.ui.theme.LiquidGlassTheme
  */
 fun Modifier.touchPointIllumination(
     enabled: Boolean = true,
-    bloomRadius: Dp = LiquidGlassMetrics.TouchBloomRadius
+    bloomRadius: Dp = LiquidGlassMetrics.TouchBloomRadius,
+    shape: Shape? = null
 ): Modifier = composed {
     val accessibility = LiquidGlassTheme.accessibility
     val colors = LiquidGlassTheme.colors
@@ -63,42 +67,44 @@ fun Modifier.touchPointIllumination(
             val center = touchOffset
             if (center != null && bloomAlpha > 0.01f) {
                 val radiusPx = bloomRadius.toPx().coerceAtLeast(1f)
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to colors.touchBloomCore.copy(alpha = colors.touchBloomCore.alpha * bloomAlpha),
-                            0.45f to colors.touchBloomMid.copy(alpha = colors.touchBloomMid.alpha * bloomAlpha),
-                            0.75f to Color.Transparent
-                        ),
-                        center = center,
-                        radius = radiusPx
-                    )
+                val brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to colors.touchBloomCore.copy(alpha = colors.touchBloomCore.alpha * bloomAlpha),
+                        0.45f to colors.touchBloomMid.copy(alpha = colors.touchBloomMid.alpha * bloomAlpha),
+                        0.75f to Color.Transparent
+                    ),
+                    center = center,
+                    radius = radiusPx
                 )
+                if (shape != null) {
+                    drawOutline(
+                        outline = shape.createOutline(size, layoutDirection, this),
+                        brush = brush
+                    )
+                } else {
+                    drawRect(brush = brush)
+                }
             }
         }
 }
 
 /**
- * Apple iOS 26 Liquid Glass gel-like press-and-hold swell & spring rebound (`scale(1.07, 1.05)`
- * with a luminous specular sheen while held). Disabled automatically when Reduced Motion is active.
+ * Calm & Tactile press-in spring rebound (`scale 0.98f` with a shape-clipped subtle specular
+ * sheen while held). Disabled automatically when Reduced Motion is active.
  */
 fun Modifier.liquidBounce(
     pressed: Boolean,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    shape: Shape = LiquidGlassShapes.ContentGroup
 ): Modifier = composed {
     val accessibility = LiquidGlassTheme.accessibility
     val colors = LiquidGlassTheme.colors
     if (!enabled || accessibility.reduceMotion) return@composed this
 
-    val scaleX by animateFloatAsState(
-        targetValue = if (pressed) 1.07f else 1f,
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.98f else 1f,
         animationSpec = LiquidGlassMotion.SpringBounce,
-        label = "liquid_bounce_x"
-    )
-    val scaleY by animateFloatAsState(
-        targetValue = if (pressed) 1.05f else 1f,
-        animationSpec = LiquidGlassMotion.SpringBounce,
-        label = "liquid_bounce_y"
+        label = "liquid_bounce_scale"
     )
     val pressSheen by animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
@@ -108,27 +114,29 @@ fun Modifier.liquidBounce(
 
     this
         .graphicsLayer {
-            this.scaleX = scaleX
-            this.scaleY = scaleY
+            this.scaleX = scale
+            this.scaleY = scale
         }
         .drawWithContent {
             drawContent()
             if (pressSheen > 0.01f && !accessibility.reduceTransparency) {
                 val midSheenColor = if (colors.isDark) {
-                    Color.White.copy(alpha = 0.10f * pressSheen)
+                    Color.White.copy(alpha = 0.07f * pressSheen)
                 } else {
-                    colors.accentBlue.copy(alpha = 0.08f * pressSheen)
+                    colors.accentBlue.copy(alpha = 0.06f * pressSheen)
                 }
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0.0f to colors.specularTopHighlight.copy(
-                                alpha = (if (colors.isDark) 0.26f else 0.34f) * pressSheen
-                            ),
-                            0.45f to midSheenColor,
-                            1.0f to colors.specularBottomHighlight.copy(alpha = 0.16f * pressSheen)
-                        )
+                val brush = Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to colors.specularTopHighlight.copy(
+                            alpha = (if (colors.isDark) 0.18f else 0.24f) * pressSheen
+                        ),
+                        0.45f to midSheenColor,
+                        1.0f to colors.specularBottomHighlight.copy(alpha = 0.10f * pressSheen)
                     )
+                )
+                drawOutline(
+                    outline = shape.createOutline(size, layoutDirection, this),
+                    brush = brush
                 )
             }
         }

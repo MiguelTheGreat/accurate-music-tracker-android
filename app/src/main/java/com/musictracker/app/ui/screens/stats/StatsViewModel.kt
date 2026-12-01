@@ -248,6 +248,9 @@ class StatsViewModel(
                 }
             }
 
+            val completedAlbumKeys = ListeningInsightsCalculator
+                .findCompletedAlbumsInOrder(core.allEvents)
+
             StatsUiState(
                 selectedTimeframe = window.timeframe,
                 summary = core.summary,
@@ -255,6 +258,7 @@ class StatsViewModel(
                 topTracks = topTracks,
                 topArtists = topArtists,
                 topAlbums = topAlbums,
+                completedAlbumKeys = completedAlbumKeys,
                 genres = genres,
                 blendTopTracks = core.blendTopTracks,
                 blendTopArtists = core.blendTopArtists,
@@ -464,8 +468,8 @@ class StatsViewModel(
 
     companion object {
         private const val TOP_LIST_LIMIT = 5
-        private const val TOP_ALBUMS_LIMIT = 10
-        private const val TOP_GENRES_LIMIT = 10
+        private const val TOP_ALBUMS_LIMIT = 5
+        private const val TOP_GENRES_LIMIT = 5
         private const val BLEND_TOP_TRACKS_LIMIT = 10
         private const val BLEND_TOP_ARTISTS_LIMIT = 15
         private const val PREVIOUS_RANK_LIMIT = 20

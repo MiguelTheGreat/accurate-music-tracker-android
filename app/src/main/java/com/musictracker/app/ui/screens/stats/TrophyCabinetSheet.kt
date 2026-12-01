@@ -170,7 +170,7 @@ fun TrophyCabinetSheet(
                     Box(
                         modifier = Modifier
                             .size(34.dp)
-                            .liquidBounce(pressed = closePressed)
+                            .liquidBounce(pressed = closePressed, shape = CircleShape)
                             .clip(CircleShape)
                             .background(colors.controlTrackFill)
                             .clickable(
@@ -301,19 +301,7 @@ private fun TrophyBadgeRow(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
-    var materialized by remember(milestone.type) { mutableStateOf(accessibility.reduceMotion) }
-    LaunchedEffect(milestone.type, accessibility.reduceMotion) {
-        if (!accessibility.reduceMotion) {
-            delay((index.coerceAtMost(8) * 32L))
-        }
-        materialized = true
-    }
-
-    val ringProgress by animateFloatAsState(
-        targetValue = if (materialized) milestone.progressFraction else 0f,
-        animationSpec = LiquidGlassMotion.fluidSpec(accessibility.reduceMotion),
-        label = "trophy_ring_${milestone.type.name}"
-    )
+    val ringProgress = milestone.progressFraction.coerceIn(0f, 1f)
 
     val cardShape = RoundedCornerShape(20.dp)
     val borderColor = if (milestone.unlocked) {
@@ -325,8 +313,7 @@ private fun TrophyBadgeRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .liquidMaterialize(visible = materialized)
-            .liquidBounce(pressed = pressed)
+            .liquidBounce(pressed = pressed, shape = cardShape)
             .clip(cardShape)
             .background(colors.standardCardFill)
             .then(
@@ -344,7 +331,6 @@ private fun TrophyBadgeRow(
                 }
             )
             .border(width = 1.dp, color = borderColor, shape = cardShape)
-            .touchPointIllumination()
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

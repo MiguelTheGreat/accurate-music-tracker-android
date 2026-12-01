@@ -137,22 +137,6 @@ private fun RecentAlbumCard(
         label = "recent_album_progress"
     )
 
-    // Subtle specular shimmer sweep on earned Front-to-Back albums when motion is enabled
-    val shimmerFraction = if (item.completedInOrder && !accessibility.reduceMotion) {
-        val infiniteTransition = rememberInfiniteTransition(label = "earned_album_shimmer")
-        infiniteTransition.animateFloat(
-            initialValue = -0.35f,
-            targetValue = 1.35f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 3600, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "earned_album_shimmer_x"
-        ).value
-    } else {
-        -1f
-    }
-
     val earnedRimColor = if (item.completedInOrder) {
         colors.accentAmber.copy(alpha = if (accessibility.highContrast) 0.85f else 0.42f)
     } else {
@@ -162,8 +146,8 @@ private fun RecentAlbumCard(
     StandardMaterialCard(
         modifier = modifier
             .width(164.dp)
-            .liquidMaterialize()
-            .liquidBounce(pressed = isPressed)
+            .liquidBounce(pressed = isPressed, shape = LiquidGlassShapes.ContentGroup)
+            .clip(LiquidGlassShapes.ContentGroup)
             .then(
                 if (item.completedInOrder) {
                     Modifier.border(
@@ -203,7 +187,7 @@ private fun RecentAlbumCard(
 
                 if (item.completedInOrder) {
                     EarnedFrontToBackSeal(
-                        shimmerFraction = shimmerFraction,
+                        shimmerFraction = -1f,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(6.dp)

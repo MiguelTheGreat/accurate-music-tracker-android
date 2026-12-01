@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -47,12 +48,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,6 +60,7 @@ import com.musictracker.app.domain.model.ListeningSummary
 import com.musictracker.app.domain.model.RankDelta
 import com.musictracker.app.domain.model.StatsTimeframe
 import com.musictracker.app.domain.model.SummaryDelta
+import com.musictracker.app.domain.model.TopAlbumStat
 import com.musictracker.app.domain.model.TopArtistStat
 import com.musictracker.app.domain.model.TopTrackStat
 import com.musictracker.app.ui.blend.BlendSheet
@@ -315,6 +315,8 @@ private fun ShareActionSheet(
     }
 }
 
+private val RANKED_CARD_MIN_HEIGHT = 388.dp
+
 @Composable
 fun StatsScreenContent(
     uiState: StatsUiState,
@@ -428,25 +430,20 @@ fun StatsScreenContent(
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    val topFiveAlbums = remember(uiState.topAlbums) { uiState.topAlbums.take(5) }
+                    var selectedStatsAlbum by remember { mutableStateOf<TopAlbumStat?>(null) }
+
                     HorizontalPager(
                         state = pagerState,
                         pageSpacing = 12.dp,
                         verticalAlignment = Alignment.Top,
                         modifier = Modifier.fillMaxWidth()
                     ) { page ->
-                        val pageModifier = Modifier.graphicsLayer {
-                            if (!accessibility.reduceMotion) {
-                                val pageOffset = (
-                                    (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                                ).let { abs(it).coerceIn(0f, 1f) }
-                                val scale = lerp(0.96f, 1f, 1f - pageOffset)
-                                scaleX = scale
-                                scaleY = scale
-                                alpha = lerp(0.76f, 1f, 1f - pageOffset)
-                            }
-                        }
-
-                        Box(modifier = pageModifier.fillMaxWidth()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = RANKED_CARD_MIN_HEIGHT)
+                        ) {
                             when (page) {
                                 0 -> {
                                     if (topFiveTracks.isNotEmpty()) {
@@ -455,12 +452,16 @@ fun StatsScreenContent(
                                             trackArtworkPaths = uiState.trackArtworkPaths,
                                             rankDeltas = uiState.trackRankDeltas,
                                             onTrackClick = onTrackClick,
-                                            modifier = Modifier.testTag(TestTags.STATS_TOP_TRACKS_LIST)
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = RANKED_CARD_MIN_HEIGHT)
+                                                .testTag(TestTags.STATS_TOP_TRACKS_LIST)
                                         )
                                     } else {
                                         EmptyStateView(
                                             title = "No Top Tracks Yet",
-                                            subtitle = "Keep listening to populate your Top 5 Tracks."
+                                            subtitle = "Keep listening to populate your Top 5 Tracks.",
+                                            modifier = Modifier.heightIn(min = RANKED_CARD_MIN_HEIGHT)
                                         )
                                     }
                                 }
@@ -471,28 +472,54 @@ fun StatsScreenContent(
                                             artistArtworkPaths = uiState.artistArtworkPaths,
                                             rankDeltas = uiState.artistRankDeltas,
                                             onArtistClick = onArtistClick,
-                                            modifier = Modifier.testTag(TestTags.STATS_TOP_ARTISTS_LIST)
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = RANKED_CARD_MIN_HEIGHT)
+                                                .testTag(TestTags.STATS_TOP_ARTISTS_LIST)
                                         )
                                     } else {
                                         EmptyStateView(
                                             title = "No Top Artists Yet",
-                                            subtitle = "Keep listening to populate your Top 5 Artists."
+                                            subtitle = "Keep listening to populate your Top 5 Artists.",
+                                            modifier = Modifier.heightIn(min = RANKED_CARD_MIN_HEIGHT)
                                         )
                                     }
                                 }
                                 2 -> {
                                     TopAlbumsCard(
-                                        albums = uiState.topAlbums,
-                                        artworkResolver = albumArtworkResolver
+                                        albums = topFiveAlbums,
+                                        artworkResolver = albumArtworkResolver,
+                                        onAlbumClick = { selectedStatsAlbum = it },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = RANKED_CARD_MIN_HEIGHT)
                                     )
                                 }
                                 else -> {
                                     GenresBreakdownCard(
-                                        genres = uiState.genres
+                                        genres = uiState.genres.take(5),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = RANKED_CARD_MIN_HEIGHT)
                                     )
                                 }
                             }
                         }
+                    }
+
+                    val activeStatsAlbum = selectedStatsAlbum
+                    if (activeStatsAlbum != null) {
+                        val albumKey = "${activeStatsAlbum.artist.trim().lowercase(Locale.ROOT)}::${activeStatsAlbum.album.trim().lowercase(Locale.ROOT)}"
+                        val isCompletedInOrder = albumKey in uiState.completedAlbumKeys
+                        val resolvedFile = remember(activeStatsAlbum.artist, activeStatsAlbum.album, albumArtworkResolver) {
+                            runCatching { albumArtworkResolver(activeStatsAlbum.artist, activeStatsAlbum.album) }.getOrNull()
+                        }
+                        StatsAlbumDetailSheet(
+                            album = activeStatsAlbum,
+                            completedInOrder = isCompletedInOrder,
+                            artworkFile = resolvedFile,
+                            onDismiss = { selectedStatsAlbum = null }
+                        )
                     }
                 }
             }

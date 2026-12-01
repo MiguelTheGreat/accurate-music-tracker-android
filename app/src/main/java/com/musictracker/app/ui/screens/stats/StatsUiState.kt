@@ -22,6 +22,7 @@ data class StatsUiState(
     val topTracks: List<TopTrackStat> = emptyList(),
     val topArtists: List<TopArtistStat> = emptyList(),
     val topAlbums: List<TopAlbumStat> = emptyList(),
+    val completedAlbumKeys: Set<String> = emptySet(),
     val genres: List<GenreStat> = emptyList(),
     val blendTopTracks: List<TopTrackStat> = emptyList(),
     val blendTopArtists: List<TopArtistStat> = emptyList(),

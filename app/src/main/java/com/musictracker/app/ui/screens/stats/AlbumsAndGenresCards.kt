@@ -353,8 +353,8 @@ fun GenresBreakdownCard(
     val animatedSliceStrokes = slices.map { slice ->
         val isSelected = selectedIndex == slice.index
         animateFloatAsState(
-            targetValue = if (isSelected) 34f else 25f,
-            animationSpec = LiquidGlassMotion.bounceSpec(accessibility.reduceMotion),
+            targetValue = if (isSelected) 28f else 22f,
+            animationSpec = LiquidGlassMotion.fluidSpec(accessibility.reduceMotion),
             label = "genre_slice_stroke_${slice.index}"
         ).value.dp
     }
@@ -362,8 +362,8 @@ fun GenresBreakdownCard(
     val animatedSliceOffsets = slices.map { slice ->
         val isSelected = selectedIndex == slice.index
         animateFloatAsState(
-            targetValue = if (isSelected) 6f else 0f,
-            animationSpec = LiquidGlassMotion.bounceSpec(accessibility.reduceMotion),
+            targetValue = if (isSelected) 4f else 0f,
+            animationSpec = LiquidGlassMotion.fluidSpec(accessibility.reduceMotion),
             label = "genre_slice_offset_${slice.index}"
         ).value.dp
     }
@@ -378,10 +378,10 @@ fun GenresBreakdownCard(
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Box(
-                modifier = Modifier.size(224.dp),
+                modifier = Modifier.size(176.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Canvas(
