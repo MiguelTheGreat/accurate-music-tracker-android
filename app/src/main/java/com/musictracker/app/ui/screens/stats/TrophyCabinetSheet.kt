@@ -305,7 +305,7 @@ private fun TrophyBadgeRow(
 
     val cardShape = RoundedCornerShape(20.dp)
     val borderColor = if (milestone.unlocked) {
-        accentColor.copy(alpha = 0.50f)
+        accentColor.copy(alpha = if (colors.isDark) 0.34f else 0.28f)
     } else {
         colors.standardCardBorder
     }
@@ -319,10 +319,10 @@ private fun TrophyBadgeRow(
             .then(
                 if (milestone.unlocked) {
                     Modifier.background(
-                        Brush.horizontalGradient(
+                        Brush.verticalGradient(
                             colors = listOf(
-                                accentColor.copy(alpha = if (colors.isDark) 0.14f else 0.10f),
-                                Color.Transparent
+                                accentColor.copy(alpha = if (colors.isDark) 0.20f else 0.14f),
+                                accentColor.copy(alpha = if (colors.isDark) 0.11f else 0.07f)
                             )
                         )
                     )

@@ -378,10 +378,10 @@ fun GenresBreakdownCard(
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
-                modifier = Modifier.size(176.dp),
+                modifier = Modifier.size(148.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Canvas(
@@ -572,7 +572,7 @@ private fun GenreLegendRow(
             .background(rowBg)
             .border(width = 1.dp, color = borderColor, shape = RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -583,39 +583,23 @@ private fun GenreLegendRow(
                 .background(slice.color)
         )
 
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(1.dp)
-        ) {
-            Text(
-                text = slice.stat.genre,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                ),
-                color = colors.labelPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = artistLabel,
-                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                color = colors.labelTertiary,
-                maxLines = 1
-            )
-        }
+        Text(
+            text = slice.stat.genre,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            ),
+            color = colors.labelPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
 
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = "$sharePercent%",
-                style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
-                color = if (selected) slice.color else colors.labelPrimary
-            )
-            Text(
-                text = formatSummaryDuration(slice.stat.totalListenedMs),
-                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                color = colors.labelSecondary
-            )
-        }
+        Text(
+            text = "$sharePercent% · ${formatSummaryDuration(slice.stat.totalListenedMs)}",
+            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+            color = if (selected) slice.color else colors.labelSecondary,
+            maxLines = 1
+        )
     }
 }
 

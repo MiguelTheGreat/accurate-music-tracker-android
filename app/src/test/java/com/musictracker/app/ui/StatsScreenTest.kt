@@ -96,7 +96,7 @@ class StatsScreenTest {
         composeTestRule.onNodeWithText("Pyramids").assertIsDisplayed()
         composeTestRule.onNodeWithTag(TestTags.statsTrackItem(20L)).assertExists()
 
-        composeTestRule.onNodeWithText("Top 5 Artists").performClick()
+        composeTestRule.onNodeWithText("Artists").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(TestTags.STATS_TOP_ARTISTS_LIST).assertIsDisplayed()
         composeTestRule.onNodeWithTag(TestTags.statsArtistItem(0)).assertIsDisplayed()

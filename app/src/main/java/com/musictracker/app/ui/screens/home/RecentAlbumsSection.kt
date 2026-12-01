@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -179,7 +180,8 @@ private fun RecentAlbumCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(1f)
+                        .aspectRatio(1f),
+                    contentAlignment = Alignment.Center
                 ) {
                     ArtworkThumbnail(
                         artworkUri = item.artworkFile?.absolutePath ?: stat.artworkUri,
@@ -187,7 +189,7 @@ private fun RecentAlbumCard(
                         contentDescription = stat.album,
                         size = 140.dp,
                         cornerRadius = LiquidGlassShapes.ContentGroupInnerRadius,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxSize()
                     )
 
                     if (item.completedInOrder) {
