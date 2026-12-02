@@ -1,67 +1,75 @@
-# Collecto — Next-Session Implementation Plan (`v3.0.1` Reliability → `v3.5.0` Power Archive & Taste Picks)
+# Collecto v4.0 — Next-Session Implementation Plan (Widget Experience Overhaul & Expressive-Yet-Calm Motion)
 
-> **Start here in your new conversation:** Read [`handoff.md`](./handoff.md) first for full repo context, standing user rules (parallel feature work → pre-release first → challenger hardening → stable, targeted tests only, Calm & Tactile motion, zero `"Liquid Glass"` branding, never commit `.agents/`/`.kotlin/`/`PROJECT.md`).
+> **Start here in your new conversation:** Read [`handoff.md`](./handoff.md) first for full repo context, standing user rules (interview/plan → parallel workstreams → pre-release first → parallel Challenger hardening → stable, targeted tests only, zero `"Liquid Glass"` user-facing copy, unified `SheetCircleIconButton`, never commit `.agents/`/`.kotlin/`/`PROJECT.md`).
 
 ---
 
 ## Kickoff Checklist
-1. Check feedback from the **HyperOS tester** on the 3-step Notification Access / Battery / Background Autostart diagnostic.
-2. Decide whether to ship **Track A (`v3.0.1` Tracking Reliability & Remaining Hardening)** first or bundle it into **Track B (`v3.5.0` Power Archive & Taste Picks)**.
+1. Check on-device feedback from **`v3.5.0`** (Samsung & HyperOS testers on tracking reliability + Appearance Studio polish).
+2. Run a quick `/grill-me` alignment with the user on **Widget sizes/styles** and **Animation intensity/preferences** before coding.
 
 ---
 
-## Track A: Tracking Reliability & Remaining Hardening (`v3.0.1`)
-*Zero DB migration (uses v2 schema).*
+## Pillar 1 — Widget Experience Overhaul (`v4.0`)
+*Zero DB migration (stays on Room schema v2) and strictly event-driven (`CollectoWidgetUpdater`, zero periodic polling timers).*
 
-### A.1 Unbound `NotificationListenerService` Recovery (HyperOS / Samsung / In-Place APK Updates)
-- **`MusicNotificationListenerService.kt` & `HomeViewModel.kt`:**
-  - When `isNotificationAccessGranted() == true` but `isListenerConnected == false` on app resume (`ON_RESUME`), call `NotificationListenerService.requestRebind(componentName)` to automatically recover from silent OEM battery kills or in-place APK replacements.
-- **`HomeScreen.kt` & `AppContainer.kt`:**
-  - Observe `AppContainer.isListenerConnected` in `HomeViewModel` and surface a calm, actionable **"Reconnect Tracking"** banner on `HomeScreen` if the listener remains unbound despite granted permission.
-- **`MusicNotificationListenerService.kt` & `MediaSessionCoordinator.kt`:**
-  - Retry / call `requestRebind()` on transient `SecurityException` in `onListenerConnected()`.
-  - Poll `controller.currentPlaybackState` on the `reconcileSessionsLocked` fast-path when `focusedTokenId == null`.
+### 1.1 Responsive Multi-Size Glance Widgets (`SizeMode.Responsive`)
+Upgrade [`CollectoGlanceWidget.kt`](file:///home/antigravity/MiguelTheGreat/accurate-music-tracker-android/app/src/main/java/com/musictracker/app/widget/CollectoGlanceWidget.kt) from a single fixed layout to **3 tailored responsive layouts** based on `LocalSize.current`:
+- **Compact (`2×2` / small):** Crisp artwork hero + track/artist (or #1 artist) + live status dot, tapping opens Collecto Home.
+- **Medium (`4×2` / standard):** Artwork + Now Tracking / Weekly #1 Artist + Today's listening time & play count pill + quick **Discover** or **Stats** deep-link tap target.
+- **Large (`4×3` / `4×4` archive):** Now Tracking / Weekly summary header + **Top 3 Tracks or Recent 3 Listens** mini-list with artwork thumbnails + current listening streak badge.
 
-### A.2 Remaining Challenger P2 Hardening Items
-- **`ShareCardRenderer.kt`:** Vertically center `#rank`, artwork, and text around `(rect.top + barTop) / 2f` when rendering `< 5` artists/tracks in 9:16 stories.
-- **`BlendCalculator.kt`:** Add pre-decode Base64 length cap (`encoded.length <= MAX_DECOMPRESSED_BYTES * 2`) before `Base64.getUrlDecoder().decode(encoded)`.
-- **`RecapCalculator.kt`:** Delegate `countCompletedAlbumsInOrder` directly to `ListeningInsightsCalculator.findCompletedAlbumsInOrder(windowEvents).size`.
-- **`DataImporterImpl.kt`:** Fix RFC 4180 CSV unescaped quote handling (`field.isEmpty()`), reject `rawEpoch <= 0L` in `normalizeEpochMillis`, and use `TreeSet<Long>` per track for O(log N) ±5s dedup.
+### 1.2 Appearance-Synced Widget Styling
+- Read [`AppearancePreferencesStore`](file:///home/antigravity/MiguelTheGreat/accurate-music-tracker-android/app/src/main/java/com/musictracker/app/data/preferences/AppearancePreferencesStore.kt) and [`ThemePreferencesStore`](file:///home/antigravity/MiguelTheGreat/accurate-music-tracker-android/app/src/main/java/com/musictracker/app/data/preferences/ThemePreferencesStore.kt) inside `CollectoGlanceWidget.loadSnapshot()` so the widget automatically reflects the user's chosen **Accent Color / Preset / Custom Hue**, **Theme Mode** (`System / Light / Dark / AMOLED`), and **Corner Roundness**!
+- Trigger `CollectoWidgetUpdater.requestUpdate()` whenever appearance or theme settings change so home screen widgets stay visually in sync with the app.
 
----
+### 1.3 Widget Studio / Pinning & Additional Widget Options
+- **In-App Widget Preview & One-Tap Pinning:** Add a **"Home Screen Widgets"** card in Settings (or inside Appearance Studio) using `AppWidgetManager.requestPinAppWidget()` on Android 8+ so users can preview and pin Collecto widgets without digging through the launcher picker.
+- **Optional Second Widget (`CollectoCalendarWidget` / `CollectoStreakWidget`):** A dedicated compact **Listening Streak & Mini-Heatmap** widget (last 7–14 days of accent-tinted activity dots + streak counter) — verify with the user during `/grill-me` whether they want 1 multi-mode widget or 2 distinct widgets.
 
-## Track B: Phase 3 — Version 3.5 (Power Archive & Taste Picks)
-*Zero DB migration (uses v2 schema).*
-
-### 3.1 Activity Calendar Heatmap (`ActivityCalendarSheet`)
-- **`ListenEventDao.kt` & `ListeningRepository.kt`:**
-  - Add `observeDailyListeningTotals(sinceEpochMs)` and `getEventsForDay(dayStartMs, dayEndMs)`.
-- **`ui/screens/stats/ActivityCalendarSheet.kt`:**
-  - 52-week × 7-day GitHub-style Canvas heatmap tucked behind **"Calendar →"** on `ListeningRhythmCard`.
-  - Tapping any day opens that day's listening summary and tracks.
-
-### 3.2 Local-First Recommendations (`RecommendationRepository` & `RecommendationsSheet`)
-- **`data/recommendations/RecommendationRepository.kt`:**
-  - **Online (No API Key):** Query MusicBrainz / ListenBrainz (`api.listenbrainz.org` / `musicbrainz.org`) using top local artists/genres, filter out tracks already in Room, and pair with Deezer for cover art + 30s audio preview.
-  - **Offline Fallback:** Compute **"Forgotten Favorites / Rediscover"** purely from local `listen_events` (heavily played tracks not heard in 60+ days).
-- **`ui/screens/stats/RecommendationsSheet.kt`:**
-  - Triggered via a compact **"Discover →"** pill in `StatsScreen` / Drill-Down Sheet.
-  - Follows the **Calm & Tactile** animation lane and matte frosted styling with zero `"Liquid Glass"` branding.
+### 1.4 Widget Deep Links & Performance Safety
+- Keep all widget bitmaps downscaled (`<= 128×128 px`, `RGB_565`) to stay well under Android's `RemoteViews` 1 MB Binder limit.
+- Support direct tap actions via `MainActivity` extras (e.g., open `Home`, `Stats`, or `Discover`).
 
 ---
 
-## Targeted Verification Commands (Per Track)
+## Pillar 2 — Expressive-Yet-Calm Motion System (`v4.0`)
+*Elevate Collecto's motion from static/functional to tactile, fluid, and alive — while strictly preserving 60fps scrolling, zero jarring pop-ins, and full `Reduced Motion` compliance.*
+
+### 2.1 Motion Language & Shared Choreography (`ui/theme/CollectoMotion.kt`)
+- Centralize tuned spring & easing specs:
+  - `TactileSpring` (crisp press/selection feedback)
+  - `FluidSheetSpring` (silky sheet/card expansion)
+  - `CalmCrossfade` (color, artwork, and state swaps)
+  - `ExpressiveCounterSpec` (rolling digit transitions)
+- Optional **Motion Feel** toggle in Appearance Studio (`Expressive` / `Subtle` / `System Reduced Motion`).
+
+### 2.2 Expressive Micro-Interactions Across Core Surfaces
+- **Rolling Tabular Digit Counters (`AnimatedContent`):** Smooth vertical digit roll for the **Now Tracking** live timer, **Today's Summary** stats, and **Stats** timeframe totals when switching between `Today / 7D / 30D / All Time` (zero layout jitter using `withTabularNumerals()`).
+- **Live Audio Equalizer Bars (Canvas):** Subtle, calm 3-bar breathing equalizer animation inside the **Now Tracking** `Playing` pill (and `StudioLivePreviewCard`) that pauses gracefully when music pauses or `Reduced Motion` is enabled.
+- **Hero Artwork Crossfade & Ambient Glow:** Smooth crossfade + subtle scale settle (`0.96f → 1.0f`) when switching tracks in `NowTrackingGlassCard`, paired with a calm animated ambient gradient transition.
+- **Stats Chart & Ranked Bar Choreography:** Smooth spring height/width interpolation when switching Stats timeframes (`Today / 7D / 30D / All Time`) for `ListeningRhythmCard` 24h bars, Ranked Track/Artist/Album/Genre progress bars, and Period-over-Period delta badges.
+- **Shared-Axis & Spring Transitions:** Smooth `AnimatedContent` crossfades for **Activity Calendar** selected-day transitions, **Appearance Studio** Live Preview morphing between `Classic / Artwork Focus / Minimal Pill`, and **Trophy Cabinet** badge press/shimmer feedback.
+
+---
+
+## Proposed Parallel Workstreams for Next Session
+
+1. **Workstream 1 — Motion System & Micro-Interactions (`CollectoMotion.kt`, `RollingNumberText.kt`, `LiveEqualizerBars.kt`):** Build reusable, `Reduced Motion`-safe animation primitives and wire into `HomeScreen`, `StatsScreen`, `InsightsCards`, `ActivityCalendarSheet`, and `AppearanceStudioScreen`.
+2. **Workstream 2 — Responsive, Appearance-Synced `CollectoGlanceWidget`:** Implement `SizeMode.Responsive` (Compact / Medium / Large), `AppearanceConfig` theme/accent sync, widget state mapper extensions, and unit tests (`CollectoWidgetStateMapperTest`).
+3. **Workstream 3 — Secondary Widget (Mini-Heatmap / Streak) & In-App Pinning:** Add `requestPinAppWidget()` launcher in Settings + optional compact streak/activity widget.
+
+---
+
+## Targeted Verification Commands (for `v4.0`)
 
 ```bash
-# Track A (v3.0.1 Reliability & Hardening)
-./gradlew :app:testDebugUnitTest --tests "*MusicNotificationListenerServiceTest*" --tests "*MediaSessionCoordinatorTest*" --tests "*BlendCalculatorTest*" --tests "*DataImporterTest*" --no-daemon
+# Widget state & updater tests
+./gradlew :app:testDebugUnitTest --tests "*CollectoWidget*" --no-daemon
 
-# Track B (v3.5.0 Power Archive & Taste Picks)
-./gradlew :app:testDebugUnitTest --tests "*RecommendationRepositoryTest*" --tests "*ListenEventDao*" --no-daemon
-
-# Quick UI compile check
-./gradlew :app:compileDebugKotlin --no-daemon
-
-# Targeted UI tests (after major layout/interaction changes)
+# Core UI & motion regression tests
 ./gradlew :app:testDebugUnitTest --tests "*HomeScreenTest*" --tests "*StatsScreenTest*" --tests "*LiquidGlassPrimitivesRegressionTest*" --no-daemon
+
+# Quick compile check
+./gradlew :app:compileDebugKotlin --no-daemon
 ```
