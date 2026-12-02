@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -158,6 +159,7 @@ fun RecommendationsSheet(
             isExpanded = sheetState.currentValue == SheetValue.Expanded,
             modifier = modifier
                 .fillMaxWidth()
+                .fillMaxHeight(0.88f)
                 .navigationBarsPadding()
         ) {
             Column(
@@ -257,8 +259,8 @@ fun RecommendationsSheet(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 520.dp),
-                        contentPadding = PaddingValues(bottom = 12.dp),
+                            .weight(1f),
+                        contentPadding = PaddingValues(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         item(key = "header_online") {

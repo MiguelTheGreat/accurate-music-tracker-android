@@ -93,6 +93,7 @@ import com.musictracker.app.ui.theme.LiquidGlassTheme
 import com.musictracker.app.ui.theme.withTabularNumerals
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
@@ -112,6 +113,9 @@ fun HomeRoute(
         }
     }
 
+    var showRecommendations by remember { mutableStateOf(false) }
+    val homeScope = androidx.compose.runtime.rememberCoroutineScope()
+
     HomeScreenContent(
         uiState = uiState,
         clock = clock,
@@ -123,8 +127,38 @@ fun HomeRoute(
         onDismissSuggestedPlayer = viewModel::dismissSuggestedPlayer,
         onUnlockFullHistory = viewModel::unlockFullHistory,
         onCollapseHistory = viewModel::collapseHistory,
+        onOpenDiscover = { showRecommendations = true },
         modifier = modifier
     )
+
+    if (showRecommendations) {
+        val recRepo = remember(context) {
+            (context.applicationContext as? com.musictracker.app.MusicTrackerApplication)
+                ?.appContainer
+                ?.recommendationRepository
+        }
+        var recBundle by remember { mutableStateOf<com.musictracker.app.data.recommendations.RecommendationsBundle?>(null) }
+        var recLoading by remember { mutableStateOf(true) }
+
+        LaunchedEffect(recRepo) {
+            recLoading = true
+            recBundle = recRepo?.getRecommendations(includeOnline = true)
+            recLoading = false
+        }
+
+        com.musictracker.app.ui.screens.stats.RecommendationsSheet(
+            bundle = recBundle,
+            isLoading = recLoading,
+            onRefresh = {
+                homeScope.launch {
+                    recLoading = true
+                    recBundle = recRepo?.getRecommendations(includeOnline = true)
+                    recLoading = false
+                }
+            },
+            onDismiss = { showRecommendations = false }
+        )
+    }
 }
 
 @Composable
@@ -137,6 +171,7 @@ fun HomeScreenContent(
     onDismissSuggestedPlayer: (String) -> Unit = {},
     onUnlockFullHistory: () -> Unit = {},
     onCollapseHistory: () -> Unit = {},
+    onOpenDiscover: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
@@ -204,11 +239,22 @@ fun HomeScreenContent(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "home_header") {
-            Text(
-                text = "Collecto",
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.labelPrimary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Collecto",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.labelPrimary
+                )
+                com.musictracker.app.ui.components.glass.LiquidGlassChip(
+                    label = "Discover",
+                    selected = false,
+                    onClick = onOpenDiscover
+                )
+            }
         }
 
         if (uiState.showPermissionBanner) {

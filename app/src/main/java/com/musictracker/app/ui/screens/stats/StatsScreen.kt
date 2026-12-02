@@ -595,17 +595,12 @@ fun StatsScreenContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.End
                 ) {
                     com.musictracker.app.ui.components.glass.LiquidGlassChip(
                         label = "Calendar →",
                         selected = false,
                         onClick = onOpenCalendar
-                    )
-                    com.musictracker.app.ui.components.glass.LiquidGlassChip(
-                        label = "Discover →",
-                        selected = false,
-                        onClick = onOpenDiscover
                     )
                 }
                 ListeningRhythmCard(rhythm = uiState.insights.rhythm)

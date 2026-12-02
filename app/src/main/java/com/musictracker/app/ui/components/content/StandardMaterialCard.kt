@@ -57,6 +57,12 @@ fun StandardMaterialCard(
         else -> colors.standardCardBorder
     }
 
+    val extraCornerPadding = if (appearance.cornerRoundness == com.musictracker.app.data.preferences.CornerRoundness.PILLOWY) {
+        4.dp
+    } else {
+        0.dp
+    }
+
     Column(
         modifier = modifier
             .clip(resolvedShape)
@@ -68,7 +74,8 @@ fun StandardMaterialCard(
                     Modifier
                 }
             )
-            .padding(contentPadding),
+            .padding(contentPadding)
+            .padding(horizontal = extraCornerPadding),
         content = content
     )
 }

@@ -658,15 +658,11 @@ fun SettingsScreenContent(
                         modifier = Modifier.padding(vertical = 4.dp)
                     )
 
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = "Appearance Studio",
                                 style = MaterialTheme.typography.titleSmall,
@@ -681,10 +677,12 @@ fun SettingsScreenContent(
                         LiquidGlassButton(
                             onClick = onOpenAppearanceStudio,
                             variant = LiquidGlassVariant.Prominent,
-                            modifier = Modifier.testTag("settings_appearance_studio_btn")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_appearance_studio_btn")
                         ) {
                             Text(
-                                text = "Customize",
+                                text = "Open Appearance Studio",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = colors.onProminent
                             )
