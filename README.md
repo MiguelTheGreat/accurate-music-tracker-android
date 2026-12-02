@@ -171,3 +171,10 @@ Because Collecto declares `BIND_NOTIFICATION_LISTENER_SERVICE` to read active sy
 # Run Android Lint checks
 ./gradlew :app:lintDebug
 ```
+
+---
+
+## License
+
+This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+
