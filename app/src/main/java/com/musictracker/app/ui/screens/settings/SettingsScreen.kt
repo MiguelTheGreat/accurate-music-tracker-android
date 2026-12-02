@@ -77,6 +77,7 @@ import com.musictracker.app.ui.theme.LiquidGlassTheme
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.launch
 
 private val ExportTimestampFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("yyyyMMdd-HHmm")
@@ -125,6 +126,14 @@ fun SettingsRoute(
 
     var pendingImportFormat by remember { mutableStateOf<ImportFormat?>(null) }
     var showImportFormatSheet by remember { mutableStateOf(false) }
+    var showAppearanceStudio by remember { mutableStateOf(false) }
+    val studioScope = androidx.compose.runtime.rememberCoroutineScope()
+    val appearanceStore = remember(context) {
+        (context.applicationContext as? com.musictracker.app.MusicTrackerApplication)
+            ?.appContainer
+            ?.appearancePreferencesStore
+    }
+    val currentAppearance = LiquidGlassTheme.appearance
 
     val importDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -147,6 +156,7 @@ fun SettingsRoute(
         onOpenXiaomiAutostart = {
             systemPermissionHelper.openXiaomiAutostartSettings(context)
         },
+        onOpenAppearanceStudio = { showAppearanceStudio = true },
         onBatteryOptimizationClick = {
             if (uiState.isIgnoringBatteryOptimizations) {
                 systemPermissionHelper.openBatteryOptimizationSettings(context)
@@ -232,6 +242,27 @@ fun SettingsRoute(
             }
         )
     }
+    if (showAppearanceStudio) {
+        AppearanceStudioSheet(
+            config = currentAppearance,
+            onUpdateConfig = { transform ->
+                appearanceStore?.let { store ->
+                    studioScope.launch { store.update(transform) }
+                }
+            },
+            onApplyPreset = { preset ->
+                appearanceStore?.let { store ->
+                    studioScope.launch { store.applyPreset(preset) }
+                }
+            },
+            onResetToDefaults = {
+                appearanceStore?.let { store ->
+                    studioScope.launch { store.resetToDefaults() }
+                }
+            },
+            onDismiss = { showAppearanceStudio = false }
+        )
+    }
 }
 
 @Composable
@@ -244,6 +275,7 @@ fun SettingsScreenContent(
     onExportJsonClick: () -> Unit,
     onReconnectListener: () -> Unit = {},
     onOpenXiaomiAutostart: () -> Unit = {},
+    onOpenAppearanceStudio: () -> Unit = {},
     onExportSqliteClick: () -> Unit,
     onDismissExportFeedback: () -> Unit,
     onToggleReduceTransparency: (Boolean) -> Unit,
@@ -620,6 +652,44 @@ fun SettingsScreenContent(
                             .fillMaxWidth()
                             .testTag(TestTags.SETTINGS_THEME_CONTROL)
                     )
+
+                    HorizontalDivider(
+                        color = colors.standardCardBorder,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Appearance Studio",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.labelPrimary
+                            )
+                            Text(
+                                text = "Customize accent colors, Artwork Aura, card surfaces, typography, and Home layout.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.labelSecondary
+                            )
+                        }
+                        LiquidGlassButton(
+                            onClick = onOpenAppearanceStudio,
+                            variant = LiquidGlassVariant.Prominent,
+                            modifier = Modifier.testTag("settings_appearance_studio_btn")
+                        ) {
+                            Text(
+                                text = "Customize",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.onProminent
+                            )
+                        }
+                    }
                 }
             }
         }

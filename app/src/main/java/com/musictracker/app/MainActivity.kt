@@ -37,12 +37,52 @@ class MainActivity : ComponentActivity() {
             val themeMode by appContainer.themePreferencesStore
                 .themeMode
                 .collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+            val appearanceConfig by appContainer.appearancePreferencesStore
+                .appearanceConfig
+                .collectAsStateWithLifecycle(
+                    initialValue = com.musictracker.app.data.preferences.AppearanceConfig()
+                )
+            val nowTracking by appContainer.mediaSessionCoordinator.nowTracking
+                .collectAsStateWithLifecycle(initialValue = null)
             val isDarkTheme = when (themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK, ThemeMode.AMOLED -> true
             }
             val isAmoledBlack = themeMode == ThemeMode.AMOLED
+
+            val dynamicArtworkColor = androidx.compose.runtime.produceState<androidx.compose.ui.graphics.Color?>(
+                initialValue = null,
+                key1 = appearanceConfig.accentSource,
+                key2 = nowTracking?.normalizedTitle,
+                key3 = isDarkTheme
+            ) {
+                if (appearanceConfig.accentSource != com.musictracker.app.data.preferences.AccentSource.DYNAMIC_ARTWORK) {
+                    value = null
+                    return@produceState
+                }
+                val active = nowTracking ?: return@produceState
+                val dedupKey = appContainer.metadataNormalizer
+                    .normalize(active.normalizedTitle, active.normalizedArtist)
+                    .dedupKey
+                if (dedupKey.isBlank()) return@produceState
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        val file = appContainer.artworkRepository.getCachedTrackArtworkFile(dedupKey)
+                            ?: return@runCatching null
+                        val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                            ?: return@runCatching null
+                        val palette = androidx.palette.graphics.Palette.from(bitmap).generate()
+                        bitmap.recycle()
+                        val swatch = if (isDarkTheme) {
+                            palette.lightVibrantSwatch ?: palette.vibrantSwatch ?: palette.lightMutedSwatch ?: palette.mutedSwatch
+                        } else {
+                            palette.darkVibrantSwatch ?: palette.vibrantSwatch ?: palette.darkMutedSwatch ?: palette.mutedSwatch
+                        }
+                        swatch?.rgb?.let { androidx.compose.ui.graphics.Color(it) }
+                    }.getOrNull()
+                }
+            }.value
 
             DisposableEffect(isDarkTheme) {
                 enableEdgeToEdge(
@@ -63,7 +103,9 @@ class MainActivity : ComponentActivity() {
             MusicTrackerTheme(
                 darkTheme = isDarkTheme,
                 amoledBlack = isAmoledBlack,
-                reduceTransparency = reduceTransparency
+                reduceTransparency = reduceTransparency,
+                appearanceConfig = appearanceConfig,
+                dynamicArtworkColor = dynamicArtworkColor
             ) {
                 MusicTrackerNavHost(
                     appContainer = appContainer,

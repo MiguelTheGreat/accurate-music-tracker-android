@@ -140,6 +140,7 @@ fun HomeScreenContent(
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
+    val appearance = LiquidGlassTheme.appearance
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val nowEpochMs = clock.currentTimeMillis()
@@ -244,82 +245,95 @@ fun HomeScreenContent(
             }
         }
 
-        item(key = "home_now_tracking") {
-            SectionTitle(text = "Now Tracking")
-            Spacer(modifier = Modifier.height(8.dp))
-            NowTrackingGlassCard(
-                nowTracking = uiState.nowTracking,
-                resolvedArtworkPath = uiState.nowTrackingArtworkPath,
-                clock = clock,
-                modifier = Modifier.testTag(TestTags.HOME_NOW_TRACKING_CARD)
-            )
-        }
-
-        item(key = "home_today_summary") {
-            SectionTitle(text = "Today's Summary")
-            Spacer(modifier = Modifier.height(8.dp))
-            TodaySummaryBento(summary = uiState.todaySummary)
-        }
-
-        if (uiState.recentAlbums.isNotEmpty()) {
-            item(key = "home_recent_albums") {
-                RecentAlbumsSection(
-                    albums = uiState.recentAlbums,
-                    onAlbumClick = { selectedAlbum = it }
-                )
-            }
-        }
-
-        item(key = "home_recent_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SectionTitle(
-                    text = if (uiState.isFullHistoryUnlocked) {
-                        "Full Listening History"
-                    } else {
-                        "Recent Listening"
+        val visibleSections = appearance.homeSectionOrder.filter { it !in appearance.hiddenHomeSections }
+        visibleSections.forEach { sectionId ->
+            when (sectionId) {
+                com.musictracker.app.data.preferences.HomeSectionId.NOW_TRACKING -> {
+                    item(key = "home_now_tracking") {
+                        SectionTitle(text = "Now Tracking")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        NowTrackingGlassCard(
+                            nowTracking = uiState.nowTracking,
+                            resolvedArtworkPath = uiState.nowTrackingArtworkPath,
+                            clock = clock,
+                            modifier = Modifier.testTag(TestTags.HOME_NOW_TRACKING_CARD)
+                        )
                     }
-                )
-                if (uiState.isFullHistoryUnlocked) {
-                    Text(
-                        text = "Show top 10",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.accentBlue,
-                        modifier = Modifier
-                            .clip(LiquidGlassShapes.Capsule)
-                            .clickable(onClick = onCollapseHistory)
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
                 }
-            }
-        }
 
-        if (uiState.recentHistory.isEmpty()) {
-            item(key = "home_recent_empty") {
-                EmptyStateView(
-                    title = "No Listening History Yet",
-                    subtitle = "Play music in YouTube Music or any allowed player to start logging accurate listening time."
-                )
-            }
-        } else {
-            items(
-                items = uiState.recentHistory,
-                key = { it.eventId }
-            ) { item ->
-                RecentListenRow(
-                    item = item,
-                    resolvedArtworkPath = uiState.recentArtworkPaths[item.eventId],
-                    nowEpochMs = nowEpochMs,
-                    modifier = Modifier.testTag(TestTags.homeRecentItem(item.eventId))
-                )
-            }
+                com.musictracker.app.data.preferences.HomeSectionId.TODAY_SUMMARY -> {
+                    item(key = "home_today_summary") {
+                        SectionTitle(text = "Today's Summary")
+                        Spacer(modifier = Modifier.height(8.dp))
+                        TodaySummaryBento(summary = uiState.todaySummary)
+                    }
+                }
 
-            if (canUnlockMore) {
-                item(key = "home_recent_unlock_footer") {
-                    UnlockFullHistoryFooter(progress = unlockProgress)
+                com.musictracker.app.data.preferences.HomeSectionId.RECENT_ALBUMS -> {
+                    if (uiState.recentAlbums.isNotEmpty()) {
+                        item(key = "home_recent_albums") {
+                            RecentAlbumsSection(
+                                albums = uiState.recentAlbums,
+                                onAlbumClick = { selectedAlbum = it }
+                            )
+                        }
+                    }
+                }
+
+                com.musictracker.app.data.preferences.HomeSectionId.RECENT_LISTENING -> {
+                    item(key = "home_recent_header") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SectionTitle(
+                                text = if (uiState.isFullHistoryUnlocked) {
+                                    "Full Listening History"
+                                } else {
+                                    "Recent Listening"
+                                }
+                            )
+                            if (uiState.isFullHistoryUnlocked) {
+                                Text(
+                                    text = "Show top 10",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.accentBlue,
+                                    modifier = Modifier
+                                        .clip(LiquidGlassShapes.Capsule)
+                                        .clickable(onClick = onCollapseHistory)
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (uiState.recentHistory.isEmpty()) {
+                        item(key = "home_recent_empty") {
+                            EmptyStateView(
+                                title = "No Listening History Yet",
+                                subtitle = "Play music in YouTube Music or any allowed player to start logging accurate listening time."
+                            )
+                        }
+                    } else {
+                        items(
+                            items = uiState.recentHistory,
+                            key = { it.eventId }
+                        ) { item ->
+                            RecentListenRow(
+                                item = item,
+                                resolvedArtworkPath = uiState.recentArtworkPaths[item.eventId],
+                                nowEpochMs = nowEpochMs,
+                                modifier = Modifier.testTag(TestTags.homeRecentItem(item.eventId))
+                            )
+                        }
+
+                        if (canUnlockMore) {
+                            item(key = "home_recent_unlock_footer") {
+                                UnlockFullHistoryFooter(progress = unlockProgress)
+                            }
+                        }
+                    }
                 }
             }
         }

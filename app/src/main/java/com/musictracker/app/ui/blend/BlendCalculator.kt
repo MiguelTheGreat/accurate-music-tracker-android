@@ -78,6 +78,9 @@ object BlendCalculator {
         require(encoded.isNotEmpty()) {
             "Blend code is empty"
         }
+        require(encoded.length <= MAX_DECOMPRESSED_BYTES * 2) {
+            "Blend code exceeds maximum allowed size"
+        }
         val compressed = Base64.getUrlDecoder().decode(encoded)
         val rawBytes = inflateWithGuard(compressed, MAX_DECOMPRESSED_BYTES)
         val jsonText = rawBytes.toString(Charsets.UTF_8)

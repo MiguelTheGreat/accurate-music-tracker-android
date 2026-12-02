@@ -662,19 +662,24 @@ object ShareCardRenderer {
     ) {
         drawGlassPill(canvas, rect, Color.argb(52, 255, 255, 255), cornerRadius = 28f)
 
+        val barTop = rect.bottom - 18f
+        val contentCenterY = (rect.top + barTop) / 2f
+
         val rankPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(180, 229, 234, 245)
             textSize = 30f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        canvas.drawText("#$rank", rect.left + 22f, rect.centerY() + 6f, rankPaint)
+        val rankBaseline = contentCenterY - (rankPaint.descent() + rankPaint.ascent()) / 2f
+        canvas.drawText("#$rank", rect.left + 22f, rankBaseline, rankPaint)
 
         val artSize = (rect.height() - 40f).coerceIn(64f, 108f)
+        val artTop = contentCenterY - artSize / 2f
         val artRect = RectF(
             rect.left + 84f,
-            rect.top + 16f,
+            artTop,
             rect.left + 84f + artSize,
-            rect.top + 16f + artSize
+            artTop + artSize
         )
         drawCircularArtwork(canvas, artRect, artwork, artist.artist)
 
@@ -702,12 +707,12 @@ object ShareCardRenderer {
         val playsLabel = if (artist.playCount == 1) "1 play" else "${artist.playCount} plays"
         val tracksLabel = if (artist.uniqueTrackCount == 1) "1 track" else "${artist.uniqueTrackCount} tracks"
 
-        canvas.drawText(ellipsize(artist.artist, namePaint, maxTextW), textLeft, artRect.top + 38f, namePaint)
-        canvas.drawText(ellipsize("$playsLabel • $tracksLabel", subPaint, maxTextW), textLeft, artRect.top + 74f, subPaint)
-        canvas.drawText(durationText, rect.right - 24f, artRect.top + 48f, durationPaint)
+        val durationBaseline = contentCenterY - (durationPaint.descent() + durationPaint.ascent()) / 2f
+        canvas.drawText(ellipsize(artist.artist, namePaint, maxTextW), textLeft, contentCenterY - 8f, namePaint)
+        canvas.drawText(ellipsize("$playsLabel • $tracksLabel", subPaint, maxTextW), textLeft, contentCenterY + 28f, subPaint)
+        canvas.drawText(durationText, rect.right - 24f, durationBaseline, durationPaint)
 
         // Proportional bar along bottom of row
-        val barTop = rect.bottom - 18f
         val barRect = RectF(rect.left + 24f, barTop, rect.right - 24f, barTop + 7f)
         val trackBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(45, 255, 255, 255) }
         canvas.drawRoundRect(barRect, 4f, 4f, trackBgPaint)
@@ -733,19 +738,24 @@ object ShareCardRenderer {
     ) {
         drawGlassPill(canvas, rect, Color.argb(52, 255, 255, 255), cornerRadius = 28f)
 
+        val barTop = rect.bottom - 18f
+        val contentCenterY = (rect.top + barTop) / 2f
+
         val rankPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(180, 229, 234, 245)
             textSize = 30f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        canvas.drawText("#$rank", rect.left + 22f, rect.centerY() + 6f, rankPaint)
+        val rankBaseline = contentCenterY - (rankPaint.descent() + rankPaint.ascent()) / 2f
+        canvas.drawText("#$rank", rect.left + 22f, rankBaseline, rankPaint)
 
         val artSize = (rect.height() - 40f).coerceIn(64f, 108f)
+        val artTop = contentCenterY - artSize / 2f
         val artRect = RectF(
             rect.left + 84f,
-            rect.top + 16f,
+            artTop,
             rect.left + 84f + artSize,
-            rect.top + 16f + artSize
+            artTop + artSize
         )
         drawRoundedArtwork(canvas, artRect, cornerRadius = 18f, bitmap = artwork, seed = "${track.title}|${track.artist}")
 
@@ -771,12 +781,12 @@ object ShareCardRenderer {
             textSize = 24f
         }
 
-        canvas.drawText(ellipsize(track.title, titlePaint, maxTextW), textLeft, artRect.top + 38f, titlePaint)
-        canvas.drawText(ellipsize(track.artist, artistPaint, maxTextW), textLeft, artRect.top + 74f, artistPaint)
-        canvas.drawText(durationText, rect.right - 24f, artRect.top + 48f, durationPaint)
+        val durationBaseline = contentCenterY - (durationPaint.descent() + durationPaint.ascent()) / 2f
+        canvas.drawText(ellipsize(track.title, titlePaint, maxTextW), textLeft, contentCenterY - 8f, titlePaint)
+        canvas.drawText(ellipsize(track.artist, artistPaint, maxTextW), textLeft, contentCenterY + 28f, artistPaint)
+        canvas.drawText(durationText, rect.right - 24f, durationBaseline, durationPaint)
 
         // Proportional bar along bottom of row
-        val barTop = rect.bottom - 18f
         val barRect = RectF(rect.left + 24f, barTop, rect.right - 24f, barTop + 7f)
         val trackBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(45, 255, 255, 255) }
         canvas.drawRoundRect(barRect, 4f, 4f, trackBgPaint)

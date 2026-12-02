@@ -90,3 +90,39 @@ val MusicTrackerTypography = Typography(
 )
 
 fun TextStyle.withTabularNumerals(): TextStyle = copy(fontFeatureSettings = "tnum")
+
+fun typographyFor(personality: com.musictracker.app.data.preferences.FontPersonality): Typography {
+    val family = when (personality) {
+        com.musictracker.app.data.preferences.FontPersonality.CLEAN_SANS -> FontFamily.SansSerif
+        com.musictracker.app.data.preferences.FontPersonality.EDITORIAL_SERIF -> FontFamily.Serif
+        com.musictracker.app.data.preferences.FontPersonality.TECHNICAL_MONO -> FontFamily.Monospace
+        com.musictracker.app.data.preferences.FontPersonality.ROUNDED -> FontFamily.SansSerif
+    }
+    val letterSpacingDelta = when (personality) {
+        com.musictracker.app.data.preferences.FontPersonality.ROUNDED -> 0.15f
+        com.musictracker.app.data.preferences.FontPersonality.TECHNICAL_MONO -> -0.25f
+        else -> 0f
+    }
+    fun TextStyle.adapt(): TextStyle = copy(
+        fontFamily = family,
+        letterSpacing = if (letterSpacingDelta != 0f) {
+            (if (letterSpacing.value.isNaN()) 0f else letterSpacing.value + letterSpacingDelta).sp
+        } else {
+            letterSpacing
+        }
+    )
+    return Typography(
+        displaySmall = MusicTrackerTypography.displaySmall.adapt(),
+        headlineMedium = MusicTrackerTypography.headlineMedium.adapt(),
+        headlineSmall = MusicTrackerTypography.headlineSmall.adapt(),
+        titleLarge = MusicTrackerTypography.titleLarge.adapt(),
+        titleMedium = MusicTrackerTypography.titleMedium.adapt(),
+        titleSmall = MusicTrackerTypography.titleSmall.adapt(),
+        bodyLarge = MusicTrackerTypography.bodyLarge.adapt(),
+        bodyMedium = MusicTrackerTypography.bodyMedium.adapt(),
+        bodySmall = MusicTrackerTypography.bodySmall.adapt(),
+        labelLarge = MusicTrackerTypography.labelLarge.adapt(),
+        labelMedium = MusicTrackerTypography.labelMedium.adapt(),
+        labelSmall = MusicTrackerTypography.labelSmall.adapt()
+    )
+}

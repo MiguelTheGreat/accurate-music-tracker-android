@@ -20,6 +20,11 @@ data class ListeningSummaryRow(
     val skippedCount: Int
 )
 
+data class ListenDayProjection(
+    val startedAtEpoch: Long,
+    val actualListenedMs: Long
+)
+
 @Dao
 interface ListenEventDao {
     @Insert
@@ -440,4 +445,40 @@ interface ListenEventDao {
         """
     )
     fun observeRecentAlbums(limit: Int): Flow<List<RecentAlbumStat>>
+
+    @Query(
+        """
+        SELECT
+            e.id AS eventId,
+            e.track_id AS trackId,
+            t.normalized_title AS title,
+            t.normalized_artist AS artist,
+            t.album AS album,
+            t.artwork_uri_or_hash AS artworkUri,
+            e.source_package AS sourcePackage,
+            e.started_at_epoch AS startedAtEpoch,
+            e.ended_at_epoch AS endedAtEpoch,
+            e.actual_listened_ms AS actualListenedMs,
+            e.completed_ratio AS completedRatio,
+            e.was_skipped AS wasSkipped
+        FROM listen_events e
+        INNER JOIN tracks t ON e.track_id = t.id
+        WHERE e.started_at_epoch >= :startEpochMs
+          AND e.started_at_epoch < :endEpochMs
+        ORDER BY e.started_at_epoch DESC, e.id DESC
+        """
+    )
+    suspend fun getEventsInRange(startEpochMs: Long, endEpochMs: Long): List<RecentListenItem>
+
+    @Query(
+        """
+        SELECT
+            started_at_epoch AS startedAtEpoch,
+            actual_listened_ms AS actualListenedMs
+        FROM listen_events
+        WHERE started_at_epoch >= :sinceEpochMs
+        ORDER BY started_at_epoch ASC
+        """
+    )
+    fun observeListenTimestampsInRange(sinceEpochMs: Long): Flow<List<ListenDayProjection>>
 }

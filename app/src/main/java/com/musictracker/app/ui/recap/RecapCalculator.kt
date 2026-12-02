@@ -164,7 +164,7 @@ object RecapCalculator {
 
         val peakHourLabel = rhythm.peakHour?.let(::formatHourLabel)
         val peakDayLabel = computePeakDayLabel(windowEvents, zoneId)
-        val completedAlbumsCount = countCompletedAlbumsInOrder(windowEvents)
+        val completedAlbumsCount = ListeningInsightsCalculator.findCompletedAlbumsInOrder(windowEvents).size
 
         val persona = resolveListeningPersona(
             totalPlays = effectivePlayCount.coerceAtLeast(windowEvents.size),
@@ -236,72 +236,6 @@ object RecapCalculator {
         }
         if (bestIndex < 0) return null
         return DayOfWeek.of(bestIndex + 1).getDisplayName(TextStyle.FULL, Locale.US)
-    }
-
-    /**
-     * Counts distinct albums listened to front-to-back in track order (1 -> 2 -> ... -> N)
-     * matching the in-order album completion contract.
-     */
-    private fun countCompletedAlbumsInOrder(events: List<ListenEventInsightSample>): Int {
-        if (events.isEmpty()) return 0
-        val sorted = events.asSequence()
-            .filter { !it.wasSkipped }
-            .sortedBy { it.startedAtEpoch }
-            .toList()
-
-        val completed = HashSet<String>()
-        var activeKey: String? = null
-        var nextExpectedTrack = 0
-        var expectedTotal = 0
-
-        for (event in sorted) {
-            val albumName = event.album.trim()
-            val trackNum = event.trackNumber
-            val totalTracks = event.albumTrackCount
-            if (albumName.isEmpty() || trackNum == null || trackNum < 1 || totalTracks == null || totalTracks < 2) {
-                activeKey = null
-                nextExpectedTrack = 0
-                expectedTotal = 0
-                continue
-            }
-            val key = "${event.artistKey.trim().lowercase(Locale.ROOT)}::${albumName.lowercase(Locale.ROOT)}"
-            if (key == activeKey) {
-                when {
-                    trackNum == nextExpectedTrack -> {
-                        nextExpectedTrack += 1
-                        if (nextExpectedTrack > expectedTotal) {
-                            completed.add(key)
-                            activeKey = null
-                            nextExpectedTrack = 0
-                            expectedTotal = 0
-                        }
-                    }
-                    trackNum == nextExpectedTrack - 1 -> {
-                        // Immediate repeat of the just-played track keeps the run intact.
-                    }
-                    trackNum == 1 -> {
-                        nextExpectedTrack = 2
-                        expectedTotal = totalTracks
-                    }
-                    else -> {
-                        activeKey = null
-                        nextExpectedTrack = 0
-                        expectedTotal = 0
-                    }
-                }
-            } else {
-                if (trackNum == 1) {
-                    activeKey = key
-                    nextExpectedTrack = 2
-                    expectedTotal = totalTracks
-                } else {
-                    activeKey = null
-                    nextExpectedTrack = 0
-                    expectedTotal = 0
-                }
-            }
-        }
-        return completed.size
     }
 
     private fun resolveListeningPersona(

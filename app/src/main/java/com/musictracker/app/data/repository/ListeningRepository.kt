@@ -2,6 +2,7 @@ package com.musictracker.app.data.repository
 
 import com.musictracker.app.domain.model.ArtistDetailStats
 import com.musictracker.app.domain.model.CompletedListenSession
+import com.musictracker.app.domain.model.DailyListeningTotal
 import com.musictracker.app.domain.model.GenreStat
 import com.musictracker.app.domain.model.LibraryCleanupResult
 import com.musictracker.app.domain.model.ListenEventInsightSample
@@ -59,6 +60,10 @@ interface ListeningRepository {
     ): Flow<List<GenreStat>> = flowOf(emptyList())
     fun observeRecentAlbums(limit: Int = 10): Flow<List<RecentAlbumStat>> =
         flowOf(emptyList())
+    fun observeDailyListeningTotals(sinceEpochMs: Long): Flow<List<DailyListeningTotal>> =
+        flowOf(emptyList())
+    suspend fun getEventsForDay(dayStartMs: Long, dayEndMs: Long): List<RecentListenItem> =
+        emptyList()
     suspend fun getWeeklyDigestSummary(sinceEpochMs: Long): WeeklyDigestSummary {
         val summary = observeSummary(sinceEpochMs).first()
         val topArtist = observeTopArtists(sinceEpochMs, limit = 1).first().firstOrNull()?.artist

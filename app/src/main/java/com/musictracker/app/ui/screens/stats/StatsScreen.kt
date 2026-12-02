@@ -102,6 +102,9 @@ fun StatsRoute(
     var showBlendSheet by remember { mutableStateOf(false) }
     var showTrophyCabinet by remember { mutableStateOf(false) }
     var showRecap by remember { mutableStateOf(false) }
+    var showActivityCalendar by remember { mutableStateOf(false) }
+    var showRecommendations by remember { mutableStateOf(false) }
+    val statsScope = androidx.compose.runtime.rememberCoroutineScope()
     var pendingBlendCode by remember { mutableStateOf<String?>(null) }
 
     androidx.compose.runtime.LaunchedEffect(incomingBlendCode) {
@@ -124,6 +127,8 @@ fun StatsRoute(
         onShareClick = { showShareActionSheet = true },
         albumArtworkResolver = viewModel::getCachedAlbumArtworkFile,
         onViewAllBadges = { showTrophyCabinet = true },
+        onOpenCalendar = { showActivityCalendar = true },
+        onOpenDiscover = { showRecommendations = true },
         modifier = modifier
     )
 
@@ -172,6 +177,62 @@ fun StatsRoute(
             repository = listeningRepository,
             artworkResolver = viewModel.artworkResolver,
             onDismiss = { showRecap = false }
+        )
+    }
+
+    if (showActivityCalendar) {
+        val sinceEpochMs = remember { System.currentTimeMillis() - 370L * 24L * 60L * 60L * 1000L }
+        val dailyTotals by remember(listeningRepository, sinceEpochMs) {
+            listeningRepository.observeDailyListeningTotals(sinceEpochMs)
+        }.collectAsStateWithLifecycle(initialValue = emptyList())
+        var selectedDayEpochMs by remember { mutableStateOf<Long?>(null) }
+        var selectedDayEvents by remember { mutableStateOf<List<com.musictracker.app.domain.model.RecentListenItem>>(emptyList()) }
+        var isLoadingDayEvents by remember { mutableStateOf(false) }
+
+        ActivityCalendarSheet(
+            dailyTotals = dailyTotals,
+            selectedDayEpochMs = selectedDayEpochMs,
+            selectedDayEvents = selectedDayEvents,
+            isLoadingDayEvents = isLoadingDayEvents,
+            onSelectDay = { dayStartMs, dayEndMs ->
+                selectedDayEpochMs = dayStartMs
+                isLoadingDayEvents = true
+                statsScope.launch {
+                    selectedDayEvents = listeningRepository.getEventsForDay(dayStartMs, dayEndMs)
+                    isLoadingDayEvents = false
+                }
+            },
+            onDismiss = { showActivityCalendar = false }
+        )
+    }
+
+    if (showRecommendations) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val recRepo = remember(context) {
+            (context.applicationContext as? com.musictracker.app.MusicTrackerApplication)
+                ?.appContainer
+                ?.recommendationRepository
+        }
+        var recBundle by remember { mutableStateOf<com.musictracker.app.data.recommendations.RecommendationsBundle?>(null) }
+        var recLoading by remember { mutableStateOf(true) }
+
+        androidx.compose.runtime.LaunchedEffect(recRepo) {
+            recLoading = true
+            recBundle = recRepo?.getRecommendations(includeOnline = true)
+            recLoading = false
+        }
+
+        RecommendationsSheet(
+            bundle = recBundle,
+            isLoading = recLoading,
+            onRefresh = {
+                statsScope.launch {
+                    recLoading = true
+                    recBundle = recRepo?.getRecommendations(includeOnline = true)
+                    recLoading = false
+                }
+            },
+            onDismiss = { showRecommendations = false }
         )
     }
 
@@ -326,7 +387,9 @@ fun StatsScreenContent(
     onArtistClick: (TopArtistStat) -> Unit = {},
     onShareClick: () -> Unit = {},
     albumArtworkResolver: (artist: String, album: String) -> File? = { _, _ -> null },
-    onViewAllBadges: () -> Unit = {}
+    onViewAllBadges: () -> Unit = {},
+    onOpenCalendar: () -> Unit = {},
+    onOpenDiscover: () -> Unit = {}
 ) {
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
@@ -528,6 +591,23 @@ fun StatsScreenContent(
             }
 
             item(key = "stats_listening_rhythm") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    com.musictracker.app.ui.components.glass.LiquidGlassChip(
+                        label = "Calendar →",
+                        selected = false,
+                        onClick = onOpenCalendar
+                    )
+                    com.musictracker.app.ui.components.glass.LiquidGlassChip(
+                        label = "Discover →",
+                        selected = false,
+                        onClick = onOpenDiscover
+                    )
+                }
                 ListeningRhythmCard(rhythm = uiState.insights.rhythm)
             }
         }

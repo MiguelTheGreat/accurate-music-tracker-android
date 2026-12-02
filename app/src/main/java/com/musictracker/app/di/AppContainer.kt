@@ -100,12 +100,23 @@ class AppContainer(
         ThemePreferencesStore(dataStore = preferencesDataStore)
     }
 
+    val appearancePreferencesStore: com.musictracker.app.data.preferences.AppearancePreferencesStore by lazy {
+        com.musictracker.app.data.preferences.AppearancePreferencesStore(context = appContext)
+    }
+
     val digestPreferencesStore: DigestPreferencesStore by lazy {
         DigestPreferencesStore(dataStore = preferencesDataStore)
     }
 
     val weeklyDigestScheduler: WeeklyDigestScheduler by lazy {
         WeeklyDigestScheduler(context = appContext)
+    }
+
+    val recommendationRepository: com.musictracker.app.data.recommendations.RecommendationRepository by lazy {
+        com.musictracker.app.data.recommendations.RecommendationRepository(
+            listenEventDao = database.listenEventDao(),
+            ioDispatcher = ioDispatcher
+        )
     }
 
     val artworkHttpClient: ArtworkHttpClient by lazy {

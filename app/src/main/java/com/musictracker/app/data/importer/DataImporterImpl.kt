@@ -24,7 +24,7 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.abs
+import java.util.TreeSet
 
 class DataImporterImpl(
     private val database: MusicTrackerDatabase,
@@ -95,10 +95,10 @@ class DataImporterImpl(
         val trackIdCache = HashMap<String, Long>()
 
         database.withTransaction {
-            val existingEventsByTrackId = HashMap<Long, MutableList<Long>>()
+            val existingEventsByTrackId = HashMap<Long, TreeSet<Long>>()
             for (existing in listenEventDao.getAll()) {
                 existingEventsByTrackId
-                    .getOrPut(existing.trackId) { mutableListOf() }
+                    .getOrPut(existing.trackId) { TreeSet() }
                     .add(existing.startedAtEpoch)
             }
 
@@ -150,10 +150,11 @@ class DataImporterImpl(
                     resolvedId
                 }
 
-                val timestamps = existingEventsByTrackId.getOrPut(trackId) { mutableListOf() }
-                val isDuplicate = timestamps.any { existingEpoch ->
-                    abs(existingEpoch - record.startedAtEpoch) <= DEDUP_WINDOW_MS
-                }
+                val timestamps = existingEventsByTrackId.getOrPut(trackId) { TreeSet() }
+                val floor = timestamps.floor(record.startedAtEpoch)
+                val ceiling = timestamps.ceiling(record.startedAtEpoch)
+                val isDuplicate = (floor != null && record.startedAtEpoch - floor <= DEDUP_WINDOW_MS) ||
+                    (ceiling != null && ceiling - record.startedAtEpoch <= DEDUP_WINDOW_MS)
                 if (isDuplicate) {
                     skippedDuplicates++
                     continue
@@ -402,7 +403,7 @@ class DataImporterImpl(
     }
 
     private fun extractLastFmTimestamp(dto: LastFmTrackDto): Long? {
-        dto.timestamp?.let { return normalizeEpochMillis(it) }
+        dto.timestamp?.let { normalizeEpochMillis(it)?.let { ts -> return ts } }
         (dto.uts as? JsonPrimitive)?.contentOrNull?.let { parseFlexibleTimestamp(it)?.let { ts -> return ts } }
 
         return when (val date = dto.date) {
@@ -435,8 +436,8 @@ class DataImporterImpl(
         return null
     }
 
-    private fun normalizeEpochMillis(rawEpoch: Long): Long {
-        if (rawEpoch <= 0L) return rawEpoch
+    private fun normalizeEpochMillis(rawEpoch: Long): Long? {
+        if (rawEpoch <= 0L) return null
         // Unix timestamps in seconds are ~10 digits (< 10_000_000_000L until year 2286)
         return if (rawEpoch < 10_000_000_000L) rawEpoch * 1_000L else rawEpoch
     }
@@ -472,7 +473,11 @@ class DataImporterImpl(
             } else {
                 when (c) {
                     '"' -> {
-                        inQuotes = true
+                        if (field.isEmpty()) {
+                            inQuotes = true
+                        } else {
+                            field.append(c)
+                        }
                         i++
                     }
                     ',' -> {

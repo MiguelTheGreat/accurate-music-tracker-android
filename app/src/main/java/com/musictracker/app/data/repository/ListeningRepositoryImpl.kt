@@ -8,6 +8,7 @@ import com.musictracker.app.data.db.TrackDao
 import com.musictracker.app.data.db.TrackEntity
 import com.musictracker.app.domain.model.ArtistDetailStats
 import com.musictracker.app.domain.model.CompletedListenSession
+import com.musictracker.app.domain.model.DailyListeningTotal
 import com.musictracker.app.domain.model.GenreStat
 import com.musictracker.app.domain.model.LibraryCleanupResult
 import com.musictracker.app.domain.model.ListenEventInsightSample
@@ -24,6 +25,8 @@ import com.musictracker.app.domain.normalization.MetadataNormalizer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.time.Instant
+import java.time.ZoneId
 
 class ListeningRepositoryImpl(
     private val database: MusicTrackerDatabase,
@@ -182,6 +185,28 @@ class ListeningRepositoryImpl(
 
     override fun observeRecentAlbums(limit: Int): Flow<List<RecentAlbumStat>> =
         listenEventDao.observeRecentAlbums(limit)
+
+    override fun observeDailyListeningTotals(sinceEpochMs: Long): Flow<List<DailyListeningTotal>> =
+        listenEventDao.observeListenTimestampsInRange(sinceEpochMs).map { rows ->
+            if (rows.isEmpty()) return@map emptyList()
+            val zoneId = ZoneId.systemDefault()
+            rows.groupBy { row ->
+                Instant.ofEpochMilli(row.startedAtEpoch)
+                    .atZone(zoneId)
+                    .toLocalDate()
+            }.entries
+                .sortedBy { it.key }
+                .map { (date, dayRows) ->
+                    DailyListeningTotal(
+                        dayEpochMs = date.atStartOfDay(zoneId).toInstant().toEpochMilli(),
+                        totalListenedMs = dayRows.sumOf { it.actualListenedMs },
+                        playCount = dayRows.size
+                    )
+                }
+        }
+
+    override suspend fun getEventsForDay(dayStartMs: Long, dayEndMs: Long): List<RecentListenItem> =
+        listenEventDao.getEventsInRange(dayStartMs, dayEndMs)
 
     override suspend fun getWeeklyDigestSummary(sinceEpochMs: Long): WeeklyDigestSummary {
         val summary = observeSummary(sinceEpochMs).first()
