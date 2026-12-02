@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.Normalizer
@@ -173,7 +175,8 @@ class ArtworkRepository(
         }
     }
 
-    private val inFlightAlbumSyncs = ConcurrentHashMap.newKeySet<String>()
+    private val attemptedAlbumSyncsThisSession = ConcurrentHashMap.newKeySet<String>()
+    private val albumSyncSemaphore = Semaphore(permits = 1)
 
     suspend fun syncAlbumTracklist(
         artist: String,
@@ -197,11 +200,13 @@ class ArtworkRepository(
                 return@withContext AlbumSyncResult(succeeded = false)
             }
 
-            if (!forceRefresh && !inFlightAlbumSyncs.add(syncKey)) {
+            // Prevent Room table-invalidation -> Flow re-emission -> sync infinite loops:
+            // automatic background syncs run at most once per album per app session.
+            if (!forceRefresh && !attemptedAlbumSyncsThisSession.add(syncKey)) {
                 return@withContext AlbumSyncResult(succeeded = false)
             }
 
-            try {
+            albumSyncSemaphore.withPermit {
                 val allAlbumTracks = dao.findByAlbumLower(albumLower)
                 val targetArtistCanonical = canonicalMatchText(cleanArtist)
                 val matchingLocalTracks = if (targetArtistCanonical.isEmpty()) {
@@ -220,11 +225,11 @@ class ArtworkRepository(
                 }
 
                 if (matchingLocalTracks.isEmpty()) {
-                    return@withContext AlbumSyncResult(succeeded = false)
+                    return@withPermit AlbumSyncResult(succeeded = false)
                 }
 
                 if (!forceRefresh && isAlbumMetadataConsistent(matchingLocalTracks)) {
-                    return@withContext AlbumSyncResult(
+                    return@withPermit AlbumSyncResult(
                         succeeded = true,
                         matchedTracks = matchingLocalTracks.size,
                         totalLocalTracks = matchingLocalTracks.size,
@@ -238,7 +243,7 @@ class ArtworkRepository(
                 )
                 if (tracklist == null || tracklist.tracks.isEmpty()) {
                     cacheManager.recordNegativeMiss(syncKey)
-                    return@withContext AlbumSyncResult(
+                    return@withPermit AlbumSyncResult(
                         succeeded = false,
                         totalLocalTracks = matchingLocalTracks.size
                     )
@@ -276,15 +281,21 @@ class ArtworkRepository(
 
                     if (matched != null) {
                         matchedCount++
-                        runCatching {
-                            dao.applyAlbumSyncMetadata(
-                                id = localTrack.id,
-                                albumArtist = effectiveAlbumArtist,
-                                genre = tracklist.genre,
-                                albumTrackCount = tracklist.trackCount,
-                                trackNumber = matched.sequentialTrackNumber,
-                                forceOverwrite = true
-                            )
+                        val needsUpdate = localTrack.albumTrackCount != tracklist.trackCount ||
+                            localTrack.trackNumber != matched.sequentialTrackNumber ||
+                            (effectiveAlbumArtist != null && localTrack.albumArtist != effectiveAlbumArtist) ||
+                            (localTrack.genre.isNullOrBlank() && !tracklist.genre.isNullOrBlank())
+                        if (needsUpdate) {
+                            runCatching {
+                                dao.applyAlbumSyncMetadata(
+                                    id = localTrack.id,
+                                    albumArtist = effectiveAlbumArtist,
+                                    genre = tracklist.genre,
+                                    albumTrackCount = tracklist.trackCount,
+                                    trackNumber = matched.sequentialTrackNumber,
+                                    forceOverwrite = true
+                                )
+                            }
                         }
                     } else if ((localTrack.trackNumber ?: 0) <= 0 || (localTrack.albumTrackCount ?: 0) <= 1) {
                         runCatching {
@@ -304,10 +315,6 @@ class ArtworkRepository(
                     totalLocalTracks = matchingLocalTracks.size,
                     albumTrackCount = tracklist.trackCount
                 )
-            } finally {
-                if (!forceRefresh) {
-                    inFlightAlbumSyncs.remove(syncKey)
-                }
             }
         }
     }
