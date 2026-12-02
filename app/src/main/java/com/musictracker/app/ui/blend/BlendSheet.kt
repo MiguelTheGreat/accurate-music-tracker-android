@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musictracker.app.domain.model.TopArtistStat
 import com.musictracker.app.domain.model.TopTrackStat
+import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.glass.LiquidGlassButton
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
 import com.musictracker.app.ui.components.glass.LiquidGlassVariant
@@ -193,13 +194,11 @@ fun BlendSheet(
                             color = colors.labelSecondary
                         )
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close blend sheet",
-                            tint = colors.labelSecondary
-                        )
-                    }
+                    SheetCircleIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Close blend sheet",
+                        onClick = onDismiss
+                    )
                 }
 
                 // Tab selector

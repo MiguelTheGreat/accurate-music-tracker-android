@@ -44,11 +44,11 @@ enum class CornerRoundness(val label: String, val cardRadiusDp: Float) {
     PILLOWY("Pillowy", 30f)
 }
 
-enum class FontPersonality(val label: String) {
-    CLEAN_SANS("Clean Sans"),
-    EDITORIAL_SERIF("Editorial Serif"),
-    TECHNICAL_MONO("Technical Mono"),
-    ROUNDED("Soft Rounded")
+enum class FontPersonality(val label: String, val subtitle: String) {
+    ROUNDED("Soft Rounded", "Warm & airy"),
+    MODERN_SANS("Modern Sans", "Crisp gallery"),
+    EDITORIAL_SERIF("Editorial Serif", "Classic print"),
+    LINER_NOTES("Liner Notes", "Serif titles, clean body")
 }
 
 enum class NowTrackingStyle(val label: String) {
@@ -80,7 +80,7 @@ data class AppearanceConfig(
     val customHueDegrees: Float = 210f,
     val cardSurfaceStyle: CardSurfaceStyle = CardSurfaceStyle.FROSTED,
     val cornerRoundness: CornerRoundness = CornerRoundness.BALANCED,
-    val fontPersonality: FontPersonality = FontPersonality.CLEAN_SANS,
+    val fontPersonality: FontPersonality = FontPersonality.ROUNDED,
     val nowTrackingStyle: NowTrackingStyle = NowTrackingStyle.CLASSIC_COMPACT,
     val homeSectionOrder: List<HomeSectionId> = HomeSectionId.defaultOrder,
     val hiddenHomeSections: Set<HomeSectionId> = emptySet()
@@ -99,7 +99,7 @@ enum class VibePreset(
             accentPreset = AccentPreset.AMBER,
             cardSurfaceStyle = CardSurfaceStyle.FROSTED,
             cornerRoundness = CornerRoundness.BALANCED,
-            fontPersonality = FontPersonality.CLEAN_SANS,
+            fontPersonality = FontPersonality.MODERN_SANS,
             nowTrackingStyle = NowTrackingStyle.EXPANDED_ARTWORK
         )
     ),
@@ -129,13 +129,13 @@ enum class VibePreset(
     ),
     ANALOG_DUSK(
         label = "Analog Dusk",
-        subtitle = "Lavender mono & minimal pill",
+        subtitle = "Lavender liner notes & minimal pill",
         config = AppearanceConfig(
             accentSource = AccentSource.PRESET,
             accentPreset = AccentPreset.LAVENDER,
             cardSurfaceStyle = CardSurfaceStyle.PURE_MINIMAL,
             cornerRoundness = CornerRoundness.BALANCED,
-            fontPersonality = FontPersonality.TECHNICAL_MONO,
+            fontPersonality = FontPersonality.LINER_NOTES,
             nowTrackingStyle = NowTrackingStyle.MINIMAL_PILL
         )
     )
@@ -160,7 +160,7 @@ class AppearancePreferencesStore(
             customHueDegrees = (prefs[KEY_CUSTOM_HUE] ?: 210f).coerceIn(0f, 360f),
             cardSurfaceStyle = enumOrDefault(prefs[KEY_CARD_STYLE], CardSurfaceStyle.FROSTED),
             cornerRoundness = enumOrDefault(prefs[KEY_CORNER_ROUNDNESS], CornerRoundness.BALANCED),
-            fontPersonality = enumOrDefault(prefs[KEY_FONT_PERSONALITY], FontPersonality.CLEAN_SANS),
+            fontPersonality = enumOrDefault(prefs[KEY_FONT_PERSONALITY], FontPersonality.ROUNDED),
             nowTrackingStyle = enumOrDefault(prefs[KEY_NOW_TRACKING_STYLE], NowTrackingStyle.CLASSIC_COMPACT),
             homeSectionOrder = parsedOrder,
             hiddenHomeSections = parsedHidden
@@ -175,7 +175,7 @@ class AppearancePreferencesStore(
                 customHueDegrees = (prefs[KEY_CUSTOM_HUE] ?: 210f).coerceIn(0f, 360f),
                 cardSurfaceStyle = enumOrDefault(prefs[KEY_CARD_STYLE], CardSurfaceStyle.FROSTED),
                 cornerRoundness = enumOrDefault(prefs[KEY_CORNER_ROUNDNESS], CornerRoundness.BALANCED),
-                fontPersonality = enumOrDefault(prefs[KEY_FONT_PERSONALITY], FontPersonality.CLEAN_SANS),
+                fontPersonality = enumOrDefault(prefs[KEY_FONT_PERSONALITY], FontPersonality.ROUNDED),
                 nowTrackingStyle = enumOrDefault(prefs[KEY_NOW_TRACKING_STYLE], NowTrackingStyle.CLASSIC_COMPACT),
                 homeSectionOrder = parseSectionOrder(prefs[KEY_HOME_ORDER]),
                 hiddenHomeSections = prefs[KEY_HIDDEN_SECTIONS].orEmpty().split(',')

@@ -92,37 +92,47 @@ val MusicTrackerTypography = Typography(
 fun TextStyle.withTabularNumerals(): TextStyle = copy(fontFeatureSettings = "tnum")
 
 fun typographyFor(personality: com.musictracker.app.data.preferences.FontPersonality): Typography {
-    val family = when (personality) {
-        com.musictracker.app.data.preferences.FontPersonality.CLEAN_SANS -> FontFamily.SansSerif
-        com.musictracker.app.data.preferences.FontPersonality.EDITORIAL_SERIF -> FontFamily.Serif
-        com.musictracker.app.data.preferences.FontPersonality.TECHNICAL_MONO -> FontFamily.Monospace
+    val displayFamily = when (personality) {
         com.musictracker.app.data.preferences.FontPersonality.ROUNDED -> FontFamily.SansSerif
+        com.musictracker.app.data.preferences.FontPersonality.MODERN_SANS -> FontFamily.SansSerif
+        com.musictracker.app.data.preferences.FontPersonality.EDITORIAL_SERIF -> FontFamily.Serif
+        com.musictracker.app.data.preferences.FontPersonality.LINER_NOTES -> FontFamily.Serif
     }
-    val letterSpacingDelta = when (personality) {
+    val bodyFamily = when (personality) {
+        com.musictracker.app.data.preferences.FontPersonality.EDITORIAL_SERIF -> FontFamily.Serif
+        else -> FontFamily.SansSerif
+    }
+    val displayLetterSpacingDelta = when (personality) {
         com.musictracker.app.data.preferences.FontPersonality.ROUNDED -> 0.15f
-        com.musictracker.app.data.preferences.FontPersonality.TECHNICAL_MONO -> -0.25f
+        com.musictracker.app.data.preferences.FontPersonality.MODERN_SANS -> -0.35f
+        com.musictracker.app.data.preferences.FontPersonality.LINER_NOTES -> 0.05f
         else -> 0f
     }
-    fun TextStyle.adapt(): TextStyle = copy(
+    val bodyLetterSpacingDelta = when (personality) {
+        com.musictracker.app.data.preferences.FontPersonality.ROUNDED -> 0.12f
+        com.musictracker.app.data.preferences.FontPersonality.MODERN_SANS -> -0.10f
+        else -> 0f
+    }
+    fun TextStyle.adapt(family: FontFamily, delta: Float): TextStyle = copy(
         fontFamily = family,
-        letterSpacing = if (letterSpacingDelta != 0f) {
-            (if (letterSpacing.value.isNaN()) 0f else letterSpacing.value + letterSpacingDelta).sp
+        letterSpacing = if (delta != 0f) {
+            (if (letterSpacing.value.isNaN()) 0f else letterSpacing.value + delta).sp
         } else {
             letterSpacing
         }
     )
     return Typography(
-        displaySmall = MusicTrackerTypography.displaySmall.adapt(),
-        headlineMedium = MusicTrackerTypography.headlineMedium.adapt(),
-        headlineSmall = MusicTrackerTypography.headlineSmall.adapt(),
-        titleLarge = MusicTrackerTypography.titleLarge.adapt(),
-        titleMedium = MusicTrackerTypography.titleMedium.adapt(),
-        titleSmall = MusicTrackerTypography.titleSmall.adapt(),
-        bodyLarge = MusicTrackerTypography.bodyLarge.adapt(),
-        bodyMedium = MusicTrackerTypography.bodyMedium.adapt(),
-        bodySmall = MusicTrackerTypography.bodySmall.adapt(),
-        labelLarge = MusicTrackerTypography.labelLarge.adapt(),
-        labelMedium = MusicTrackerTypography.labelMedium.adapt(),
-        labelSmall = MusicTrackerTypography.labelSmall.adapt()
+        displaySmall = MusicTrackerTypography.displaySmall.adapt(displayFamily, displayLetterSpacingDelta),
+        headlineMedium = MusicTrackerTypography.headlineMedium.adapt(displayFamily, displayLetterSpacingDelta),
+        headlineSmall = MusicTrackerTypography.headlineSmall.adapt(displayFamily, displayLetterSpacingDelta),
+        titleLarge = MusicTrackerTypography.titleLarge.adapt(displayFamily, displayLetterSpacingDelta),
+        titleMedium = MusicTrackerTypography.titleMedium.adapt(bodyFamily, bodyLetterSpacingDelta),
+        titleSmall = MusicTrackerTypography.titleSmall.adapt(bodyFamily, bodyLetterSpacingDelta),
+        bodyLarge = MusicTrackerTypography.bodyLarge.adapt(bodyFamily, bodyLetterSpacingDelta),
+        bodyMedium = MusicTrackerTypography.bodyMedium.adapt(bodyFamily, bodyLetterSpacingDelta),
+        bodySmall = MusicTrackerTypography.bodySmall.adapt(bodyFamily, bodyLetterSpacingDelta),
+        labelLarge = MusicTrackerTypography.labelLarge.adapt(bodyFamily, bodyLetterSpacingDelta),
+        labelMedium = MusicTrackerTypography.labelMedium.adapt(bodyFamily, bodyLetterSpacingDelta),
+        labelSmall = MusicTrackerTypography.labelSmall.adapt(bodyFamily, bodyLetterSpacingDelta)
     )
 }

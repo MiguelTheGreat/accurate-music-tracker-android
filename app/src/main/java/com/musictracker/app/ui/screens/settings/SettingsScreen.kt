@@ -86,6 +86,7 @@ private val ExportTimestampFormatter: DateTimeFormatter =
 fun SettingsRoute(
     viewModel: SettingsViewModel,
     systemPermissionHelper: SystemPermissionHelper,
+    onOpenAppearanceStudio: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -126,14 +127,6 @@ fun SettingsRoute(
 
     var pendingImportFormat by remember { mutableStateOf<ImportFormat?>(null) }
     var showImportFormatSheet by remember { mutableStateOf(false) }
-    var showAppearanceStudio by remember { mutableStateOf(false) }
-    val studioScope = androidx.compose.runtime.rememberCoroutineScope()
-    val appearanceStore = remember(context) {
-        (context.applicationContext as? com.musictracker.app.MusicTrackerApplication)
-            ?.appContainer
-            ?.appearancePreferencesStore
-    }
-    val currentAppearance = LiquidGlassTheme.appearance
 
     val importDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -156,7 +149,7 @@ fun SettingsRoute(
         onOpenXiaomiAutostart = {
             systemPermissionHelper.openXiaomiAutostartSettings(context)
         },
-        onOpenAppearanceStudio = { showAppearanceStudio = true },
+        onOpenAppearanceStudio = onOpenAppearanceStudio,
         onBatteryOptimizationClick = {
             if (uiState.isIgnoringBatteryOptimizations) {
                 systemPermissionHelper.openBatteryOptimizationSettings(context)
@@ -240,27 +233,6 @@ fun SettingsRoute(
                     )
                 }
             }
-        )
-    }
-    if (showAppearanceStudio) {
-        AppearanceStudioSheet(
-            config = currentAppearance,
-            onUpdateConfig = { transform ->
-                appearanceStore?.let { store ->
-                    studioScope.launch { store.update(transform) }
-                }
-            },
-            onApplyPreset = { preset ->
-                appearanceStore?.let { store ->
-                    studioScope.launch { store.applyPreset(preset) }
-                }
-            },
-            onResetToDefaults = {
-                appearanceStore?.let { store ->
-                    studioScope.launch { store.resetToDefaults() }
-                }
-            },
-            onDismiss = { showAppearanceStudio = false }
         )
     }
 }
@@ -369,7 +341,90 @@ fun SettingsScreenContent(
             }
         }
 
-        // Section 1: Tracking Permissions
+        // Section 1: Appearance (top of Settings so users see Appearance Studio immediately)
+        item(key = "settings_appearance_section") {
+            SettingsSectionTitle(text = "Appearance")
+            Spacer(modifier = Modifier.height(8.dp))
+            StandardMaterialCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Theme Mode",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.labelPrimary
+                        )
+                        Text(
+                            text = "Follow your system theme or force Light, Dark, or AMOLED Black.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.labelSecondary
+                        )
+                    }
+                    LiquidGlassSegmentedControl(
+                        options = listOf(
+                            ThemeMode.SYSTEM,
+                            ThemeMode.LIGHT,
+                            ThemeMode.DARK,
+                            ThemeMode.AMOLED
+                        ),
+                        selectedOption = uiState.themeMode,
+                        onOptionSelected = onSelectThemeMode,
+                        labelProvider = { mode ->
+                            when (mode) {
+                                ThemeMode.SYSTEM -> "System"
+                                ThemeMode.LIGHT -> "Light"
+                                ThemeMode.DARK -> "Dark"
+                                ThemeMode.AMOLED -> "AMOLED"
+                            }
+                        },
+                        testTagProvider = TestTags::settingsThemeMode,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(TestTags.SETTINGS_THEME_CONTROL)
+                    )
+
+                    HorizontalDivider(
+                        color = colors.standardCardBorder,
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Appearance Studio",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.labelPrimary
+                            )
+                            Text(
+                                text = "Customize accent colors, Artwork Aura, card surfaces, typography, and Home layout.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.labelSecondary
+                            )
+                        }
+                        LiquidGlassButton(
+                            onClick = onOpenAppearanceStudio,
+                            variant = LiquidGlassVariant.Prominent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_appearance_studio_btn")
+                        ) {
+                            Text(
+                                text = "Open Appearance Studio",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.onProminent
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section 2: Tracking Permissions
         item(key = "settings_permissions_section") {
             SettingsSectionTitle(text = "Tracking Permissions")
             Spacer(modifier = Modifier.height(8.dp))
@@ -605,89 +660,6 @@ fun SettingsScreenContent(
                         color = colors.accentGreen,
                         modifier = Modifier.testTag(TestTags.SETTINGS_CLEAN_LIBRARY_FEEDBACK)
                     )
-                }
-            }
-        }
-
-        // Section 3: Appearance
-        item(key = "settings_appearance_section") {
-            SettingsSectionTitle(text = "Appearance")
-            Spacer(modifier = Modifier.height(8.dp))
-            StandardMaterialCard(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(16.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Theme Mode",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.labelPrimary
-                        )
-                        Text(
-                            text = "Follow your system theme or force Light, Dark, or AMOLED Black.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.labelSecondary
-                        )
-                    }
-                    LiquidGlassSegmentedControl(
-                        options = listOf(
-                            ThemeMode.SYSTEM,
-                            ThemeMode.LIGHT,
-                            ThemeMode.DARK,
-                            ThemeMode.AMOLED
-                        ),
-                        selectedOption = uiState.themeMode,
-                        onOptionSelected = onSelectThemeMode,
-                        labelProvider = { mode ->
-                            when (mode) {
-                                ThemeMode.SYSTEM -> "System"
-                                ThemeMode.LIGHT -> "Light"
-                                ThemeMode.DARK -> "Dark"
-                                ThemeMode.AMOLED -> "AMOLED"
-                            }
-                        },
-                        testTagProvider = TestTags::settingsThemeMode,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag(TestTags.SETTINGS_THEME_CONTROL)
-                    )
-
-                    HorizontalDivider(
-                        color = colors.standardCardBorder,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    )
-
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "Appearance Studio",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.labelPrimary
-                            )
-                            Text(
-                                text = "Customize accent colors, Artwork Aura, card surfaces, typography, and Home layout.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.labelSecondary
-                            )
-                        }
-                        LiquidGlassButton(
-                            onClick = onOpenAppearanceStudio,
-                            variant = LiquidGlassVariant.Prominent,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_appearance_studio_btn")
-                        ) {
-                            Text(
-                                text = "Open Appearance Studio",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.onProminent
-                            )
-                        }
-                    }
                 }
             }
         }

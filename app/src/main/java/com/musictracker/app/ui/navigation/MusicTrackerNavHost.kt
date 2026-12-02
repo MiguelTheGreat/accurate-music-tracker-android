@@ -27,6 +27,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.launch
 import com.musictracker.app.di.AppContainer
 import com.musictracker.app.ui.components.glass.LiquidGlassBackdropHost
 import com.musictracker.app.ui.components.glass.LiquidGlassNavBar
@@ -137,18 +138,42 @@ fun MusicTrackerNavHost(
         settingsContent = {
             SettingsRoute(
                 viewModel = settingsViewModel,
-                systemPermissionHelper = appContainer.systemPermissionHelper
+                systemPermissionHelper = appContainer.systemPermissionHelper,
+                onOpenAppearanceStudio = {
+                    navController.navigate(ROUTE_APPEARANCE_STUDIO) {
+                        launchSingleTop = true
+                    }
+                }
+            )
+        },
+        appearanceStudioContent = {
+            val studioScope = androidx.compose.runtime.rememberCoroutineScope()
+            com.musictracker.app.ui.screens.settings.AppearanceStudioScreen(
+                config = LiquidGlassTheme.appearance,
+                onUpdateConfig = { transform ->
+                    studioScope.launch { appContainer.appearancePreferencesStore.update(transform) }
+                },
+                onApplyPreset = { preset ->
+                    studioScope.launch { appContainer.appearancePreferencesStore.applyPreset(preset) }
+                },
+                onResetToDefaults = {
+                    studioScope.launch { appContainer.appearancePreferencesStore.resetToDefaults() }
+                },
+                onBack = { navController.popBackStack() }
             )
         },
         modifier = modifier
     )
 }
 
+private const val ROUTE_APPEARANCE_STUDIO = "appearance_studio"
+
 @Composable
 fun MusicTrackerNavHost(
     homeContent: @Composable () -> Unit,
     statsContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
+    appearanceStudioContent: @Composable () -> Unit = {},
     navController: NavHostController = rememberNavController(),
     modifier: Modifier = Modifier
 ) {
@@ -176,31 +201,33 @@ fun MusicTrackerNavHost(
     LiquidGlassBackdropHost(
         modifier = modifier.fillMaxSize(),
         overlay = {
-            ScrollEdgeContainer(modifier = Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 12.dp)
-                ) {
-                    LiquidGlassNavBar(
-                        items = navItems,
-                        selectedId = currentRoute,
-                        onSelect = { targetRoute ->
-                            isNavBarMinimized = false
-                            if (targetRoute != currentRoute) {
-                                navController.navigate(targetRoute) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+            if (currentRoute != ROUTE_APPEARANCE_STUDIO) {
+                ScrollEdgeContainer(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 12.dp)
+                    ) {
+                        LiquidGlassNavBar(
+                            items = navItems,
+                            selectedId = currentRoute,
+                            onSelect = { targetRoute ->
+                                isNavBarMinimized = false
+                                if (targetRoute != currentRoute) {
+                                    navController.navigate(targetRoute) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
                                     }
-                                    launchSingleTop = true
-                                    restoreState = true
                                 }
-                            }
-                        },
-                        isMinimized = isNavBarMinimized && !accessibility.reduceMotion,
-                        modifier = Modifier.testTag(TestTags.NAV_BAR)
-                    )
+                            },
+                            isMinimized = isNavBarMinimized && !accessibility.reduceMotion,
+                            modifier = Modifier.testTag(TestTags.NAV_BAR)
+                        )
+                    }
                 }
             }
         }
@@ -243,6 +270,7 @@ fun MusicTrackerNavHost(
             composable(AppDestination.HOME.route) { homeContent() }
             composable(AppDestination.STATS.route) { statsContent() }
             composable(AppDestination.SETTINGS.route) { settingsContent() }
+            composable(ROUTE_APPEARANCE_STUDIO) { appearanceStudioContent() }
         }
     }
 }

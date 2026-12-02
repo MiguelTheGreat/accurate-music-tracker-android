@@ -30,6 +30,7 @@ import com.musictracker.app.ui.theme.LiquidGlassTheme
 fun LiquidGlassSheet(
     isExpanded: Boolean = false,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val sheetBackdrop = LocalLiquidGlassBackdrop.current ?: LocalLiquidGlassSheetBackdrop.current
@@ -46,7 +47,7 @@ fun LiquidGlassSheet(
                 shape = LiquidGlassShapes.SheetInset,
                 interactive = true,
                 optics = LiquidGlassOpticsTokens.Sheet,
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)
+                contentPadding = contentPadding
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),

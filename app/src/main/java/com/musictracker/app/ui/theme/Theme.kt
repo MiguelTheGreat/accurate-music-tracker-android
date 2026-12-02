@@ -114,11 +114,22 @@ fun MusicTrackerTheme(
         basePalette.contentBackground
     }
 
+    val resolvedOnProminent = if (
+        androidx.compose.ui.graphics.Color(animatedAccent.value).let {
+            (0.2126f * it.red + 0.7152f * it.green + 0.0722f * it.blue) > 0.48f
+        }
+    ) {
+        Color(0xFF10131A)
+    } else {
+        Color.White
+    }
+
     val accentedPalette = basePalette.copy(
         contentBackground = tintedBackground,
         accentBlue = animatedAccent,
-        prominentGradientStart = animatedAccent.copy(alpha = 0.80f),
-        prominentGradientEnd = animatedAccent.copy(alpha = 0.58f)
+        prominentGradientStart = animatedAccent.copy(alpha = 0.86f),
+        prominentGradientEnd = animatedAccent.copy(alpha = 0.66f),
+        onProminent = resolvedOnProminent
     )
 
     val palette = if (accessibilityState.highContrast) {

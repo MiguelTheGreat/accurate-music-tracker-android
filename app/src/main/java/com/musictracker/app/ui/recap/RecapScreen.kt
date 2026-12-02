@@ -78,6 +78,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.musictracker.app.data.repository.ListeningRepository
 import com.musictracker.app.ui.common.formatSummaryDuration
+import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.content.deterministicArtworkColors
 import com.musictracker.app.ui.components.glass.LiquidGlassBackdropHost
 import com.musictracker.app.ui.components.glass.LiquidGlassButton
@@ -648,36 +649,11 @@ private fun RecapPeriodPill(
 
 @Composable
 private fun RecapCloseButton(onClick: () -> Unit) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
-    LiquidGlassSurface(
-        modifier = Modifier
-            .size(38.dp)
-            .liquidBounce(pressed = isPressed)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick
-            ),
-        variant = LiquidGlassVariant.Clear,
-        shape = CircleShape,
-        isBrightMediaBehind = true,
-        interactive = true,
-        contentPadding = PaddingValues(0.dp)
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Close Recap",
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-    }
+    SheetCircleIconButton(
+        icon = Icons.Rounded.Close,
+        contentDescription = "Close Recap",
+        onClick = onClick
+    )
 }
 
 @Composable

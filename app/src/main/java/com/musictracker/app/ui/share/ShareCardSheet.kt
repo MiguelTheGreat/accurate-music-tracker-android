@@ -57,6 +57,7 @@ import com.musictracker.app.domain.model.ListeningSummary
 import com.musictracker.app.domain.model.StatsTimeframe
 import com.musictracker.app.domain.model.TopArtistStat
 import com.musictracker.app.domain.model.TopTrackStat
+import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.glass.LiquidGlassButton
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
 import com.musictracker.app.ui.components.glass.LiquidGlassVariant
@@ -216,13 +217,11 @@ fun ShareCardSheet(
                             color = colors.labelSecondary
                         )
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close share sheet",
-                            tint = colors.labelSecondary
-                        )
-                    }
+                    SheetCircleIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Close share sheet",
+                        onClick = onDismiss
+                    )
                 }
 
                 // Mode selector chips

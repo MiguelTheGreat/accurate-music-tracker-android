@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musictracker.app.domain.model.CollectorMilestone
 import com.musictracker.app.domain.model.MilestoneType
+import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
 import com.musictracker.app.ui.components.glass.liquidBounce
 import com.musictracker.app.ui.components.glass.liquidMaterialize
@@ -165,28 +166,11 @@ fun TrophyCabinetSheet(
                         )
                     }
 
-                    val closeInteraction = remember { MutableInteractionSource() }
-                    val closePressed by closeInteraction.collectIsPressedAsState()
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .liquidBounce(pressed = closePressed, shape = CircleShape)
-                            .clip(CircleShape)
-                            .background(colors.controlTrackFill)
-                            .clickable(
-                                interactionSource = closeInteraction,
-                                indication = null,
-                                onClick = onDismiss
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close trophy cabinet",
-                            tint = colors.labelSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    SheetCircleIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Close trophy cabinet",
+                        onClick = onDismiss
+                    )
                 }
 
                 // Category filter pills (solid-tinted inside sheet — never glass-on-glass)

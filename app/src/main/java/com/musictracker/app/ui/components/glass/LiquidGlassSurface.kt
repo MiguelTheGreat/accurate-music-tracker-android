@@ -213,12 +213,18 @@ fun LiquidGlassSurface(
 
     Box(
         modifier = modifier
-            .shadow(
-                elevation = elevationDp,
-                shape = shape,
-                ambientColor = Color.Black.copy(alpha = shadowAmbientAlpha),
-                spotColor = Color.Black.copy(alpha = shadowSpotAlpha),
-                clip = false
+            .then(
+                if (!colors.isDark && !isNestedGlass) {
+                    Modifier.shadow(
+                        elevation = elevationDp,
+                        shape = shape,
+                        ambientColor = Color.Black.copy(alpha = shadowAmbientAlpha),
+                        spotColor = Color.Black.copy(alpha = shadowSpotAlpha),
+                        clip = false
+                    )
+                } else {
+                    Modifier
+                }
             )
             .clip(shape)
             .then(

@@ -46,14 +46,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.musictracker.app.data.recommendations.RecommendationsBundle
 import com.musictracker.app.data.recommendations.RecommendedTrack
+import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 
@@ -189,42 +195,21 @@ fun RecommendationsSheet(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(colors.standardCardFill)
-                                .border(0.75.dp, colors.standardCardBorder, CircleShape)
-                                .clickable(enabled = !isLoading, onClick = onRefresh),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh recommendations",
-                                tint = colors.labelPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        SheetCircleIconButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh recommendations",
+                            enabled = !isLoading,
+                            onClick = onRefresh
+                        )
 
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(colors.standardCardFill)
-                                .border(0.75.dp, colors.standardCardBorder, CircleShape)
-                                .clickable {
-                                    stopAndReleasePlayer()
-                                    onDismiss()
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close recommendations",
-                                tint = colors.labelPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        SheetCircleIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Close recommendations",
+                            onClick = {
+                                stopAndReleasePlayer()
+                                onDismiss()
+                            }
+                        )
                     }
                 }
 
@@ -255,11 +240,30 @@ fun RecommendationsSheet(
                     val onlinePicks = bundle?.onlinePicks.orEmpty()
                     val forgottenFavorites = bundle?.forgottenFavorites.orEmpty()
                     val isOfflineFallback = bundle?.isOfflineFallback ?: false
+                    val preventSheetDismissNestedScroll = remember {
+                        object : NestedScrollConnection {
+                            override fun onPostScroll(
+                                consumed: Offset,
+                                available: Offset,
+                                source: NestedScrollSource
+                            ): Offset {
+                                return if (available.y > 0f) Offset(0f, available.y) else Offset.Zero
+                            }
+
+                            override suspend fun onPostFling(
+                                consumed: Velocity,
+                                available: Velocity
+                            ): Velocity {
+                                return if (available.y > 0f) Velocity(0f, available.y) else Velocity.Zero
+                            }
+                        }
+                    }
 
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
+                            .weight(1f)
+                            .nestedScroll(preventSheetDismissNestedScroll),
                         contentPadding = PaddingValues(bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {

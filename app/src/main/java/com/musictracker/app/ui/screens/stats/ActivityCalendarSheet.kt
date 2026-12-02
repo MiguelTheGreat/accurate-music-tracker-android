@@ -21,37 +21,47 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.musictracker.app.domain.model.DailyListeningTotal
 import com.musictracker.app.domain.model.RecentListenItem
 import com.musictracker.app.ui.common.formatSummaryDuration
 import com.musictracker.app.ui.components.content.ArtworkThumbnail
+import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.content.StandardMaterialCard
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 import com.musictracker.app.ui.theme.withTabularNumerals
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -119,8 +129,40 @@ fun ActivityCalendarSheet(
     }
 
     val rowState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    var activeJumpRange by remember { mutableStateOf("3M") }
+
+    val preventSheetDismissNestedScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                return if (available.y > 0f) Offset(0f, available.y) else Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                return if (available.y > 0f) Velocity(0f, available.y) else Velocity.Zero
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         rowState.scrollToItem(HEATMAP_WEEKS - 1)
+    }
+
+    LaunchedEffect(dailyTotals) {
+        if (selectedDayEpochMs == null) {
+            val latestActiveDate = dailyTotals
+                .filter { it.playCount > 0 }
+                .maxByOrNull { it.dayEpochMs }
+                ?.let { Instant.ofEpochMilli(it.dayEpochMs).atZone(zoneId).toLocalDate() }
+                ?: today
+            val startMs = latestActiveDate.atStartOfDay(zoneId).toInstant().toEpochMilli()
+            val endMs = latestActiveDate.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+            onSelectDay(startMs, endMs)
+        }
     }
 
     ModalBottomSheet(
@@ -131,6 +173,7 @@ fun ActivityCalendarSheet(
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {
         LiquidGlassSheet(
+            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 16.dp),
             modifier = modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.88f)
@@ -160,16 +203,71 @@ fun ActivityCalendarSheet(
                             color = colors.labelSecondary
                         )
                     }
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close Listening Calendar",
-                            tint = colors.labelSecondary
+                    SheetCircleIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Close Listening Calendar",
+                        onClick = onDismiss
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Compact quick-jump pill row (3M, 6M, 1Y)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val jumpOptions = remember {
+                        listOf(
+                            "3M" to (HEATMAP_WEEKS - 13).coerceAtLeast(0),
+                            "6M" to (HEATMAP_WEEKS - 26).coerceAtLeast(0),
+                            "1Y" to 0
                         )
+                    }
+                    jumpOptions.forEach { (label, targetIndex) ->
+                        val isSelectedJump = activeJumpRange == label
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (isSelectedJump) {
+                                        colors.accentBlue.copy(alpha = 0.18f)
+                                    } else {
+                                        colors.standardCardFill
+                                    }
+                                )
+                                .border(
+                                    width = 0.75.dp,
+                                    color = if (isSelectedJump) {
+                                        colors.accentBlue.copy(alpha = 0.55f)
+                                    } else {
+                                        colors.standardCardBorder
+                                    },
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    activeJumpRange = label
+                                    coroutineScope.launch {
+                                        rowState.animateScrollToItem(targetIndex)
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                fontWeight = if (isSelectedJump) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isSelectedJump) colors.accentBlue else colors.labelSecondary
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 // Smooth edge-to-edge 52-week LazyRow heatmap with sticky day-of-week column
                 Row(
@@ -339,7 +437,8 @@ fun ActivityCalendarSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .weight(1f)
+                        .nestedScroll(preventSheetDismissNestedScroll),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {

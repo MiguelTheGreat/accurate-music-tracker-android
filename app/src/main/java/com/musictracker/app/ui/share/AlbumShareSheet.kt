@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musictracker.app.ui.common.formatSummaryDuration
 import com.musictracker.app.ui.components.content.ArtworkThumbnail
+import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
 import com.musictracker.app.ui.components.glass.liquidBounce
 import com.musictracker.app.ui.components.glass.liquidMaterialize
@@ -191,13 +192,11 @@ private fun AlbumCompleteKeepsakeContent(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            IconButton(onClick = onDismiss) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Close album keepsake sheet",
-                    tint = colors.labelSecondary
-                )
-            }
+            SheetCircleIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = "Close album keepsake sheet",
+                onClick = onDismiss
+            )
         }
 
         // Rendered 9:16 poster preview
@@ -382,13 +381,11 @@ private fun AlbumListeningJourneyContent(
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.labelPrimary
             )
-            IconButton(onClick = onDismiss) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Close album journey sheet",
-                    tint = colors.labelSecondary
-                )
-            }
+            SheetCircleIconButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = "Close album journey sheet",
+                onClick = onDismiss
+            )
         }
 
         // Centered artwork & title

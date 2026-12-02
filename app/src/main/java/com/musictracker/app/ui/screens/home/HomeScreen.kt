@@ -2,6 +2,7 @@ package com.musictracker.app.ui.screens.home
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +24,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.rounded.Pause
@@ -57,6 +60,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -65,6 +69,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.musictracker.app.data.preferences.NowTrackingStyle
 import com.musictracker.app.domain.clock.TrackerClock
 import com.musictracker.app.domain.model.ListeningSummary
 import com.musictracker.app.domain.model.NowTrackingState
@@ -82,6 +87,7 @@ import com.musictracker.app.ui.components.content.EmptyStateView
 import com.musictracker.app.ui.components.content.StandardMaterialCard
 import com.musictracker.app.ui.components.content.deterministicArtworkColors
 import com.musictracker.app.ui.components.glass.LiquidGlassBanner
+import com.musictracker.app.ui.components.glass.LiquidGlassChip
 import com.musictracker.app.ui.components.glass.LiquidGlassSurface
 import com.musictracker.app.ui.components.glass.LiquidGlassVariant
 import com.musictracker.app.ui.components.glass.estimateColorLuminance
@@ -249,10 +255,11 @@ fun HomeScreenContent(
                     style = MaterialTheme.typography.headlineMedium,
                     color = colors.labelPrimary
                 )
-                com.musictracker.app.ui.components.glass.LiquidGlassChip(
+                LiquidGlassChip(
                     label = "Discover",
                     selected = false,
-                    onClick = onOpenDiscover
+                    onClick = onOpenDiscover,
+                    leadingIcon = Icons.Rounded.AutoAwesome
                 )
             }
         }
@@ -524,49 +531,161 @@ private fun NowTrackingGlassCard(
         Brush.linearGradient(listOf(ambientColors.first, ambientColors.second))
     }
 
+    val nowTrackingStyle = LiquidGlassTheme.appearance.nowTrackingStyle
+    val cardShape = if (nowTrackingStyle == NowTrackingStyle.MINIMAL_PILL) {
+        RoundedCornerShape(28.dp)
+    } else {
+        LiquidGlassShapes.HeroCard
+    }
+    val contentPadding = when (nowTrackingStyle) {
+        NowTrackingStyle.MINIMAL_PILL -> PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+        NowTrackingStyle.CLASSIC_COMPACT,
+        NowTrackingStyle.EXPANDED_ARTWORK -> PaddingValues(LiquidGlassShapes.HeroPadding + 4.dp)
+    }
+    val scrimAlpha = when {
+        accessibility.reduceTransparency -> 0.52f
+        isBrightMedia -> 0.36f
+        else -> 0.26f
+    }
+    val foregroundPrimary = Color.White
+    val foregroundSecondary = Color.White.copy(alpha = 0.84f)
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(LiquidGlassShapes.HeroCard)
+            .clip(cardShape)
+            .background(ambientBackdropBrush)
+            .background(Color.Black.copy(alpha = scrimAlpha))
+            .border(1.dp, Color.White.copy(alpha = 0.22f), cardShape)
+            .padding(contentPadding)
     ) {
-        // Rich media ambient backdrop behind Clear Liquid Glass
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(ambientBackdropBrush)
-        )
+        when (nowTrackingStyle) {
+            NowTrackingStyle.CLASSIC_COMPACT -> {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        ArtworkThumbnail(
+                            artworkUri = resolvedArtworkPath ?: nowTracking.artworkUri,
+                            fallbackSeed = artworkSeed,
+                            contentDescription = nowTracking.normalizedTitle,
+                            size = 56.dp,
+                            cornerRadius = LiquidGlassShapes.HeroInnerRadius
+                        )
 
-        // Ensure dark contrast base over ambient artwork so Clear glass stays crisp
-        if (!isBrightMedia && !accessibility.reduceTransparency) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(Color.Black.copy(alpha = 0.24f))
-            )
-        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = nowTracking.normalizedTitle,
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = foregroundPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = nowTracking.normalizedArtist,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = foregroundSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            NowTrackingPills(
+                                sourceAppName = sourceAppName,
+                                isPlaying = nowTracking.isPlaying
+                            )
+                        }
 
-        LiquidGlassSurface(
-            modifier = Modifier.fillMaxWidth(),
-            variant = LiquidGlassVariant.Clear,
-            shape = LiquidGlassShapes.HeroCard,
-            isBrightMediaBehind = isBrightMedia,
-            contentPadding = PaddingValues(LiquidGlassShapes.HeroPadding + 4.dp)
-        ) {
-            val foregroundPrimary = if (accessibility.reduceTransparency && !colors.isDark) {
-                colors.labelPrimary
-            } else {
-                Color.White
+                        NowTrackingLiveCounter(
+                            liveListenedMsState = liveListenedMsState,
+                            primaryColor = foregroundPrimary,
+                            secondaryColor = foregroundSecondary
+                        )
+                    }
+
+                    if (nowTracking.durationMs > 0L) {
+                        NowTrackingProgressBar(
+                            liveListenedMsState = liveListenedMsState,
+                            durationMs = nowTracking.durationMs,
+                            color = foregroundPrimary
+                        )
+                    }
+                }
             }
-            val foregroundSecondary = if (accessibility.reduceTransparency && !colors.isDark) {
-                colors.labelSecondary
-            } else {
-                Color.White.copy(alpha = 0.84f)
+
+            NowTrackingStyle.EXPANDED_ARTWORK -> {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ArtworkThumbnail(
+                        artworkUri = resolvedArtworkPath ?: nowTracking.artworkUri,
+                        fallbackSeed = artworkSeed,
+                        contentDescription = nowTracking.normalizedTitle,
+                        size = 108.dp,
+                        cornerRadius = LiquidGlassShapes.HeroInnerRadius
+                    )
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = nowTracking.normalizedTitle,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = foregroundPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = nowTracking.normalizedArtist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = foregroundSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                        NowTrackingPills(
+                            sourceAppName = sourceAppName,
+                            isPlaying = nowTracking.isPlaying
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (nowTracking.durationMs > 0L) {
+                            NowTrackingProgressBar(
+                                liveListenedMsState = liveListenedMsState,
+                                durationMs = nowTracking.durationMs,
+                                color = foregroundPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+
+                        NowTrackingLiveCounter(
+                            liveListenedMsState = liveListenedMsState,
+                            primaryColor = foregroundPrimary,
+                            secondaryColor = foregroundSecondary
+                        )
+                    }
+                }
             }
 
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            NowTrackingStyle.MINIMAL_PILL -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -576,88 +695,28 @@ private fun NowTrackingGlassCard(
                         artworkUri = resolvedArtworkPath ?: nowTracking.artworkUri,
                         fallbackSeed = artworkSeed,
                         contentDescription = nowTracking.normalizedTitle,
-                        size = 56.dp,
-                        cornerRadius = LiquidGlassShapes.HeroInnerRadius
+                        size = 40.dp,
+                        cornerRadius = 20.dp
                     )
 
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             text = nowTracking.normalizedTitle,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = foregroundPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = nowTracking.normalizedArtist,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = foregroundSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val isLightReducedTransparency = accessibility.reduceTransparency && !colors.isDark
-                            // Solid tinted source app pill (strictly NOT nested Liquid Glass)
-                            Box(
-                                modifier = Modifier
-                                    .clip(LiquidGlassShapes.Capsule)
-                                    .background(
-                                        if (isLightReducedTransparency) {
-                                            colors.controlTrackFill
-                                        } else {
-                                            Color.Black.copy(alpha = 0.34f)
-                                        }
-                                    )
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = sourceAppName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isLightReducedTransparency) colors.labelPrimary else Color.White,
-                                    maxLines = 1
-                                )
-                            }
-
-                            // Solid Play/Pause status pill
-                            val statusColor = if (nowTracking.isPlaying) colors.accentGreen else colors.accentAmber
-                            val statusPillBackground = if (isLightReducedTransparency) {
-                                statusColor.copy(alpha = 0.16f)
-                            } else {
-                                statusColor.copy(alpha = 0.24f)
-                            }
-                            val statusPillTextColor = if (isLightReducedTransparency) {
-                                colors.labelPrimary
-                            } else {
-                                Color.White
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .clip(LiquidGlassShapes.Capsule)
-                                    .background(statusPillBackground)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (nowTracking.isPlaying) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                                    contentDescription = null,
-                                    tint = statusColor,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = if (nowTracking.isPlaying) "Playing" else "Paused",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = statusPillTextColor,
-                                    maxLines = 1
-                                )
-                            }
-                        }
                     }
 
                     NowTrackingLiveCounter(
@@ -666,15 +725,59 @@ private fun NowTrackingGlassCard(
                         secondaryColor = foregroundSecondary
                     )
                 }
-
-                if (nowTracking.durationMs > 0L) {
-                    NowTrackingProgressBar(
-                        liveListenedMsState = liveListenedMsState,
-                        durationMs = nowTracking.durationMs,
-                        color = foregroundPrimary
-                    )
-                }
             }
+        }
+    }
+}
+
+@Composable
+private fun NowTrackingPills(
+    sourceAppName: String,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = LiquidGlassTheme.colors
+    val statusColor = if (isPlaying) colors.accentGreen else colors.accentAmber
+
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(LiquidGlassShapes.Capsule)
+                .background(Color.Black.copy(alpha = 0.34f))
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+        ) {
+            Text(
+                text = sourceAppName,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                maxLines = 1
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .clip(LiquidGlassShapes.Capsule)
+                .background(statusColor.copy(alpha = 0.24f))
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = if (isPlaying) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                contentDescription = null,
+                tint = statusColor,
+                modifier = Modifier.size(12.dp)
+            )
+            Text(
+                text = if (isPlaying) "Playing" else "Paused",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                maxLines = 1
+            )
         }
     }
 }

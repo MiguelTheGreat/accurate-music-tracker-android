@@ -48,6 +48,7 @@ import com.musictracker.app.ui.common.formatSkipRate
 import com.musictracker.app.ui.common.formatSummaryDuration
 import com.musictracker.app.ui.components.content.ArtistAvatar
 import com.musictracker.app.ui.components.content.ArtworkThumbnail
+import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.glass.LiquidGlassButton
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
 import com.musictracker.app.ui.components.glass.LiquidGlassVariant
@@ -195,13 +196,11 @@ private fun TrackDrillDownBody(
                 )
             }
         }
-        IconButton(onClick = onDismiss) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Close track details",
-                tint = colors.labelSecondary
-            )
-        }
+        SheetCircleIconButton(
+            icon = Icons.Rounded.Close,
+            contentDescription = "Close track details",
+            onClick = onDismiss
+        )
     }
 
     Row(
@@ -320,13 +319,11 @@ private fun ArtistDrillDownBody(
                 color = colors.labelSecondary
             )
         }
-        IconButton(onClick = onDismiss) {
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Close artist details",
-                tint = colors.labelSecondary
-            )
-        }
+        SheetCircleIconButton(
+            icon = Icons.Rounded.Close,
+            contentDescription = "Close artist details",
+            onClick = onDismiss
+        )
     }
 
     Row(
