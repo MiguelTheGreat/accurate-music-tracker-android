@@ -201,7 +201,15 @@ fun MusicTrackerNavHost(
     LiquidGlassBackdropHost(
         modifier = modifier.fillMaxSize(),
         overlay = {
-            if (currentRoute != ROUTE_APPEARANCE_STUDIO) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = currentRoute != ROUTE_APPEARANCE_STUDIO,
+                enter = androidx.compose.animation.fadeIn(
+                    animationSpec = tween(durationMillis = if (accessibility.reduceMotion) 0 else 200)
+                ),
+                exit = androidx.compose.animation.fadeOut(
+                    animationSpec = tween(durationMillis = if (accessibility.reduceMotion) 0 else 160)
+                )
+            ) {
                 ScrollEdgeContainer(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
@@ -270,7 +278,35 @@ fun MusicTrackerNavHost(
             composable(AppDestination.HOME.route) { homeContent() }
             composable(AppDestination.STATS.route) { statsContent() }
             composable(AppDestination.SETTINGS.route) { settingsContent() }
-            composable(ROUTE_APPEARANCE_STUDIO) { appearanceStudioContent() }
+            composable(
+                route = ROUTE_APPEARANCE_STUDIO,
+                enterTransition = {
+                    if (accessibility.reduceMotion) {
+                        EnterTransition.None
+                    } else {
+                        slideInHorizontally(
+                            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                            initialOffsetX = { fullWidth -> fullWidth / 4 }
+                        ) + androidx.compose.animation.fadeIn(
+                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                        )
+                    }
+                },
+                popExitTransition = {
+                    if (accessibility.reduceMotion) {
+                        ExitTransition.None
+                    } else {
+                        slideOutHorizontally(
+                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> fullWidth / 4 }
+                        ) + androidx.compose.animation.fadeOut(
+                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                        )
+                    }
+                }
+            ) {
+                appearanceStudioContent()
+            }
         }
     }
 }

@@ -463,7 +463,11 @@ fun SettingsScreenContent(
 
                 PermissionRow(
                     title = "Battery Optimization",
-                    description = "Allow unrestricted background execution so the session listener stays alive.",
+                    description = if (!uiState.isIgnoringBatteryOptimizations) {
+                        "Set Battery to Unrestricted so your phone's Sleeping Apps / background cleaner doesn't pause tracking after idle days."
+                    } else {
+                        "Allow unrestricted background execution so the session listener stays alive."
+                    },
                     statusText = if (uiState.isIgnoringBatteryOptimizations) {
                         "Unrestricted"
                     } else {

@@ -124,6 +124,7 @@ class MusicNotificationListenerService : NotificationListenerService() {
                 coordinator?.setListenerConnected(false)
                 coordinator?.flushAndStop()
                 Log.w(TAG, "Notification listener access denied while registering MediaSessionManager", e)
+                runCatching { requestRebind(componentName) }
             }
         }
     }
@@ -237,14 +238,24 @@ class MusicNotificationListenerService : NotificationListenerService() {
         @Volatile
         private var activeInstance: MusicNotificationListenerService? = null
 
+        @Volatile
+        private var lastRebindAttemptMs: Long = 0L
+
+        @Volatile
+        private var lastForceRebindMs: Long = 0L
+
+        private const val FORCE_ESCALATION_DELAY_MS = 10_000L
+        private const val FORCE_REBIND_COOLDOWN_MS = 5 * 60 * 1000L
+
         fun requestActiveSessionSync() {
             activeInstance?.syncActiveSessionsInternal()
         }
 
         /**
          * Syncs active media sessions if the NotificationListenerService is currently bound.
-         * If the OS (e.g. Xiaomi HyperOS / MIUI) has unbound or killed the service while
-         * Notification Access is still granted, requests a rebind and performs a direct
+         * If the OS (e.g. Samsung One UI / Xiaomi HyperOS) has unbound or killed the service while
+         * Notification Access is still granted, requests a rebind (auto-escalating to [forceRebind]
+         * if a prior rebind attempt did not restore the binding) and performs a direct
          * MediaSessionManager fallback sync so tracking resumes immediately.
          */
         fun ensureConnectedOrSync(context: Context) {
@@ -255,6 +266,18 @@ class MusicNotificationListenerService : NotificationListenerService() {
             }
 
             val appContext = context.applicationContext ?: context
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            val shouldEscalateToForce = lastRebindAttemptMs > 0L &&
+                (nowMs - lastRebindAttemptMs) >= FORCE_ESCALATION_DELAY_MS &&
+                (nowMs - lastForceRebindMs) >= FORCE_REBIND_COOLDOWN_MS
+
+            if (shouldEscalateToForce) {
+                lastForceRebindMs = nowMs
+                forceRebind(appContext)
+                return
+            }
+
+            lastRebindAttemptMs = nowMs
             val componentName = ComponentName(appContext, MusicNotificationListenerService::class.java)
             runCatching {
                 requestRebind(componentName)

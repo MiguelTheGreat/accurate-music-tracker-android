@@ -120,7 +120,24 @@ fun HomeRoute(
     }
 
     var showRecommendations by remember { mutableStateOf(false) }
+    var isReconnectBannerDismissed by remember { mutableStateOf(false) }
     val homeScope = androidx.compose.runtime.rememberCoroutineScope()
+    val isListenerConnected by remember(context) {
+        (context.applicationContext as? com.musictracker.app.MusicTrackerApplication)
+            ?.appContainer
+            ?.isListenerConnected
+            ?: kotlinx.coroutines.flow.MutableStateFlow(true)
+    }.collectAsStateWithLifecycle(initialValue = true)
+    var showReconnectBanner by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.isNotificationAccessGranted, isListenerConnected, isReconnectBannerDismissed) {
+        if (uiState.isNotificationAccessGranted && !isListenerConnected && !isReconnectBannerDismissed) {
+            delay(2_000L)
+            showReconnectBanner = true
+        } else {
+            showReconnectBanner = false
+        }
+    }
 
     HomeScreenContent(
         uiState = uiState,
@@ -134,6 +151,11 @@ fun HomeRoute(
         onUnlockFullHistory = viewModel::unlockFullHistory,
         onCollapseHistory = viewModel::collapseHistory,
         onOpenDiscover = { showRecommendations = true },
+        showReconnectBanner = showReconnectBanner,
+        onReconnectTracking = {
+            com.musictracker.app.tracking.MusicNotificationListenerService.forceRebind(context)
+        },
+        onDismissReconnectBanner = { isReconnectBannerDismissed = true },
         modifier = modifier
     )
 
@@ -178,6 +200,9 @@ fun HomeScreenContent(
     onUnlockFullHistory: () -> Unit = {},
     onCollapseHistory: () -> Unit = {},
     onOpenDiscover: () -> Unit = {},
+    showReconnectBanner: Boolean = false,
+    onReconnectTracking: () -> Unit = {},
+    onDismissReconnectBanner: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
@@ -275,6 +300,19 @@ fun HomeScreenContent(
                     actionTestTag = TestTags.HOME_PERMISSION_ENABLE_BTN,
                     dismissContentDescription = "Dismiss notification access banner",
                     modifier = Modifier.testTag(TestTags.HOME_PERMISSION_BANNER)
+                )
+            }
+        }
+
+        if (showReconnectBanner && !uiState.showPermissionBanner) {
+            item(key = "home_reconnect_tracking_banner") {
+                LiquidGlassBanner(
+                    title = "Tracking Paused by System",
+                    subtitle = "Your phone paused Collecto in the background. Tap Reconnect to resume.",
+                    actionLabel = "Reconnect",
+                    onActionClick = onReconnectTracking,
+                    onDismiss = onDismissReconnectBanner,
+                    dismissContentDescription = "Dismiss reconnect tracking banner"
                 )
             }
         }

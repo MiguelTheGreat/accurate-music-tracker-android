@@ -449,8 +449,26 @@ class MediaSessionCoordinator(
                     return emitted
                 }
             }
-            val anyPlaying = attachedControllers.values.any {
-                it.cachedState?.status == PlaybackStatus.PLAYING
+            var anyPlaying = false
+            for ((tokenId, entry) in attachedControllers) {
+                val liveState = entry.controller.currentPlaybackState
+                val liveMetadata = entry.controller.currentMetadata
+                val stateDiverged = liveState != entry.cachedState
+                val metadataDiverged = liveMetadata != null && liveMetadata != entry.cachedMetadata
+                if (stateDiverged || metadataDiverged) {
+                    // Binder callback was likely throttled/dropped while idle (e.g. Samsung Cached App Freezer);
+                    // refresh cached snapshots and re-register the callback so future updates arrive live.
+                    entry.cachedState = liveState
+                    if (liveMetadata != null) {
+                        entry.cachedMetadata = liveMetadata
+                    }
+                    runCatching {
+                        entry.controller.registerCallback(createListener(tokenId))
+                    }
+                }
+                if (entry.cachedState?.status == PlaybackStatus.PLAYING) {
+                    anyPlaying = true
+                }
             }
             if (!anyPlaying) {
                 return emitted

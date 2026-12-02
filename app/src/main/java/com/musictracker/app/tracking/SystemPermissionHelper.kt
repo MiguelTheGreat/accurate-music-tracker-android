@@ -29,6 +29,7 @@ interface SystemPermissionHelper {
     fun openBatteryOptimizationSettings(context: Context): Boolean
     fun getInstalledLaunchableApps(): List<InstalledAppInfo>
     fun isXiaomiHyperOsDevice(): Boolean = false
+    fun isSamsungDevice(): Boolean = false
     fun openXiaomiAutostartSettings(context: Context): Boolean = false
     fun openAppDetailsSettings(context: Context): Boolean = false
 }
@@ -90,6 +91,12 @@ class AndroidSystemPermissionHelper(
             brand.contains("redmi") ||
             brand.contains("poco") ||
             brand.contains("blackshark")
+    }
+
+    override fun isSamsungDevice(): Boolean {
+        val manufacturer = Build.MANUFACTURER.orEmpty().lowercase()
+        val brand = Build.BRAND.orEmpty().lowercase()
+        return manufacturer.contains("samsung") || brand.contains("samsung")
     }
 
     override fun openXiaomiAutostartSettings(context: Context): Boolean {
