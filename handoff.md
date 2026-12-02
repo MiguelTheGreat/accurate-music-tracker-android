@@ -2,8 +2,8 @@
 
 > **Last updated:** 2026-12-02  
 > **Repository:** `MiguelTheGreat/accurate-music-tracker-android` (`main`)  
-> **Latest Stable Release:** [`v3.5.0`](https://github.com/MiguelTheGreat/accurate-music-tracker-android/releases/tag/v3.5.0) — *"Collecto — Now, More You."*  
-> **Room Schema Version:** `2` (`MIGRATION_1_2` verified, `2.json` exported)  
+> **Latest Stable Release:** [`v3.5.0`](https://github.com/MiguelTheGreat/accurate-music-tracker-android/releases/tag/v3.5.0) — *"Collecto — Now, More You."* (Preview: `v3.5.1-preview.2`)  
+> **Room Schema Version:** `3` (`MIGRATION_1_2` + `MIGRATION_2_3` verified, `3.json` exported)  
 > **Next Milestone:** `v4.0.0` (Widget Experience Overhaul & Expressive-Yet-Calm Motion) — see [`implementation.md`](./implementation.md)
 
 ---
@@ -11,7 +11,7 @@
 ## 1. Product Identity & Release Pipeline
 - **App Name:** Collecto.
 - **Application ID:** `com.musictracker.app` (**do not change** — preserves in-place APK upgrades).
-- **Architecture:** Local-first native Android app (Kotlin + Jetpack Compose + Room v2 + DataStore + WorkManager + Glance widget), tracking listening via `NotificationListenerService` + `MediaSessionManager` with zero root, zero Accessibility Service, and zero modification of other apps.
+- **Architecture:** Local-first, **lightweight** native Android app (Kotlin + Jetpack Compose + Room v3 + DataStore + WorkManager + Glance widget), tracking listening via `NotificationListenerService` + `MediaSessionManager` with zero root, zero Accessibility Service, and zero modification of other apps.
 - **Persistent Release Signing:** Configured via GitHub Actions secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS = musictracker`, `KEY_PASSWORD`) and `versionCode = git rev-list --count HEAD`.
 - **Release Workflow:** Publishing any GitHub Release (`gh release create <tag> --target main --notes-file - <<'EOF' ... EOF`) triggers `.github/workflows/release-apk.yml`, which builds and attaches `accurate-music-tracker-<tag>.apk` (~3–4 min).
   - Always use single-quoted heredoc `<<'EOF'` for release notes so Markdown backticks aren't evaluated by bash.
@@ -26,9 +26,10 @@ Follow these preferences strictly in every session:
 1. **Plan & interview first** when the user uses `/plan` or `/grill-me`.
 2. **Build features in parallel** on disjoint file sets so we don't lose time.
 3. **Wire everything together** and verify compilation + targeted tests.
-4. **Publish a pre-release FIRST** (skip pre-release reviewer waves so the user can test on-device quickly).
-5. **Harden after pre-release** with parallel **Challenger** agents + on-device user feedback fixes.
-6. **Publish the stable release** with a detailed changelog covering all new features from the prior major/minor release.
+4. **Run the mandatory Pre-Push Performance Checker (Section 2.C-bis below)** before every push/release — **performance is key** for a lightweight always-on tracker.
+5. **Publish a pre-release FIRST** (skip pre-release reviewer waves so the user can test on-device quickly).
+6. **Harden after pre-release** with parallel **Challenger** agents + on-device user feedback fixes.
+7. **Publish the stable release** with a detailed changelog covering all new features from the prior major/minor release.
 
 ### B. When to Test
 - **Targeted unit tests only:** Always run targeted tests (`./gradlew :app:testDebugUnitTest --tests "*ClassName*" --no-daemon`). **Do not** run the full ~265-test suite unless explicitly requested — it wastes time and tokens.
@@ -39,6 +40,13 @@ Follow these preferences strictly in every session:
 ### C. When to Commit & Push
 - **Commit and push to `origin/main`** after every verified milestone or fix batch.
 - **Never commit** `.agents/`, `.kotlin/`, or `PROJECT.md`.
+
+### C-bis. Mandatory Pre-Push Performance Checker (Performance Is Key)
+Collecto must stay **ultra-lightweight, snappy, and 60fps** on all Android devices. Before **every** push or preview release, audit your diff against this checklist:
+1. **Zero Room-Invalidation → Flow → DB-Write Loops:** Any background sync/enrichment triggered from a Room `Flow.onEach` MUST have a per-session attempted guard (`ConcurrentHashMap.newKeySet()`), skip no-op SQL `UPDATE`s (check if values actually changed before writing), and serialize/throttle network+DB writes (`Semaphore(1)`).
+2. **Zero Main-Thread I/O or Heavy Work:** All SQLite, file, bitmap decoding, JSON parsing, and HTTP calls must run on `Dispatchers.IO` / `Dispatchers.Default`.
+3. **Zero Unbounded Recomposition or Coroutine Storms:** Use `distinctUntilChanged()` on derived Flows, avoid launching `N` parallel network/DB coroutines on every UI emission, and keep `LazyColumn`/`LazyRow` item keys stable with zero heavy allocations inside `@Composable` bodies.
+4. **Minimal Memory & Battery Footprint:** Downscale bitmaps (especially for widgets/notifications), keep all tracking and widget updates strictly event-driven (zero polling loops), and clean up coroutines/listeners promptly.
 
 ### D. Design, Animation & Branding Standards (What the User Wants to See)
 - **Zero "Liquid Glass" branding:** Omit `"Liquid Glass"` terminology from all user-facing UI strings, settings, share cards, recap slides, and release notes (keep the optical/frosted-glass design system purely under the hood).
