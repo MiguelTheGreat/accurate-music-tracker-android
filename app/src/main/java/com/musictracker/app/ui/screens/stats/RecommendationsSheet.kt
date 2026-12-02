@@ -91,6 +91,9 @@ fun RecommendationsSheet(
         activePreviewUrl = null
         playbackState = PreviewPlaybackState.IDLE
         if (player != null) {
+            runCatching { player.setOnPreparedListener(null) }
+            runCatching { player.setOnCompletionListener(null) }
+            runCatching { player.setOnErrorListener(null) }
             runCatching {
                 if (player.isPlaying) {
                     player.stop()
@@ -131,11 +134,15 @@ fun RecommendationsSheet(
             player.setOnCompletionListener { completed ->
                 if (activePlayer === completed) {
                     stopAndReleasePlayer()
+                } else {
+                    runCatching { completed.release() }
                 }
             }
             player.setOnErrorListener { errored, _, _ ->
                 if (activePlayer === errored) {
                     stopAndReleasePlayer()
+                } else {
+                    runCatching { errored.release() }
                 }
                 true
             }
@@ -199,7 +206,10 @@ fun RecommendationsSheet(
                             icon = Icons.Rounded.Refresh,
                             contentDescription = "Refresh recommendations",
                             enabled = !isLoading,
-                            onClick = onRefresh
+                            onClick = {
+                                stopAndReleasePlayer()
+                                onRefresh()
+                            }
                         )
 
                         SheetCircleIconButton(

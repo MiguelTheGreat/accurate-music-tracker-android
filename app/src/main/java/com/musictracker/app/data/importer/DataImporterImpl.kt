@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.time.Instant
@@ -58,7 +59,9 @@ class DataImporterImpl(
     override suspend fun import(format: ImportFormat, inputStream: InputStream): ImportResult =
         withContext(ioDispatcher) {
             try {
-                val rawText = inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                val rawBytes = readStreamCapped(inputStream, MAX_IMPORT_BYTES)
+                    ?: return@withContext ImportResult.Error("File exceeds maximum supported size (50 MB)")
+                val rawText = rawBytes.toString(StandardCharsets.UTF_8)
                 if (rawText.isBlank()) {
                     return@withContext ImportResult.Error("Selected file is empty")
                 }
@@ -515,7 +518,24 @@ class DataImporterImpl(
         return rows
     }
 
+    private fun readStreamCapped(inputStream: InputStream, maxBytes: Int): ByteArray? {
+        inputStream.use { input ->
+            val buffer = ByteArray(8 * 1024)
+            val out = ByteArrayOutputStream()
+            var total = 0
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                total += read
+                if (total > maxBytes) return null
+                out.write(buffer, 0, read)
+            }
+            return out.toByteArray()
+        }
+    }
+
     companion object {
+        internal const val MAX_IMPORT_BYTES = 50 * 1024 * 1024
         internal const val DEDUP_WINDOW_MS = 5_000L
         internal const val SPOTIFY_MIN_PLAY_MS = 10_000L
         internal const val DEFAULT_LASTFM_DURATION_MS = 180_000L

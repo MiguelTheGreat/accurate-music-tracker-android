@@ -171,7 +171,7 @@ object BlendCalculator {
     }
 
     fun generateQrBitmap(content: String, sizePx: Int = 512): Bitmap {
-        val safeSize = sizePx.coerceAtLeast(128)
+        val safeSize = sizePx.coerceIn(128, 2048)
         val hints = mapOf(
             EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
             EncodeHintType.MARGIN to 1

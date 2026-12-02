@@ -68,7 +68,9 @@ class MusicNotificationListenerService : NotificationListenerService() {
 
     private var activeGateway: MediaSessionGateway? = null
     private var isSessionListenerRegistered: Boolean = false
+    @Volatile
     private var isListenerActive: Boolean = false
+    @Volatile
     private var isDestroyed: Boolean = false
 
     private val activeSessionsChangedListener =
@@ -97,6 +99,7 @@ class MusicNotificationListenerService : NotificationListenerService() {
             return
         }
 
+        var shouldRetryRebindAfterSecurityException = false
         synchronized(handlerLock) {
             if (isDestroyed) return
             val handler = ensureCallbackHandler() ?: return
@@ -112,6 +115,7 @@ class MusicNotificationListenerService : NotificationListenerService() {
                 isSessionListenerRegistered = true
                 isListenerActive = true
                 activeInstance = this
+                lastRebindAttemptMs = 0L
 
                 val activeSessions = gateway.getActiveSessions(componentName)
                 coordinator?.setListenerConnected(true)
@@ -124,8 +128,11 @@ class MusicNotificationListenerService : NotificationListenerService() {
                 coordinator?.setListenerConnected(false)
                 coordinator?.flushAndStop()
                 Log.w(TAG, "Notification listener access denied while registering MediaSessionManager", e)
-                runCatching { requestRebind(componentName) }
+                shouldRetryRebindAfterSecurityException = true
             }
+        }
+        if (shouldRetryRebindAfterSecurityException) {
+            requestRebindIfPermitted(this, componentName)
         }
     }
 
@@ -148,11 +155,7 @@ class MusicNotificationListenerService : NotificationListenerService() {
                 coordinator.flushAndStop()
             }
         }
-        try {
-            requestRebind(componentName)
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to request NotificationListenerService rebind", e)
-        }
+        requestRebindWithCooldown(componentName)
     }
 
     override fun onDestroy() {
@@ -289,39 +292,73 @@ class MusicNotificationListenerService : NotificationListenerService() {
         }
 
         /**
-         * Forces the OS (especially HyperOS / MIUI) to re-evaluate and rebind the
+         * Forces the OS (especially HyperOS / MIUI / Samsung One UI) to re-evaluate and rebind the
          * NotificationListenerService by toggling its component state via PackageManager,
-         * calling requestRebind, and immediately syncing active media sessions.
+         * calling requestRebind, and immediately syncing active media sessions on a background thread.
          */
         fun forceRebind(context: Context) {
             val appContext = context.applicationContext ?: context
             val componentName = ComponentName(appContext, MusicNotificationListenerService::class.java)
-            runCatching {
-                val pm = appContext.packageManager
-                pm.setComponentEnabledSetting(
-                    componentName,
-                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                    PackageManager.DONT_KILL_APP
-                )
-                pm.setComponentEnabledSetting(
-                    componentName,
-                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                    PackageManager.DONT_KILL_APP
-                )
-            }.onFailure { e ->
-                Log.w(TAG, "Failed to toggle NotificationListenerService component for rebind", e)
-            }
+            fallbackHandler.post {
+                runCatching {
+                    val pm = appContext.packageManager
+                    try {
+                        pm.setComponentEnabledSetting(
+                            componentName,
+                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                            PackageManager.DONT_KILL_APP
+                        )
+                    } finally {
+                        runCatching {
+                            pm.setComponentEnabledSetting(
+                                componentName,
+                                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                                PackageManager.DONT_KILL_APP
+                            )
+                        }
+                    }
+                }.onFailure { e ->
+                    Log.w(TAG, "Failed to toggle NotificationListenerService component for rebind", e)
+                }
 
+                runCatching {
+                    requestRebind(componentName)
+                }.onFailure { e ->
+                    Log.w(TAG, "Failed to request NotificationListenerService rebind", e)
+                }
+
+                syncSessionsDirectlyInternal(appContext, componentName)
+            }
+        }
+
+        private fun requestRebindIfPermitted(context: Context, componentName: ComponentName) {
+            val appContext = context.applicationContext ?: context
+            if (!AndroidSystemPermissionHelper(appContext).isNotificationAccessGranted()) {
+                return
+            }
+            requestRebindWithCooldown(componentName)
+        }
+
+        private fun requestRebindWithCooldown(componentName: ComponentName) {
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            if (lastRebindAttemptMs > 0L && (nowMs - lastRebindAttemptMs) < REBIND_MIN_INTERVAL_MS) {
+                return
+            }
+            lastRebindAttemptMs = nowMs
             runCatching {
                 requestRebind(componentName)
             }.onFailure { e ->
                 Log.w(TAG, "Failed to request NotificationListenerService rebind", e)
             }
-
-            syncSessionsDirectly(appContext, componentName)
         }
 
         private fun syncSessionsDirectly(appContext: Context, componentName: ComponentName) {
+            fallbackHandler.post {
+                syncSessionsDirectlyInternal(appContext, componentName)
+            }
+        }
+
+        private fun syncSessionsDirectlyInternal(appContext: Context, componentName: ComponentName) {
             val coordinator = (appContext as? MusicTrackerApplication)
                 ?.appContainer
                 ?.mediaSessionCoordinator
@@ -330,10 +367,19 @@ class MusicNotificationListenerService : NotificationListenerService() {
             runCatching {
                 val sessions = manager.getActiveSessions(componentName)
                 coordinator.start()
-                coordinator.onAndroidSessionsChanged(sessions, Handler(Looper.getMainLooper()))
+                coordinator.onAndroidSessionsChanged(sessions, fallbackHandler)
             }.onFailure { e ->
                 Log.w(TAG, "Direct MediaSessionManager fallback sync failed", e)
             }
+        }
+
+        private const val REBIND_MIN_INTERVAL_MS = 15_000L
+
+        private val fallbackHandler: Handler by lazy {
+            val thread = HandlerThread("CollectoFallbackCallbacks", Process.THREAD_PRIORITY_BACKGROUND).apply {
+                start()
+            }
+            Handler(thread.looper)
         }
     }
 }

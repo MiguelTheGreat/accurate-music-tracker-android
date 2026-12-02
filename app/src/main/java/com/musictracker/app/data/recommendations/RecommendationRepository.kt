@@ -4,8 +4,10 @@ import com.musictracker.app.data.db.ListenEventDao
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -87,6 +89,7 @@ class RecommendationRepository(
             val seenOnlineKeys = HashSet<String>(knownKeys)
 
             for (seedArtist in topArtists) {
+                coroutineContext.ensureActive()
                 if (onlinePicks.size >= MAX_ONLINE_PICKS) break
                 val seedArtistId = searchDeezerArtistId(seedArtist)
                 if (seedArtistId == null) continue
@@ -94,9 +97,11 @@ class RecommendationRepository(
 
                 val relatedArtists = fetchDeezerRelatedArtists(seedArtistId)
                 for (related in relatedArtists) {
+                    coroutineContext.ensureActive()
                     if (onlinePicks.size >= MAX_ONLINE_PICKS) break
                     val topTracks = fetchDeezerArtistTopTracks(related.id)
                     for (candidate in topTracks) {
+                        coroutineContext.ensureActive()
                         if (onlinePicks.size >= MAX_ONLINE_PICKS) break
                         val key = normalizeTrackKey(artist = candidate.artist, title = candidate.title)
                         if (key.isEmpty() || !seenOnlineKeys.add(key)) continue
@@ -210,7 +215,7 @@ class RecommendationRepository(
             httpGet(url)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             null
         }
     }
@@ -307,7 +312,7 @@ class RecommendationRepository(
             return "$cleanArtist::$cleanTitle"
         }
 
-        private fun fetchText(url: String): String? {
+        private suspend fun fetchText(url: String): String? {
             var connection: HttpURLConnection? = null
             return try {
                 val parsed = URL(url)
@@ -322,11 +327,13 @@ class RecommendationRepository(
                 connection.setRequestProperty("Accept", "application/json")
 
                 if (connection.responseCode !in 200..299) return null
+                if (connection.contentLengthLong > MAX_RESPONSE_BYTES) return null
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(8 * 1024)
                     val out = ByteArrayOutputStream()
                     var total = 0
                     while (true) {
+                        coroutineContext.ensureActive()
                         val read = input.read(buffer)
                         if (read == -1) break
                         total += read
@@ -335,7 +342,9 @@ class RecommendationRepository(
                     }
                     out.toString(Charsets.UTF_8.name())
                 }
-            } catch (_: Throwable) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
                 null
             } finally {
                 connection?.disconnect()

@@ -534,8 +534,9 @@ class MediaSessionCoordinator(
                         cachedMetadata = controller.currentMetadata,
                         cachedState = controller.currentPlaybackState
                     )
-                    reordered[tokenId] = entry
-                    controller.registerCallback(createListener(tokenId))
+                    if (runCatching { controller.registerCallback(createListener(tokenId)) }.isSuccess) {
+                        reordered[tokenId] = entry
+                    }
                 }
             }
             attachedControllers.clear()

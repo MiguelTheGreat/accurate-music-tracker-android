@@ -40,48 +40,53 @@ object ShareCardRenderer {
         val width = data.aspectRatio.widthPx
         val height = data.aspectRatio.heightPx
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
+        try {
+            val canvas = Canvas(bitmap)
 
-        val seed = when (data.mode) {
-            ShareCardMode.TOP_ARTIST -> data.featuredArtist?.artist
-                ?: data.topArtists.firstOrNull()?.artist
-                ?: "Collecto Artist"
-            ShareCardMode.TOP_MUSIC -> data.featuredTrack?.let { "${it.title}|${it.artist}" }
-                ?: data.topTracks.firstOrNull()?.let { "${it.title}|${it.artist}" }
-                ?: "Collecto Music"
-            ShareCardMode.LISTENING_SUMMARY -> data.topArtists.firstOrNull()?.artist
-                ?: data.topTracks.firstOrNull()?.title
-                ?: "Collecto Summary"
+            val seed = when (data.mode) {
+                ShareCardMode.TOP_ARTIST -> data.featuredArtist?.artist
+                    ?: data.topArtists.firstOrNull()?.artist
+                    ?: "Collecto Artist"
+                ShareCardMode.TOP_MUSIC -> data.featuredTrack?.let { "${it.title}|${it.artist}" }
+                    ?: data.topTracks.firstOrNull()?.let { "${it.title}|${it.artist}" }
+                    ?: "Collecto Music"
+                ShareCardMode.LISTENING_SUMMARY -> data.topArtists.firstOrNull()?.artist
+                    ?: data.topTracks.firstOrNull()?.title
+                    ?: "Collecto Summary"
+            }
+
+            val ambient = extractAmbientColors(data.primaryArtwork, seed)
+            drawBackdrop(canvas, width, height, ambient)
+
+            val isStory = data.aspectRatio == ShareAspectRatio.STORY_9_16
+            val outerPadH = 72f
+            val outerPadTop = if (isStory) 140f else 84f
+            val outerPadBottom = if (isStory) 150f else 88f
+            val cardRect = RectF(outerPadH, outerPadTop, width - outerPadH, height - outerPadBottom)
+
+            drawGlassCard(canvas, cardRect, cornerRadius = 56f, fillAlpha = 148)
+
+            val headerBottom = drawHeader(canvas, cardRect, shareTimeframeLabel(data.timeframe), ambient)
+            val footerTop = cardRect.bottom - 78f
+            val contentRect = RectF(
+                cardRect.left + 56f,
+                headerBottom + 36f,
+                cardRect.right - 56f,
+                footerTop - 28f
+            )
+
+            when (data.mode) {
+                ShareCardMode.TOP_ARTIST -> drawTopArtistContent(canvas, contentRect, data, ambient, isStory)
+                ShareCardMode.TOP_MUSIC -> drawTopMusicContent(canvas, contentRect, data, ambient, isStory)
+                ShareCardMode.LISTENING_SUMMARY -> drawSummaryContent(canvas, contentRect, data, ambient, isStory)
+            }
+
+            drawFooter(canvas, cardRect, footerTop)
+            return bitmap
+        } catch (t: Throwable) {
+            bitmap.recycle()
+            throw t
         }
-
-        val ambient = extractAmbientColors(data.primaryArtwork, seed)
-        drawBackdrop(canvas, width, height, ambient)
-
-        val isStory = data.aspectRatio == ShareAspectRatio.STORY_9_16
-        val outerPadH = 72f
-        val outerPadTop = if (isStory) 140f else 84f
-        val outerPadBottom = if (isStory) 150f else 88f
-        val cardRect = RectF(outerPadH, outerPadTop, width - outerPadH, height - outerPadBottom)
-
-        drawGlassCard(canvas, cardRect, cornerRadius = 56f, fillAlpha = 148)
-
-        val headerBottom = drawHeader(canvas, cardRect, shareTimeframeLabel(data.timeframe), ambient)
-        val footerTop = cardRect.bottom - 78f
-        val contentRect = RectF(
-            cardRect.left + 56f,
-            headerBottom + 36f,
-            cardRect.right - 56f,
-            footerTop - 28f
-        )
-
-        when (data.mode) {
-            ShareCardMode.TOP_ARTIST -> drawTopArtistContent(canvas, contentRect, data, ambient, isStory)
-            ShareCardMode.TOP_MUSIC -> drawTopMusicContent(canvas, contentRect, data, ambient, isStory)
-            ShareCardMode.LISTENING_SUMMARY -> drawSummaryContent(canvas, contentRect, data, ambient, isStory)
-        }
-
-        drawFooter(canvas, cardRect, footerTop)
-        return bitmap
     }
 
     private fun extractAmbientColors(artwork: Bitmap?, seed: String): AmbientColors {

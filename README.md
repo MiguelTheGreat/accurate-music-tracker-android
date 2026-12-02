@@ -1,20 +1,30 @@
-# Collecto (v3.0.1) — Local-First Android Music Tracker
+# Collecto (v3.5.0) — Now, More You.
 
 **Collecto** is a **local-first** native Android application built with **Kotlin**, **Jetpack Compose**, and **Room (SQLite)** that accurately tracks your true music listening time across YouTube Music, Spotify, Apple Music, and any other Android music player — **without root, Accessibility Services, cloud accounts, or modifying other apps**.
 
-> **Seamless Upgrade Continuity:** Collecto `v3.0.1` retains `applicationId = "com.musictracker.app"`, Room database `music_tracker.db` (schema version `2` with verified `MIGRATION_1_2`), DataStore preferences, and the `MusicNotificationListenerService` component name so existing installs update in place without losing history or permissions.
+> **Seamless Upgrade Continuity:** Collecto `v3.5.0` retains `applicationId = "com.musictracker.app"`, Room database `music_tracker.db` (schema version `2` with verified `MIGRATION_1_2`), DataStore preferences, and the `MusicNotificationListenerService` component name so existing installs update in place without losing history or permissions.
 
 ---
 
-## What's New in Collecto 3.0 & 3.0.1
+## What's New in Collecto 3.5 — Now, More You.
 
-### v3.0.1 — HyperOS / MIUI Background Tracking Reliability
-- **Self-Healing Listener Rebind & Direct MediaSession Fallback:** When Notification Access is granted but the OS (such as Xiaomi HyperOS / MIUI) has unbound or killed the listener service, Collecto automatically calls `requestRebind()` and falls back to querying `MediaSessionManager` directly so **Now Tracking** resumes immediately on app open.
-- **Live Listener Status & 1-Tap Reconnect:** Settings now shows real-time listener connection status (`Active` vs `Disconnected (Tap Reconnect)`). Tapping **Reconnect** performs a `PackageManager` component reset + `requestRebind()` + immediate session sync without manual permission toggling.
-- **Reboot & Update Recovery + Periodic Watchdog:** Added `ListenerRebindReceiver` (`BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`) and a lightweight 30-minute `WorkManager` watchdog (`TrackingWatchdogWorker`) to keep background tracking alive after restarts, APK upgrades, and overnight sleep.
-- **HyperOS / MIUI Background Shortcut & Xiaomi Music:** On Xiaomi, Redmi, and Poco devices, Settings displays a direct **HyperOS / MIUI Background → Open Autostart** shortcut, and Xiaomi Music (`com.miui.player`) is included in the default allowlist.
+### Appearance Studio (Settings → Appearance → Open Appearance Studio)
+- **Expressive, Calm Personalization:** Full-screen Appearance Studio with a sticky **Live Preview** card, 4 one-tap **Vibe Presets** (**Midnight Vinyl**, **Botanical Calm**, **Editorial Paper**, **Analog Dusk**), and **Reset to Defaults**.
+- **Color & Atmosphere:** 6 curated calm accents (**Ocean**, **Sage**, **Amber**, **Lavender**, **Rose**, **Graphite**), a smooth **Custom Hue** slider, **Artwork Aura** (softly tints the app from your currently playing track's cover art), and **System** (Android 12+ Material You) — with WCAG luminance-aware contrast.
+- **Card Surfaces, Roundness & Typography:** 4 Card Surface styles (**Frosted**, **Soft Matte**, **Tinted Outline**, **Pure Minimal**), 3 Corner Roundness options (**Compact**, **Balanced**, **Pillowy**), and 4 elegant Typography Personalities (**Soft Rounded**, **Modern Sans**, **Editorial Serif**, **Liner Notes**).
+- **Home Layout & Now Tracking Styles:** Reorder or show/hide Home sections and switch **Now Tracking** between **Classic**, **Artwork Focus**, and **Minimal Pill**.
 
-### v3.0.0 — Albums, Genres, Keepsakes, Recap, Blend & Importers
+### 52-Week Listening Calendar & Local-First Discover
+- **52-Week Activity Calendar Heatmap (Stats → Calendar →):** Smooth edge-to-edge 52-week listening calendar tinted with your active accent, `3M / 6M / 1Y` quick-jump pills, auto-selected latest active day, and full day-by-day track history.
+- **Local-First Discover & 30s Previews (Home → Discover):** Taste-matched picks from artists related to your top local artists (zero API keys) with inline **30-second audio previews**, plus automatic offline **Forgotten Favorites (60+ Days)** rediscovery.
+
+### Multi-Day Idle & OEM Background Tracking Reliability (Samsung One UI & Xiaomi HyperOS)
+- **Live State Polling & Dropped-Callback Recovery:** Recovers automatically when OEM power managers (Samsung Sleeping Apps / Cached App Freezer, Xiaomi HyperOS) throttle or drop `MediaController.Callback` after days of idle pause.
+- **Self-Healing Listener Rebind & Watchdog:** Permission-gated `requestRebind()`, cooldown-guarded auto-escalation to `forceRebind()`, direct background `MediaSessionManager` fallback, `ListenerRebindReceiver` (`BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`), 30-minute `TrackingWatchdogWorker`, and a calm Home **Tracking Paused by System → Reconnect** banner.
+
+---
+
+## Previous Releases (v3.0.0)
 - **4-Tab Stats (`Tracks` · `Artists` · `Albums` · `Genres`):** Uniform-height Top 5 ranked cards across all four tabs, clickable Stats Albums (`StatsAlbumDetailSheet` with playtime, completion %, Front-to-Back vs. Shuffled status, and Share Album Stats), Period-over-Period deltas & rank arrows, and Drill-Down Discovery Tags.
 - **Recently Listened Albums & In-Order Album Keepsake:** Centered horizontal carousel on Home. Listening to an album front-to-back unlocks a 9:16 **Album Complete Keepsake** share poster; in-progress or shuffled listens show a calm **Listening Journey** preview.
 - **Trophy Cabinet:** Unlocked frosted matte color-tinted badges including **Album Purist** (strict in-order full-album listen), **Genre Explorer**, **Night Owl**, and **Early Bird**.

@@ -103,8 +103,6 @@ fun StatsRoute(
     var showTrophyCabinet by remember { mutableStateOf(false) }
     var showRecap by remember { mutableStateOf(false) }
     var showActivityCalendar by remember { mutableStateOf(false) }
-    var showRecommendations by remember { mutableStateOf(false) }
-    val statsScope = androidx.compose.runtime.rememberCoroutineScope()
     var pendingBlendCode by remember { mutableStateOf<String?>(null) }
 
     androidx.compose.runtime.LaunchedEffect(incomingBlendCode) {
@@ -128,7 +126,6 @@ fun StatsRoute(
         albumArtworkResolver = viewModel::getCachedAlbumArtworkFile,
         onViewAllBadges = { showTrophyCabinet = true },
         onOpenCalendar = { showActivityCalendar = true },
-        onOpenDiscover = { showRecommendations = true },
         modifier = modifier
     )
 
@@ -186,8 +183,19 @@ fun StatsRoute(
             listeningRepository.observeDailyListeningTotals(sinceEpochMs)
         }.collectAsStateWithLifecycle(initialValue = emptyList())
         var selectedDayEpochMs by remember { mutableStateOf<Long?>(null) }
+        var selectedDayEndEpochMs by remember { mutableStateOf<Long?>(null) }
         var selectedDayEvents by remember { mutableStateOf<List<com.musictracker.app.domain.model.RecentListenItem>>(emptyList()) }
         var isLoadingDayEvents by remember { mutableStateOf(false) }
+
+        androidx.compose.runtime.LaunchedEffect(selectedDayEpochMs, selectedDayEndEpochMs) {
+            val startMs = selectedDayEpochMs
+            val endMs = selectedDayEndEpochMs
+            if (startMs != null && endMs != null) {
+                isLoadingDayEvents = true
+                selectedDayEvents = listeningRepository.getEventsForDay(startMs, endMs)
+                isLoadingDayEvents = false
+            }
+        }
 
         ActivityCalendarSheet(
             dailyTotals = dailyTotals,
@@ -196,43 +204,9 @@ fun StatsRoute(
             isLoadingDayEvents = isLoadingDayEvents,
             onSelectDay = { dayStartMs, dayEndMs ->
                 selectedDayEpochMs = dayStartMs
-                isLoadingDayEvents = true
-                statsScope.launch {
-                    selectedDayEvents = listeningRepository.getEventsForDay(dayStartMs, dayEndMs)
-                    isLoadingDayEvents = false
-                }
+                selectedDayEndEpochMs = dayEndMs
             },
             onDismiss = { showActivityCalendar = false }
-        )
-    }
-
-    if (showRecommendations) {
-        val context = androidx.compose.ui.platform.LocalContext.current
-        val recRepo = remember(context) {
-            (context.applicationContext as? com.musictracker.app.MusicTrackerApplication)
-                ?.appContainer
-                ?.recommendationRepository
-        }
-        var recBundle by remember { mutableStateOf<com.musictracker.app.data.recommendations.RecommendationsBundle?>(null) }
-        var recLoading by remember { mutableStateOf(true) }
-
-        androidx.compose.runtime.LaunchedEffect(recRepo) {
-            recLoading = true
-            recBundle = recRepo?.getRecommendations(includeOnline = true)
-            recLoading = false
-        }
-
-        RecommendationsSheet(
-            bundle = recBundle,
-            isLoading = recLoading,
-            onRefresh = {
-                statsScope.launch {
-                    recLoading = true
-                    recBundle = recRepo?.getRecommendations(includeOnline = true)
-                    recLoading = false
-                }
-            },
-            onDismiss = { showRecommendations = false }
         )
     }
 
@@ -388,8 +362,7 @@ fun StatsScreenContent(
     onShareClick: () -> Unit = {},
     albumArtworkResolver: (artist: String, album: String) -> File? = { _, _ -> null },
     onViewAllBadges: () -> Unit = {},
-    onOpenCalendar: () -> Unit = {},
-    onOpenDiscover: () -> Unit = {}
+    onOpenCalendar: () -> Unit = {}
 ) {
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility

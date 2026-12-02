@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import com.musictracker.app.data.preferences.AccentSource
 import com.musictracker.app.data.preferences.AppearanceConfig
@@ -114,11 +115,7 @@ fun MusicTrackerTheme(
         basePalette.contentBackground
     }
 
-    val resolvedOnProminent = if (
-        androidx.compose.ui.graphics.Color(animatedAccent.value).let {
-            (0.2126f * it.red + 0.7152f * it.green + 0.0722f * it.blue) > 0.48f
-        }
-    ) {
+    val resolvedOnProminent = if (animatedAccent.luminance() > 0.36f) {
         Color(0xFF10131A)
     } else {
         Color.White

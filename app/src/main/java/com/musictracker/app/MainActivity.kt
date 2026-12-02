@@ -54,26 +54,50 @@ class MainActivity : ComponentActivity() {
             val dynamicArtworkColor = androidx.compose.runtime.produceState<androidx.compose.ui.graphics.Color?>(
                 initialValue = null,
                 key1 = appearanceConfig.accentSource,
-                key2 = nowTracking?.normalizedTitle,
+                key2 = nowTracking?.let { "${it.normalizedArtist}::${it.normalizedTitle}" },
                 key3 = isDarkTheme
             ) {
                 if (appearanceConfig.accentSource != com.musictracker.app.data.preferences.AccentSource.DYNAMIC_ARTWORK) {
                     value = null
                     return@produceState
                 }
-                val active = nowTracking ?: return@produceState
+                val active = nowTracking
+                if (active == null) {
+                    value = null
+                    return@produceState
+                }
                 val dedupKey = appContainer.metadataNormalizer
                     .normalize(active.normalizedTitle, active.normalizedArtist)
                     .dedupKey
-                if (dedupKey.isBlank()) return@produceState
+                if (dedupKey.isBlank()) {
+                    value = null
+                    return@produceState
+                }
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     runCatching {
                         val file = appContainer.artworkRepository.getCachedTrackArtworkFile(dedupKey)
                             ?: return@runCatching null
-                        val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                        val boundsOptions = android.graphics.BitmapFactory.Options().apply {
+                            inJustDecodeBounds = true
+                        }
+                        android.graphics.BitmapFactory.decodeFile(file.absolutePath, boundsOptions)
+                        val maxDim = maxOf(boundsOptions.outWidth, boundsOptions.outHeight)
+                        if (maxDim <= 0) return@runCatching null
+                        var sampleSize = 1
+                        while (maxDim / (sampleSize * 2) >= 128) {
+                            sampleSize *= 2
+                        }
+                        val decodeOptions = android.graphics.BitmapFactory.Options().apply {
+                            inSampleSize = sampleSize
+                            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                        }
+                        val bitmap = android.graphics.BitmapFactory.decodeFile(file.absolutePath, decodeOptions)
                             ?: return@runCatching null
-                        val palette = androidx.palette.graphics.Palette.from(bitmap).generate()
-                        bitmap.recycle()
+                        val palette = try {
+                            androidx.palette.graphics.Palette.from(bitmap).generate()
+                        } finally {
+                            bitmap.recycle()
+                        }
                         val swatch = if (isDarkTheme) {
                             palette.lightVibrantSwatch ?: palette.vibrantSwatch ?: palette.lightMutedSwatch ?: palette.mutedSwatch
                         } else {

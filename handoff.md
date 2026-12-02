@@ -1,8 +1,8 @@
 # Collecto — Conversation Handoff
 
-> **Last updated:** 2026-12-01  
+> **Last updated:** 2026-12-02  
 > **Repository:** `MiguelTheGreat/accurate-music-tracker-android` (`main`)  
-> **Latest Stable Release:** [`v3.0.0`](https://github.com/MiguelTheGreat/accurate-music-tracker-android/releases/tag/v3.0.0)  
+> **Latest Stable Release:** [`v3.5.0`](https://github.com/MiguelTheGreat/accurate-music-tracker-android/releases/tag/v3.5.0)  
 > **Room Schema Version:** `2` (`MIGRATION_1_2` verified, `2.json` exported)
 
 ---

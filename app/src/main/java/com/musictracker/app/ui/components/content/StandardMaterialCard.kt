@@ -51,10 +51,14 @@ fun StandardMaterialCard(
         CardSurfaceStyle.PURE_MINIMAL -> Color.Transparent
     }
 
-    val borderColor = when (appearance.cardSurfaceStyle) {
-        CardSurfaceStyle.TINTED_OUTLINE -> colors.accentBlue.copy(alpha = if (colors.isDark) 0.34f else 0.28f)
-        CardSurfaceStyle.PURE_MINIMAL -> Color.Transparent
-        else -> colors.standardCardBorder
+    val borderColor = if (accessibility.highContrast) {
+        colors.standardCardBorder
+    } else {
+        when (appearance.cardSurfaceStyle) {
+            CardSurfaceStyle.TINTED_OUTLINE -> colors.accentBlue.copy(alpha = if (colors.isDark) 0.34f else 0.28f)
+            CardSurfaceStyle.PURE_MINIMAL -> Color.Transparent
+            else -> colors.standardCardBorder
+        }
     }
 
     val extraCornerPadding = if (appearance.cornerRoundness == com.musictracker.app.data.preferences.CornerRoundness.PILLOWY) {

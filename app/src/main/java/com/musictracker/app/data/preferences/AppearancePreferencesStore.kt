@@ -160,10 +160,10 @@ class AppearancePreferencesStore(
             customHueDegrees = (prefs[KEY_CUSTOM_HUE] ?: 210f).coerceIn(0f, 360f),
             cardSurfaceStyle = enumOrDefault(prefs[KEY_CARD_STYLE], CardSurfaceStyle.FROSTED),
             cornerRoundness = enumOrDefault(prefs[KEY_CORNER_ROUNDNESS], CornerRoundness.BALANCED),
-            fontPersonality = enumOrDefault(prefs[KEY_FONT_PERSONALITY], FontPersonality.ROUNDED),
+            fontPersonality = parseFontPersonality(prefs[KEY_FONT_PERSONALITY]),
             nowTrackingStyle = enumOrDefault(prefs[KEY_NOW_TRACKING_STYLE], NowTrackingStyle.CLASSIC_COMPACT),
             homeSectionOrder = parsedOrder,
-            hiddenHomeSections = parsedHidden
+            hiddenHomeSections = normalizeHiddenSections(parsedHidden)
         )
     }
 
@@ -175,12 +175,14 @@ class AppearancePreferencesStore(
                 customHueDegrees = (prefs[KEY_CUSTOM_HUE] ?: 210f).coerceIn(0f, 360f),
                 cardSurfaceStyle = enumOrDefault(prefs[KEY_CARD_STYLE], CardSurfaceStyle.FROSTED),
                 cornerRoundness = enumOrDefault(prefs[KEY_CORNER_ROUNDNESS], CornerRoundness.BALANCED),
-                fontPersonality = enumOrDefault(prefs[KEY_FONT_PERSONALITY], FontPersonality.ROUNDED),
+                fontPersonality = parseFontPersonality(prefs[KEY_FONT_PERSONALITY]),
                 nowTrackingStyle = enumOrDefault(prefs[KEY_NOW_TRACKING_STYLE], NowTrackingStyle.CLASSIC_COMPACT),
                 homeSectionOrder = parseSectionOrder(prefs[KEY_HOME_ORDER]),
-                hiddenHomeSections = prefs[KEY_HIDDEN_SECTIONS].orEmpty().split(',')
-                    .mapNotNull { token -> HomeSectionId.entries.firstOrNull { it.name == token.trim() } }
-                    .toSet()
+                hiddenHomeSections = normalizeHiddenSections(
+                    prefs[KEY_HIDDEN_SECTIONS].orEmpty().split(',')
+                        .mapNotNull { token -> HomeSectionId.entries.firstOrNull { it.name == token.trim() } }
+                        .toSet()
+                )
             )
             val next = transform(current)
             prefs[KEY_ACCENT_SOURCE] = next.accentSource.name
@@ -191,7 +193,7 @@ class AppearancePreferencesStore(
             prefs[KEY_FONT_PERSONALITY] = next.fontPersonality.name
             prefs[KEY_NOW_TRACKING_STYLE] = next.nowTrackingStyle.name
             prefs[KEY_HOME_ORDER] = normalizeSectionOrder(next.homeSectionOrder).joinToString(",") { it.name }
-            prefs[KEY_HIDDEN_SECTIONS] = next.hiddenHomeSections.joinToString(",") { it.name }
+            prefs[KEY_HIDDEN_SECTIONS] = normalizeHiddenSections(next.hiddenHomeSections).joinToString(",") { it.name }
         }
     }
 
@@ -220,6 +222,19 @@ class AppearancePreferencesStore(
         order.forEach { seen.add(it) }
         HomeSectionId.defaultOrder.forEach { seen.add(it) }
         return seen.toList()
+    }
+
+    private fun normalizeHiddenSections(hidden: Set<HomeSectionId>): Set<HomeSectionId> {
+        return if (hidden.containsAll(HomeSectionId.entries)) {
+            hidden - HomeSectionId.NOW_TRACKING
+        } else {
+            hidden
+        }
+    }
+
+    private fun parseFontPersonality(raw: String?): FontPersonality = when (raw) {
+        "CLEAN_SANS", "TECHNICAL_MONO" -> FontPersonality.MODERN_SANS
+        else -> enumOrDefault(raw, FontPersonality.ROUNDED)
     }
 
     private inline fun <reified T : Enum<T>> enumOrDefault(raw: String?, default: T): T {
