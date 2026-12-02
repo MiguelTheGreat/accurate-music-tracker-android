@@ -13,7 +13,8 @@ data class ListenEventInsightSample(
     val album: String = "",
     val genre: String? = null,
     val albumTrackCount: Int? = null,
-    val trackNumber: Int? = null
+    val trackNumber: Int? = null,
+    val albumArtist: String? = null
 )
 
 /**

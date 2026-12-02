@@ -399,6 +399,15 @@ class StatsViewModel(
                     )
                 }
             }
+            if (album.album.isNotBlank()) {
+                viewModelScope.launch {
+                    repo.syncAlbumTracklist(
+                        artist = album.artist,
+                        album = album.album,
+                        forceRefresh = false
+                    )
+                }
+            }
         }
     }
 

@@ -32,6 +32,10 @@ class PlaySessionStateMachine(
         var normalizedTitle: String,
         var normalizedArtist: String,
         var album: String,
+        var albumArtist: String = "",
+        var trackNumber: Int? = null,
+        var albumTrackCount: Int? = null,
+        var discNumber: Int? = null,
         var durationMs: Long,
         var artworkUri: String?,
         val startedAtEpoch: Long,
@@ -484,6 +488,10 @@ class PlaySessionStateMachine(
                     val repeatNormalizedTitle = session.normalizedTitle
                     val repeatNormalizedArtist = session.normalizedArtist
                     val repeatAlbum = session.album
+                    val repeatAlbumArtist = session.albumArtist
+                    val repeatTrackNumber = session.trackNumber
+                    val repeatAlbumTrackCount = session.albumTrackCount
+                    val repeatDiscNumber = session.discNumber
                     val repeatDurationMs = session.durationMs
                     val repeatArtworkUri = session.artworkUri
 
@@ -494,6 +502,10 @@ class PlaySessionStateMachine(
                         normalizedTitle = repeatNormalizedTitle,
                         normalizedArtist = repeatNormalizedArtist,
                         album = repeatAlbum,
+                        albumArtist = repeatAlbumArtist,
+                        trackNumber = repeatTrackNumber,
+                        albumTrackCount = repeatAlbumTrackCount,
+                        discNumber = repeatDiscNumber,
                         durationMs = repeatDurationMs,
                         artworkUri = repeatArtworkUri,
                         startedAtEpoch = clock.currentTimeMillis(),
@@ -525,12 +537,29 @@ class PlaySessionStateMachine(
                 val effectiveEnd = resolveEffectiveEnd(session, now, state)
                 closePlayingSegment(session, effectiveEnd)
                 promoteIfEligible(session, effectiveEnd)
-                if (session.pausedSinceElapsedMs == null) {
-                    session.pausedSinceElapsedMs = effectiveEnd
+                if (isNearEndPause(session, state)) {
+                    finalizeOrDiscardCurrent(now, isLoopRestart = false, emitted = emitted, state = state)
+                } else {
+                    if (session.pausedSinceElapsedMs == null) {
+                        session.pausedSinceElapsedMs = effectiveEnd
+                    }
+                    checkIdlePauseTimeout(now, emitted)
                 }
-                checkIdlePauseTimeout(now, emitted)
             }
         }
+    }
+
+    private fun isNearEndPause(
+        session: SessionRecord,
+        state: PlaybackStateSnapshot
+    ): Boolean {
+        if (state.status != PlaybackStatus.PAUSED) return false
+        if (session.phase != Phase.ACTIVE) return false
+        val dur = session.durationMs
+        if (dur <= 0L) return false
+        val pos = state.positionMs
+        if (pos < dur) return false
+        return session.accumulatedMs.toFloat() / dur.toFloat() >= SKIP_COMPLETION_THRESHOLD
     }
 
     private fun isSameTrack(
@@ -760,7 +789,11 @@ class PlaySessionStateMachine(
                     endedAtEpoch = endedAtEpoch,
                     actualListenedMs = actualMs,
                     completedRatio = completedRatio,
-                    wasSkipped = wasSkipped
+                    wasSkipped = wasSkipped,
+                    albumArtist = session.albumArtist,
+                    trackNumber = session.trackNumber,
+                    albumTrackCount = session.albumTrackCount,
+                    discNumber = session.discNumber
                 )
             )
         }
@@ -785,6 +818,10 @@ class PlaySessionStateMachine(
             normalizedTitle = normalized.normalizedTitle,
             normalizedArtist = normalized.normalizedArtist,
             album = metadata.album.trim(),
+            albumArtist = metadata.albumArtist.trim(),
+            trackNumber = metadata.trackNumber?.takeIf { it > 0 },
+            albumTrackCount = metadata.albumTrackCount?.takeIf { it > 0 },
+            discNumber = metadata.discNumber?.takeIf { it > 0 },
             durationMs = metadata.durationMs.coerceAtLeast(0L),
             artworkUri = metadata.artworkUri,
             startedAtEpoch = clock.currentTimeMillis(),
@@ -814,6 +851,26 @@ class PlaySessionStateMachine(
             session.album = trimmedAlbum
             changed = true
         }
+        val trimmedAlbumArtist = metadata.albumArtist.trim()
+        if (trimmedAlbumArtist.isNotBlank() && session.albumArtist != trimmedAlbumArtist) {
+            session.albumArtist = trimmedAlbumArtist
+            changed = true
+        }
+        val validTrackNumber = metadata.trackNumber?.takeIf { it > 0 }
+        if (validTrackNumber != null && session.trackNumber != validTrackNumber) {
+            session.trackNumber = validTrackNumber
+            changed = true
+        }
+        val validAlbumTrackCount = metadata.albumTrackCount?.takeIf { it > 0 }
+        if (validAlbumTrackCount != null && session.albumTrackCount != validAlbumTrackCount) {
+            session.albumTrackCount = validAlbumTrackCount
+            changed = true
+        }
+        val validDiscNumber = metadata.discNumber?.takeIf { it > 0 }
+        if (validDiscNumber != null && session.discNumber != validDiscNumber) {
+            session.discNumber = validDiscNumber
+            changed = true
+        }
         if (metadata.artworkUri != null && session.artworkUri != metadata.artworkUri) {
             session.artworkUri = metadata.artworkUri
             changed = true
@@ -841,6 +898,8 @@ class PlaySessionStateMachine(
         const val LOOP_START_WINDOW_MS = 3_000L
         const val LOOP_MIN_DROP_MS = 3_000L
         const val LOOP_MIN_LISTENED_MS = 10_000L
+        const val NEAR_END_PAUSE_WINDOW_MS = 3_000L
+        const val NEAR_END_PAUSE_RATIO = 0.95
         const val SKIP_COMPLETION_THRESHOLD = 0.50f
         const val SKIP_UNKNOWN_DURATION_MS = 30_000L
         const val TRACK_OVERRUN_GRACE_MS = 15_000L

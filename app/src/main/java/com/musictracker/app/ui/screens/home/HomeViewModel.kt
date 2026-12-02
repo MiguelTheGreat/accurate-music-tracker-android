@@ -228,7 +228,28 @@ class HomeViewModel(
                     )
                 }
             }
+            if (!albumItem.completedInOrder && albumItem.stat.album.isNotBlank()) {
+                viewModelScope.launch {
+                    repo.syncAlbumTracklist(
+                        artist = albumItem.stat.artist,
+                        album = albumItem.stat.album,
+                        forceRefresh = false
+                    )
+                }
+            }
         }
+    }
+
+    suspend fun refreshAlbumMetadata(
+        artist: String,
+        album: String
+    ): com.musictracker.app.data.artwork.AlbumSyncResult? {
+        val repo = artworkRepository ?: return null
+        return repo.syncAlbumTracklist(
+            artist = artist,
+            album = album,
+            forceRefresh = true
+        )
     }
 
     fun refreshPermissionAndDay() {

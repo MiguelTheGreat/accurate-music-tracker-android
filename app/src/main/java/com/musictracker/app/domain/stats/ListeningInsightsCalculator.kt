@@ -145,22 +145,29 @@ object ListeningInsightsCalculator {
         return "$canonicalArtist::$canonicalAlbum"
     }
 
+    const val ALBUM_COMPLETION_WINDOW_MS: Long = 48L * 3_600_000L
+
     /**
-     * Detects full albums listened to front-to-back in strict sequential track order
-     * (`1 -> 2 -> ... -> N` where `N == albumTrackCount` and `N >= 2`).
+     * Detects full albums listened to front-to-back in sequential track order
+     * (`1 -> 2 -> ... -> N` where `N == albumTrackCount` and `N >= 2`) within
+     * [completionWindowMs] (default 48 hours from Track 1 to Track N).
      *
      * Rules:
      * - Only non-skipped plays (`!wasSkipped`) are considered, ordered by `startedAtEpoch ASC`.
      * - Requires non-blank `album`, `trackNumber >= 1`, and `albumTrackCount >= 2` (with
      *   `trackNumber <= albumTrackCount`).
-     * - Playing `trackNumber == 1` starts (or restarts) an active run for that album.
-     * - Playing `trackNumber == nextExpectedTrack` advances the run; reaching `expectedTotal`
-     *   marks the album completed and resets the active run.
-     * - Immediate repeat of the just-played track (`trackNumber == nextExpectedTrack - 1`)
-     *   is tolerated without breaking the active run.
-     * - Any other album, missing metadata, or out-of-order track resets the active run.
+     * - Groups tracks by `albumKey(effectiveArtist, album)` where `effectiveArtist` prefers
+     *   `albumArtist` when present, falling back to `artistKey` (so featured guests stay in
+     *   the same album).
+     * - Tracks each album's sequential progress independently so unrelated tracks from other
+     *   albums, replaying earlier tracks, or stray out-of-order radio plays do not reset an
+     *   active front-to-back run.
+     * - Shuffled, reversed, skipped, missing-track, or >48h-expired runs do not unlock.
      */
-    fun findCompletedAlbumsInOrder(events: List<ListenEventInsightSample>): Set<String> {
+    fun findCompletedAlbumsInOrder(
+        events: List<ListenEventInsightSample>,
+        completionWindowMs: Long = ALBUM_COMPLETION_WINDOW_MS
+    ): Set<String> {
         if (events.isEmpty()) return emptySet()
 
         val orderedNonSkipped = events
@@ -169,9 +176,7 @@ object ListeningInsightsCalculator {
             .sortedBy { it.startedAtEpoch }
 
         val completedAlbums = LinkedHashSet<String>()
-        var activeAlbumKey: String? = null
-        var nextExpectedTrack = 0
-        var expectedTotal = 0
+        val prefixStartByAlbum = HashMap<String, HashMap<Int, Long>>()
 
         for (event in orderedNonSkipped) {
             val album = event.album
@@ -183,37 +188,32 @@ object ListeningInsightsCalculator {
                 albumTrackCount == null || albumTrackCount < 2 ||
                 trackNumber > albumTrackCount
             ) {
-                activeAlbumKey = null
-                nextExpectedTrack = 0
-                expectedTotal = 0
                 continue
             }
 
-            val key = albumKey(event.artistKey, album)
+            val effectiveArtist = event.albumArtist?.trim()?.takeIf { it.isNotEmpty() }
+                ?: event.artistKey
+            val key = albumKey(effectiveArtist, album)
+            if (key in completedAlbums) continue
+
+            val prefixStarts = prefixStartByAlbum.getOrPut(key) { HashMap() }
             if (trackNumber == 1) {
-                activeAlbumKey = key
-                nextExpectedTrack = 2
-                expectedTotal = albumTrackCount
-            } else if (key == activeAlbumKey) {
-                if (trackNumber == nextExpectedTrack) {
-                    nextExpectedTrack += 1
-                    if (nextExpectedTrack > expectedTotal) {
-                        completedAlbums.add(key)
-                        activeAlbumKey = null
-                        nextExpectedTrack = 0
-                        expectedTotal = 0
-                    }
-                } else if (trackNumber == nextExpectedTrack - 1) {
-                    // Tolerate immediate repeat of the just-played track.
-                } else {
-                    activeAlbumKey = null
-                    nextExpectedTrack = 0
-                    expectedTotal = 0
-                }
+                prefixStarts[1] = event.startedAtEpoch
             } else {
-                activeAlbumKey = null
-                nextExpectedTrack = 0
-                expectedTotal = 0
+                val prevStart = prefixStarts[trackNumber - 1]
+                if (prevStart != null) {
+                    val elapsedMs = event.startedAtEpoch - prevStart
+                    if (elapsedMs in 0L..completionWindowMs) {
+                        val existingStart = prefixStarts[trackNumber]
+                        if (existingStart == null || prevStart > existingStart) {
+                            prefixStarts[trackNumber] = prevStart
+                        }
+                        if (trackNumber == albumTrackCount) {
+                            completedAlbums.add(key)
+                            prefixStartByAlbum.remove(key)
+                        }
+                    }
+                }
             }
         }
 

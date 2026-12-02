@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,7 +81,8 @@ import java.io.File
 @Composable
 fun AlbumShareSheet(
     item: RecentAlbumItem,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onRefreshAlbumMetadata: (suspend (artist: String, album: String) -> com.musictracker.app.data.artwork.AlbumSyncResult?)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -102,7 +104,8 @@ fun AlbumShareSheet(
             } else {
                 AlbumListeningJourneyContent(
                     item = item,
-                    onDismiss = onDismiss
+                    onDismiss = onDismiss,
+                    onRefreshAlbumMetadata = onRefreshAlbumMetadata
                 )
             }
         }
@@ -341,10 +344,12 @@ private fun AlbumCompleteKeepsakeContent(
 @Composable
 private fun AlbumListeningJourneyContent(
     item: RecentAlbumItem,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onRefreshAlbumMetadata: (suspend (artist: String, album: String) -> com.musictracker.app.data.artwork.AlbumSyncResult?)? = null
 ) {
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
+    val coroutineScope = rememberCoroutineScope()
     val stat = item.stat
     val totalTracks = stat.albumTrackCount?.takeIf { it > 0 }
     val targetProgress = when {
@@ -353,6 +358,8 @@ private fun AlbumListeningJourneyContent(
         else -> 0.12f
     }
     var entered by remember(item) { mutableStateOf(accessibility.reduceMotion) }
+    var isRefreshing by remember(stat.artist, stat.album) { mutableStateOf(false) }
+    var refreshMessage by remember(stat.artist, stat.album) { mutableStateOf<String?>(null) }
     LaunchedEffect(item) { entered = true }
 
     val animatedProgress by animateFloatAsState(
@@ -520,6 +527,69 @@ private fun AlbumListeningJourneyContent(
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.labelSecondary
                 )
+            }
+        }
+
+        if (onRefreshAlbumMetadata != null) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (refreshMessage != null) {
+                    Text(
+                        text = refreshMessage.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.labelSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(LiquidGlassShapes.Capsule)
+                        .background(colors.standardCardElevatedFill)
+                        .border(
+                            width = 1.dp,
+                            color = colors.standardCardBorder,
+                            shape = LiquidGlassShapes.Capsule
+                        )
+                        .clickable(enabled = !isRefreshing) {
+                            coroutineScope.launch {
+                                isRefreshing = true
+                                refreshMessage = null
+                                val result = onRefreshAlbumMetadata(stat.artist, stat.album)
+                                isRefreshing = false
+                                refreshMessage = when {
+                                    result == null -> "Unable to refresh track info right now."
+                                    result.succeeded -> "Track info updated (${result.matchedTracks}/${result.totalLocalTracks} matched)."
+                                    else -> "No matching album tracklist found online."
+                                }
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isRefreshing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.accentBlue
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = colors.labelSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    Text(
+                        text = if (isRefreshing) "Refreshing track info…" else "Refresh track info",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.labelSecondary
+                    )
+                }
             }
         }
 

@@ -233,7 +233,8 @@ interface ListenEventDao {
             t.album AS album,
             COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(am.primary_genre), '')) AS genre,
             t.album_track_count AS albumTrackCount,
-            t.track_number AS trackNumber
+            t.track_number AS trackNumber,
+            t.album_artist AS albumArtist
         FROM listen_events e
         INNER JOIN tracks t ON e.track_id = t.id
         LEFT JOIN artist_metadata am
@@ -307,23 +308,26 @@ interface ListenEventDao {
         """
         SELECT
             MIN(TRIM(t.album)) AS album,
-            MIN(TRIM(t.normalized_artist)) AS artist,
+            MIN(COALESCE(NULLIF(TRIM(t.album_artist), ''), TRIM(t.normalized_artist))) AS artist,
             MAX(CASE WHEN t.artwork_uri_or_hash IS NOT NULL AND TRIM(t.artwork_uri_or_hash) != ''
                      THEN t.artwork_uri_or_hash ELSE NULL END) AS artworkUri,
             COALESCE(SUM(e.actual_listened_ms), 0) AS totalListenedMs,
             COUNT(e.id) AS playCount,
             COUNT(DISTINCT t.id) AS uniqueTrackCount,
-            MIN(NULLIF(t.album_track_count, 0)) AS albumTrackCount
+            MAX(NULLIF(t.album_track_count, 0)) AS albumTrackCount
         FROM listen_events e
         INNER JOIN tracks t ON e.track_id = t.id
         WHERE e.started_at_epoch >= :sinceEpochMs
           AND TRIM(t.album) != ''
         GROUP BY
             LOWER(TRIM(t.album)),
-            CASE WHEN INSTR(t.dedup_key, '::') > 1
-                THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
-                ELSE LOWER(TRIM(t.normalized_artist))
-            END
+            COALESCE(
+                NULLIF(LOWER(TRIM(t.album_artist)), ''),
+                CASE WHEN INSTR(t.dedup_key, '::') > 1
+                    THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
+                    ELSE LOWER(TRIM(t.normalized_artist))
+                END
+            )
         ORDER BY totalListenedMs DESC, playCount DESC, album ASC
         LIMIT :limit
         """
@@ -334,13 +338,13 @@ interface ListenEventDao {
         """
         SELECT
             MIN(TRIM(t.album)) AS album,
-            MIN(TRIM(t.normalized_artist)) AS artist,
+            MIN(COALESCE(NULLIF(TRIM(t.album_artist), ''), TRIM(t.normalized_artist))) AS artist,
             MAX(CASE WHEN t.artwork_uri_or_hash IS NOT NULL AND TRIM(t.artwork_uri_or_hash) != ''
                      THEN t.artwork_uri_or_hash ELSE NULL END) AS artworkUri,
             COALESCE(SUM(e.actual_listened_ms), 0) AS totalListenedMs,
             COUNT(e.id) AS playCount,
             COUNT(DISTINCT t.id) AS uniqueTrackCount,
-            MIN(NULLIF(t.album_track_count, 0)) AS albumTrackCount
+            MAX(NULLIF(t.album_track_count, 0)) AS albumTrackCount
         FROM listen_events e
         INNER JOIN tracks t ON e.track_id = t.id
         WHERE e.started_at_epoch >= :startEpochMs
@@ -348,10 +352,13 @@ interface ListenEventDao {
           AND TRIM(t.album) != ''
         GROUP BY
             LOWER(TRIM(t.album)),
-            CASE WHEN INSTR(t.dedup_key, '::') > 1
-                THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
-                ELSE LOWER(TRIM(t.normalized_artist))
-            END
+            COALESCE(
+                NULLIF(LOWER(TRIM(t.album_artist)), ''),
+                CASE WHEN INSTR(t.dedup_key, '::') > 1
+                    THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
+                    ELSE LOWER(TRIM(t.normalized_artist))
+                END
+            )
         ORDER BY totalListenedMs DESC, playCount DESC, album ASC
         LIMIT :limit
         """
@@ -423,23 +430,26 @@ interface ListenEventDao {
         """
         SELECT
             MIN(TRIM(t.album)) AS album,
-            MIN(TRIM(t.normalized_artist)) AS artist,
+            MIN(COALESCE(NULLIF(TRIM(t.album_artist), ''), TRIM(t.normalized_artist))) AS artist,
             MAX(CASE WHEN t.artwork_uri_or_hash IS NOT NULL AND TRIM(t.artwork_uri_or_hash) != ''
                      THEN t.artwork_uri_or_hash ELSE NULL END) AS artworkUri,
             MAX(e.started_at_epoch) AS lastPlayedEpochMs,
             COALESCE(SUM(e.actual_listened_ms), 0) AS totalListenedMs,
             COUNT(e.id) AS playCount,
             COUNT(DISTINCT t.id) AS uniqueTrackCount,
-            MIN(NULLIF(t.album_track_count, 0)) AS albumTrackCount
+            MAX(NULLIF(t.album_track_count, 0)) AS albumTrackCount
         FROM listen_events e
         INNER JOIN tracks t ON e.track_id = t.id
         WHERE TRIM(t.album) != ''
         GROUP BY
             LOWER(TRIM(t.album)),
-            CASE WHEN INSTR(t.dedup_key, '::') > 1
-                THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
-                ELSE LOWER(TRIM(t.normalized_artist))
-            END
+            COALESCE(
+                NULLIF(LOWER(TRIM(t.album_artist)), ''),
+                CASE WHEN INSTR(t.dedup_key, '::') > 1
+                    THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
+                    ELSE LOWER(TRIM(t.normalized_artist))
+                END
+            )
         ORDER BY lastPlayedEpochMs DESC, totalListenedMs DESC, album ASC
         LIMIT :limit
         """

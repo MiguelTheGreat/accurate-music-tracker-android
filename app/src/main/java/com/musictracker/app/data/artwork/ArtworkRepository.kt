@@ -17,7 +17,16 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.Normalizer
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+data class AlbumSyncResult(
+    val succeeded: Boolean,
+    val matchedTracks: Int = 0,
+    val totalLocalTracks: Int = 0,
+    val albumTrackCount: Int? = null
+)
 
 class ArtworkRepository(
     private val cacheManager: ArtworkCacheManager,
@@ -162,6 +171,177 @@ class ArtworkRepository(
                 cacheManager.recordNegativeMiss(metadataCacheKey)
             }
         }
+    }
+
+    private val inFlightAlbumSyncs = ConcurrentHashMap.newKeySet<String>()
+
+    suspend fun syncAlbumTracklist(
+        artist: String,
+        album: String,
+        forceRefresh: Boolean = false
+    ): AlbumSyncResult {
+        val cleanAlbum = album.trim()
+        val cleanArtist = artist.trim()
+        val dao = trackDao ?: return AlbumSyncResult(succeeded = false)
+        if (cleanAlbum.isEmpty()) return AlbumSyncResult(succeeded = false)
+
+        return withContext(ioDispatcher) {
+            if (!isOnlineArtworkEnabled()) {
+                return@withContext AlbumSyncResult(succeeded = false)
+            }
+
+            val albumLower = cleanAlbum.lowercase(Locale.ROOT)
+            val syncKey = "$ALBUM_SYNC_KEY_PREFIX${canonicalMatchText(cleanArtist)}::$albumLower"
+
+            if (!forceRefresh && cacheManager.isNegativelyCached(syncKey)) {
+                return@withContext AlbumSyncResult(succeeded = false)
+            }
+
+            if (!forceRefresh && !inFlightAlbumSyncs.add(syncKey)) {
+                return@withContext AlbumSyncResult(succeeded = false)
+            }
+
+            try {
+                val allAlbumTracks = dao.findByAlbumLower(albumLower)
+                val targetArtistCanonical = canonicalMatchText(cleanArtist)
+                val matchingLocalTracks = if (targetArtistCanonical.isEmpty()) {
+                    allAlbumTracks
+                } else {
+                    allAlbumTracks.filter { track ->
+                        val trackAlbumArtist = canonicalMatchText(track.albumArtist.orEmpty())
+                        val trackArtist = canonicalMatchText(track.normalizedArtist)
+                        trackAlbumArtist == targetArtistCanonical ||
+                            trackArtist == targetArtistCanonical ||
+                            (trackArtist.isNotEmpty() && (
+                                trackArtist.contains(targetArtistCanonical) ||
+                                    targetArtistCanonical.contains(trackArtist)
+                                ))
+                    }.ifEmpty { allAlbumTracks }
+                }
+
+                if (matchingLocalTracks.isEmpty()) {
+                    return@withContext AlbumSyncResult(succeeded = false)
+                }
+
+                if (!forceRefresh && isAlbumMetadataConsistent(matchingLocalTracks)) {
+                    return@withContext AlbumSyncResult(
+                        succeeded = true,
+                        matchedTracks = matchingLocalTracks.size,
+                        totalLocalTracks = matchingLocalTracks.size,
+                        albumTrackCount = matchingLocalTracks.firstNotNullOfOrNull { it.albumTrackCount }
+                    )
+                }
+
+                val tracklist = onlineFetcher.fetchAlbumTracklist(
+                    artist = cleanArtist,
+                    album = cleanAlbum
+                )
+                if (tracklist == null || tracklist.tracks.isEmpty()) {
+                    cacheManager.recordNegativeMiss(syncKey)
+                    return@withContext AlbumSyncResult(
+                        succeeded = false,
+                        totalLocalTracks = matchingLocalTracks.size
+                    )
+                }
+
+                val exactMap = LinkedHashMap<String, AlbumTracklistEntry>(tracklist.tracks.size)
+                val baseMap = LinkedHashMap<String, AlbumTracklistEntry>(tracklist.tracks.size)
+                for (entry in tracklist.tracks) {
+                    val canonical = canonicalMatchText(entry.title)
+                    if (canonical.isNotEmpty()) {
+                        exactMap.putIfAbsent(canonical, entry)
+                    }
+                    val stripped = canonicalMatchText(stripTitleParentheticals(entry.title))
+                    if (stripped.isNotEmpty()) {
+                        baseMap.putIfAbsent(stripped, entry)
+                    }
+                }
+
+                val effectiveAlbumArtist = tracklist.albumArtist?.trim()?.ifBlank { null }
+                    ?: cleanArtist.ifBlank { null }
+                var matchedCount = 0
+
+                for (localTrack in matchingLocalTracks) {
+                    val exactKey = canonicalMatchText(localTrack.normalizedTitle)
+                    val strippedKey = canonicalMatchText(stripTitleParentheticals(localTrack.normalizedTitle))
+                    val rawKey = canonicalMatchText(localTrack.rawTitle)
+                    val matched = exactMap[exactKey]
+                        ?: exactMap[rawKey]
+                        ?: baseMap[strippedKey]
+                        ?: tracklist.tracks.firstOrNull { entry ->
+                            val entryBase = canonicalMatchText(stripTitleParentheticals(entry.title))
+                            strippedKey.length >= 4 && entryBase.length >= 4 &&
+                                (entryBase.startsWith(strippedKey) || strippedKey.startsWith(entryBase))
+                        }
+
+                    if (matched != null) {
+                        matchedCount++
+                        runCatching {
+                            dao.applyAlbumSyncMetadata(
+                                id = localTrack.id,
+                                albumArtist = effectiveAlbumArtist,
+                                genre = tracklist.genre,
+                                albumTrackCount = tracklist.trackCount,
+                                trackNumber = matched.sequentialTrackNumber,
+                                forceOverwrite = true
+                            )
+                        }
+                    } else if ((localTrack.trackNumber ?: 0) <= 0 || (localTrack.albumTrackCount ?: 0) <= 1) {
+                        runCatching {
+                            enrichTrackMetadataIfMissing(
+                                dedupKey = localTrack.dedupKey,
+                                artist = localTrack.normalizedArtist,
+                                title = localTrack.normalizedTitle,
+                                album = localTrack.album
+                            )
+                        }
+                    }
+                }
+
+                AlbumSyncResult(
+                    succeeded = matchedCount > 0,
+                    matchedTracks = matchedCount,
+                    totalLocalTracks = matchingLocalTracks.size,
+                    albumTrackCount = tracklist.trackCount
+                )
+            } finally {
+                if (!forceRefresh) {
+                    inFlightAlbumSyncs.remove(syncKey)
+                }
+            }
+        }
+    }
+
+    private fun isAlbumMetadataConsistent(tracks: List<com.musictracker.app.data.db.TrackEntity>): Boolean {
+        if (tracks.isEmpty()) return false
+        var expectedCount: Int? = null
+        val seenNumbers = HashSet<Int>(tracks.size)
+        for (track in tracks) {
+            val count = track.albumTrackCount ?: return false
+            val number = track.trackNumber ?: return false
+            if (count < 2 || number < 1 || number > count) return false
+            if (expectedCount == null) {
+                expectedCount = count
+            } else if (expectedCount != count) {
+                return false
+            }
+            if (!seenNumbers.add(number)) return false
+        }
+        return true
+    }
+
+    private fun stripTitleParentheticals(title: String): String =
+        title
+            .replace(FEATURE_BRACKET_REGEX, " ")
+            .replace(FEATURE_INLINE_REGEX, " ")
+            .trim()
+
+    private fun canonicalMatchText(value: String): String {
+        val decomposed = Normalizer.normalize(value.trim(), Normalizer.Form.NFD)
+        return COMBINING_MARKS_REGEX.replace(decomposed, "")
+            .lowercase(Locale.ROOT)
+            .replace(NON_ALNUM_REGEX, " ")
+            .trim()
     }
 
     suspend fun resolveArtistArtwork(
@@ -335,6 +515,11 @@ class ArtworkRepository(
 
     companion object {
         private const val METADATA_CACHE_KEY_PREFIX = "meta:"
+        private const val ALBUM_SYNC_KEY_PREFIX = "album_sync:"
         private const val ARTIST_METADATA_TTL_MS = 30L * 24L * 60L * 60L * 1000L
+        private val COMBINING_MARKS_REGEX = Regex("\\p{Mn}+")
+        private val NON_ALNUM_REGEX = Regex("[^\\p{L}\\p{N}]+")
+        private val FEATURE_BRACKET_REGEX = Regex("(?i)\\s*[\\(\\[]\\s*(?:feat\\.?|ft\\.?|featuring|with)\\s+[^\\)\\]]*[\\)\\]]")
+        private val FEATURE_INLINE_REGEX = Regex("(?i)\\s+(?:feat\\.?|ft\\.?|featuring)\\s+.*$")
     }
 }

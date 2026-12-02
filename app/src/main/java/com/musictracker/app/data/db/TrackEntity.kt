@@ -48,5 +48,8 @@ data class TrackEntity(
     val albumTrackCount: Int? = null,
 
     @ColumnInfo(name = "track_number")
-    val trackNumber: Int? = null
+    val trackNumber: Int? = null,
+
+    @ColumnInfo(name = "album_artist")
+    val albumArtist: String? = null
 )

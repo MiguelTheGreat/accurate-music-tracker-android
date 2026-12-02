@@ -11,5 +11,9 @@ data class CompletedListenSession(
     val endedAtEpoch: Long,
     val actualListenedMs: Long,
     val completedRatio: Float,
-    val wasSkipped: Boolean
+    val wasSkipped: Boolean,
+    val albumArtist: String = "",
+    val trackNumber: Int? = null,
+    val albumTrackCount: Int? = null,
+    val discNumber: Int? = null
 )

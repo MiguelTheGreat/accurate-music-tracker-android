@@ -115,13 +115,16 @@ class MusicTrackerDatabaseMigrationTest {
             v1Db.version = 1
         }
 
-        // Open with Room v2 + MIGRATION_1_2 (Room validates migrated schema against v2 entities)
+        // Open with Room v3 + MIGRATION_1_2 + MIGRATION_2_3 (Room validates migrated schema against v3 entities)
         val migratedDb = Room.databaseBuilder(
             context,
             MusicTrackerDatabase::class.java,
             dbName
         )
-            .addMigrations(MusicTrackerDatabase.MIGRATION_1_2)
+            .addMigrations(
+                MusicTrackerDatabase.MIGRATION_1_2,
+                MusicTrackerDatabase.MIGRATION_2_3
+            )
             .allowMainThreadQueries()
             .build()
 
@@ -136,6 +139,7 @@ class MusicTrackerDatabaseMigrationTest {
             assertNull(track.genre)
             assertNull(track.albumTrackCount)
             assertNull(track.trackNumber)
+            assertNull(track.albumArtist)
 
             val events = migratedDb.listenEventDao().getAll()
             assertEquals(1, events.size)

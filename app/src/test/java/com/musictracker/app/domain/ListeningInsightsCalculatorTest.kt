@@ -407,7 +407,7 @@ class ListeningInsightsCalculatorTest {
     }
 
     @Test
-    fun findCompletedAlbumsInOrder_interruptedByAnotherAlbum_doesNotUnlock() {
+    fun findCompletedAlbumsInOrder_interruptedByAnotherAlbumWithin48h_stillUnlocks() {
         val base = epochAt(LocalDate.of(2026, 6, 15), 18, utc)
         val events = listOf(
             albumEvent(base + 0L, trackId = 1L, album = "Discovery", trackNumber = 1, trackCount = 4),
@@ -417,7 +417,52 @@ class ListeningInsightsCalculatorTest {
             albumEvent(base + 240_000L, trackId = 4L, album = "Discovery", trackNumber = 4, trackCount = 4)
         )
 
+        val completed = ListeningInsightsCalculator.findCompletedAlbumsInOrder(events)
+        assertEquals(setOf("daft punk::discovery"), completed)
+    }
+
+    @Test
+    fun findCompletedAlbumsInOrder_exceeding48HourWindow_doesNotUnlock() {
+        val base = epochAt(LocalDate.of(2026, 6, 15), 10, utc)
+        val over48h = ListeningInsightsCalculator.ALBUM_COMPLETION_WINDOW_MS + 60_000L
+        val events = listOf(
+            albumEvent(base + 0L, trackId = 1L, album = "Discovery", trackNumber = 1, trackCount = 4),
+            albumEvent(base + 60_000L, trackId = 2L, album = "Discovery", trackNumber = 2, trackCount = 4),
+            albumEvent(base + 120_000L, trackId = 3L, album = "Discovery", trackNumber = 3, trackCount = 4),
+            albumEvent(base + over48h, trackId = 4L, album = "Discovery", trackNumber = 4, trackCount = 4)
+        )
+
         assertTrue(ListeningInsightsCalculator.findCompletedAlbumsInOrder(events).isEmpty())
+    }
+
+    @Test
+    fun findCompletedAlbumsInOrder_priorRadioShuffleThenFullListen_unlocks() {
+        val radioDay = epochAt(LocalDate.of(2026, 6, 12), 14, utc)
+        val fullListenDay = epochAt(LocalDate.of(2026, 6, 15), 20, utc)
+        val events = listOf(
+            // Prior radio/shuffle plays over earlier days
+            albumEvent(radioDay + 0L, trackId = 3L, album = "Discovery", trackNumber = 3, trackCount = 4),
+            albumEvent(radioDay + 3_600_000L, trackId = 1L, album = "Discovery", trackNumber = 1, trackCount = 4),
+            albumEvent(radioDay + 7_200_000L, trackId = 4L, album = "Discovery", trackNumber = 4, trackCount = 4),
+            // Full top-to-bottom listen with a featured artist on track 2
+            albumEvent(fullListenDay + 0L, trackId = 1L, album = "Discovery", trackNumber = 1, trackCount = 4),
+            ListenEventInsightSample(
+                startedAtEpoch = fullListenDay + 180_000L,
+                actualListenedMs = 180_000L,
+                trackId = 2L,
+                artistKey = "daft punk, romanthony",
+                wasSkipped = false,
+                album = "Discovery",
+                albumTrackCount = 4,
+                trackNumber = 2,
+                albumArtist = "Daft Punk"
+            ),
+            albumEvent(fullListenDay + 360_000L, trackId = 3L, album = "Discovery", trackNumber = 3, trackCount = 4),
+            albumEvent(fullListenDay + 540_000L, trackId = 4L, album = "Discovery", trackNumber = 4, trackCount = 4)
+        )
+
+        val completed = ListeningInsightsCalculator.findCompletedAlbumsInOrder(events)
+        assertEquals(setOf("daft punk::discovery"), completed)
     }
 
     @Test

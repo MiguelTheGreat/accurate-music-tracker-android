@@ -138,6 +138,17 @@ fun MediaMetadata.toDomainSnapshot(): MediaMetadataSnapshot {
         getString(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION)
     ).orEmpty()
 
+    val albumArtist = getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.trim().orEmpty()
+    val trackNumber = getLong(MediaMetadata.METADATA_KEY_TRACK_NUMBER)
+        .takeIf { it in 1L..9999L }
+        ?.toInt()
+    val albumTrackCount = getLong(MediaMetadata.METADATA_KEY_NUM_TRACKS)
+        .takeIf { it in 1L..9999L }
+        ?.toInt()
+    val discNumber = getLong(MediaMetadata.METADATA_KEY_DISC_NUMBER)
+        .takeIf { it in 1L..99L }
+        ?.toInt()
+
     val durationMs = getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0L)
 
     val artworkUri = firstNonBlank(
@@ -155,7 +166,11 @@ fun MediaMetadata.toDomainSnapshot(): MediaMetadataSnapshot {
         album = album,
         durationMs = durationMs,
         artworkUri = artworkUri,
-        isAdvertisement = isAdvertisement
+        isAdvertisement = isAdvertisement,
+        albumArtist = albumArtist,
+        trackNumber = trackNumber,
+        albumTrackCount = albumTrackCount,
+        discNumber = discNumber
     )
 }
 
@@ -885,11 +900,13 @@ class MediaSessionCoordinator(
     private suspend fun persistSessions(sessions: List<CompletedListenSession>) {
         if (sessions.isEmpty()) return
         var persistedAny = false
+        val persistedSessions = mutableListOf<CompletedListenSession>()
         persistenceMutex.withLock {
             for (session in sessions) {
                 try {
                     listeningRepository.recordCompletedSession(session)
                     persistedAny = true
+                    persistedSessions += session
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (t: Throwable) {
@@ -901,6 +918,24 @@ class MediaSessionCoordinator(
         }
         if (persistedAny) {
             onWidgetRefreshRequested?.invoke()
+            val repo = artworkRepository
+            if (repo != null) {
+                for (session in persistedSessions) {
+                    val album = session.album.trim()
+                    if (album.isEmpty()) continue
+                    val normalized = metadataNormalizer.normalize(session.rawTitle, session.rawArtist)
+                    val effectiveArtist = session.albumArtist.trim().ifEmpty { normalized.normalizedArtist }
+                    scope.launch(ioDispatcher) {
+                        runCatching {
+                            repo.syncAlbumTracklist(
+                                artist = effectiveArtist,
+                                album = album,
+                                forceRefresh = false
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 

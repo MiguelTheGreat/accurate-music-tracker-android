@@ -44,8 +44,17 @@ class ListeningRepositoryImpl(
 
         val normalized = normalizer.normalize(session.rawTitle, session.rawArtist)
         val cleanAlbum = session.album.trim()
+        val cleanAlbumArtist = session.albumArtist.trim().takeIf { it.isNotEmpty() }
         val cleanDuration = session.durationMs.coerceAtLeast(0L)
         val cleanArtwork = session.artworkUri?.trim()?.takeIf { it.isNotEmpty() }
+        val validAlbumTrackCount = session.albumTrackCount?.takeIf { it > 0 }
+        // Only trust raw MediaMetadata track_number directly for single-disc (disc 1 / unspecified);
+        // multi-disc tracks rely on album-level tracklist sync for monotonic 1..N numbering.
+        val validTrackNumber = if (session.discNumber == null || session.discNumber == 1) {
+            session.trackNumber?.takeIf { it > 0 }
+        } else {
+            null
+        }
 
         database.withTransaction {
             val candidate = TrackEntity(
@@ -56,7 +65,10 @@ class ListeningRepositoryImpl(
                 durationMs = cleanDuration,
                 rawTitle = session.rawTitle,
                 rawArtist = session.rawArtist,
-                artworkUriOrHash = cleanArtwork
+                artworkUriOrHash = cleanArtwork,
+                albumTrackCount = validAlbumTrackCount,
+                trackNumber = validTrackNumber,
+                albumArtist = cleanAlbumArtist
             )
 
             val insertedId = trackDao.insertIgnore(candidate)
@@ -66,12 +78,22 @@ class ListeningRepositoryImpl(
                 val existing = checkNotNull(trackDao.findByDedupKey(normalized.dedupKey)) {
                     "Expected existing track for dedupKey=${normalized.dedupKey}"
                 }
-                if (cleanAlbum.isNotEmpty() || cleanDuration > 0L || cleanArtwork != null) {
-                    trackDao.patchMissingMetadata(
+                if (
+                    cleanAlbum.isNotEmpty() ||
+                    cleanAlbumArtist != null ||
+                    cleanDuration > 0L ||
+                    cleanArtwork != null ||
+                    validAlbumTrackCount != null ||
+                    validTrackNumber != null
+                ) {
+                    trackDao.patchPlaybackMetadata(
                         id = existing.id,
                         album = cleanAlbum,
+                        albumArtist = cleanAlbumArtist,
                         durationMs = cleanDuration,
-                        artworkUriOrHash = cleanArtwork
+                        artworkUriOrHash = cleanArtwork,
+                        albumTrackCount = validAlbumTrackCount,
+                        trackNumber = validTrackNumber
                     )
                 }
                 existing.id
@@ -277,6 +299,7 @@ class ListeningRepositoryImpl(
             val norm = recomputed.getValue(survivor.id)
 
             var mergedAlbum = survivor.album
+            var mergedAlbumArtist = survivor.albumArtist
             var mergedDuration = survivor.durationMs
             var mergedArtwork = survivor.artworkUriOrHash
             var mergedGenre = survivor.genre
@@ -286,6 +309,9 @@ class ListeningRepositoryImpl(
             for (dup in duplicates) {
                 if (mergedAlbum.isEmpty() && dup.album.isNotEmpty()) {
                     mergedAlbum = dup.album
+                }
+                if (mergedAlbumArtist.isNullOrBlank() && !dup.albumArtist.isNullOrBlank()) {
+                    mergedAlbumArtist = dup.albumArtist
                 }
                 if (mergedDuration <= 0L && dup.durationMs > 0L) {
                     mergedDuration = dup.durationMs
@@ -316,6 +342,7 @@ class ListeningRepositoryImpl(
                 normalizedTitle = norm.normalizedTitle,
                 normalizedArtist = norm.normalizedArtist,
                 album = mergedAlbum,
+                albumArtist = mergedAlbumArtist,
                 durationMs = mergedDuration,
                 artworkUriOrHash = mergedArtwork,
                 genre = mergedGenre,

@@ -73,7 +73,10 @@ class AppContainer(
             MusicTrackerDatabase::class.java,
             MusicTrackerDatabase.DATABASE_NAME
         )
-            .addMigrations(MusicTrackerDatabase.MIGRATION_1_2)
+            .addMigrations(
+                MusicTrackerDatabase.MIGRATION_1_2,
+                MusicTrackerDatabase.MIGRATION_2_3
+            )
             .build()
     }
 

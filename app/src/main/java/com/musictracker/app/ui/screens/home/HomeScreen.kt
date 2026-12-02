@@ -156,6 +156,7 @@ fun HomeRoute(
             com.musictracker.app.tracking.MusicNotificationListenerService.forceRebind(context)
         },
         onDismissReconnectBanner = { isReconnectBannerDismissed = true },
+        onRefreshAlbumMetadata = viewModel::refreshAlbumMetadata,
         modifier = modifier
     )
 
@@ -203,6 +204,7 @@ fun HomeScreenContent(
     showReconnectBanner: Boolean = false,
     onReconnectTracking: () -> Unit = {},
     onDismissReconnectBanner: () -> Unit = {},
+    onRefreshAlbumMetadata: (suspend (artist: String, album: String) -> com.musictracker.app.data.artwork.AlbumSyncResult?)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
@@ -215,7 +217,7 @@ fun HomeScreenContent(
 
     val unlockThresholdPx = remember(density) { with(density) { 420.dp.toPx() } }
     var unlockDragPx by remember { mutableFloatStateOf(0f) }
-    var selectedAlbum by remember { mutableStateOf<RecentAlbumItem?>(null) }
+    var selectedAlbumKey by remember { mutableStateOf<String?>(null) }
 
     val canUnlockMore = !uiState.isFullHistoryUnlocked && uiState.hasMoreHistory
     val unlockProgress = if (canUnlockMore && unlockThresholdPx > 0f) {
@@ -365,7 +367,10 @@ fun HomeScreenContent(
                         item(key = "home_recent_albums") {
                             RecentAlbumsSection(
                                 albums = uiState.recentAlbums,
-                                onAlbumClick = { selectedAlbum = it }
+                                onAlbumClick = { clicked ->
+                                    selectedAlbumKey = com.musictracker.app.domain.stats.ListeningInsightsCalculator
+                                        .albumKey(clicked.stat.artist, clicked.stat.album)
+                                }
                             )
                         }
                     }
@@ -430,11 +435,17 @@ fun HomeScreenContent(
         }
     }
 
-    val activeAlbum = selectedAlbum
+    val activeAlbum = selectedAlbumKey?.let { key ->
+        uiState.recentAlbums.firstOrNull { albumItem ->
+            com.musictracker.app.domain.stats.ListeningInsightsCalculator
+                .albumKey(albumItem.stat.artist, albumItem.stat.album) == key
+        }
+    }
     if (activeAlbum != null) {
         AlbumShareSheet(
             item = activeAlbum,
-            onDismiss = { selectedAlbum = null }
+            onDismiss = { selectedAlbumKey = null },
+            onRefreshAlbumMetadata = onRefreshAlbumMetadata
         )
     }
 }

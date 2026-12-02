@@ -7,7 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [TrackEntity::class, ListenEventEntity::class, ArtistMetadataEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class MusicTrackerDatabase : RoomDatabase() {
@@ -33,6 +33,12 @@ abstract class MusicTrackerDatabase : RoomDatabase() {
                     )
                     """.trimIndent()
                 )
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `tracks` ADD COLUMN `album_artist` TEXT")
             }
         }
     }

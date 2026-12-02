@@ -11,6 +11,20 @@ data class TrackOnlineMetadata(
     val trackNumber: Int? = null
 )
 
+data class AlbumTracklistEntry(
+    val title: String,
+    val normalizedTitle: String,
+    val sequentialTrackNumber: Int
+)
+
+data class AlbumOnlineTracklist(
+    val albumTitle: String,
+    val albumArtist: String?,
+    val genre: String?,
+    val trackCount: Int,
+    val tracks: List<AlbumTracklistEntry>
+)
+
 class OnlineArtworkFetcher(
     private val httpClient: ArtworkHttpClient
 ) {
@@ -98,6 +112,64 @@ class OnlineArtworkFetcher(
             "$ITUNES_TRACK_SEARCH_URL?term=$encoded&entity=song&limit=10"
         )
         return itunesJson?.let { parseItunesTrackMetadata(it, targetAlbum = album) }
+    }
+
+    suspend fun fetchAlbumTracklist(
+        artist: String,
+        album: String
+    ): AlbumOnlineTracklist? {
+        val cleanAlbum = album.trim()
+        if (cleanAlbum.isEmpty()) return null
+        val cleanArtist = artist.trim()
+        val useArtist = cleanArtist.isNotEmpty() &&
+            cleanArtist.lowercase(Locale.ROOT) !in GENERIC_ARTISTS
+        val query = if (useArtist) "$cleanArtist $cleanAlbum" else cleanAlbum
+        val encoded = encodeQuery(query)
+
+        // 1. Try Deezer album search -> album details
+        val deezerSearchJson = httpClient.getText("$DEEZER_ALBUM_SEARCH_URL?q=$encoded&limit=10")
+        val bestDeezerAlbumId = deezerSearchJson?.let {
+            parseBestDeezerAlbumId(it, targetArtist = if (useArtist) cleanArtist else "", targetAlbum = cleanAlbum)
+        }
+        if (bestDeezerAlbumId != null && bestDeezerAlbumId > 0L) {
+            val albumJson = httpClient.getText("$DEEZER_ALBUM_URL/$bestDeezerAlbumId")
+            val parsed = albumJson?.let { parseDeezerAlbumTracklist(it) }
+            if (parsed != null) {
+                // Deezer /album/{id} may cap embedded tracks; fetch full tracks list when truncated.
+                if (parsed.tracks.size < parsed.trackCount && parsed.trackCount <= 200) {
+                    val fullTracksJson = httpClient.getText(
+                        "$DEEZER_ALBUM_URL/$bestDeezerAlbumId/tracks?limit=${parsed.trackCount.coerceAtLeast(100)}"
+                    )
+                    val fullTracks = fullTracksJson?.let(::parseDeezerTracklistArray)
+                    if (!fullTracks.isNullOrEmpty()) {
+                        return parsed.copy(
+                            trackCount = maxOf(parsed.trackCount, fullTracks.size),
+                            tracks = fullTracks
+                        )
+                    }
+                }
+                return parsed
+            }
+        }
+
+        // 2. Fallback to iTunes album search -> lookup songs sorted by (discNumber, trackNumber)
+        val itunesSearchJson = httpClient.getText(
+            "$ITUNES_TRACK_SEARCH_URL?term=$encoded&entity=album&limit=10"
+        )
+        val bestItunesCollectionId = itunesSearchJson?.let {
+            parseBestItunesCollectionId(it, targetArtist = if (useArtist) cleanArtist else "", targetAlbum = cleanAlbum)
+        }
+        if (bestItunesCollectionId != null && bestItunesCollectionId > 0L) {
+            val lookupJson = httpClient.getText(
+                "$ITUNES_LOOKUP_URL?id=$bestItunesCollectionId&entity=song&limit=200"
+            )
+            val parsed = lookupJson?.let(::parseItunesAlbumLookup)
+            if (parsed != null) {
+                return parsed
+            }
+        }
+
+        return null
     }
 
     suspend fun downloadImageBytes(url: String): ByteArray? {
@@ -260,7 +332,7 @@ class OnlineArtworkFetcher(
                 var titleMatchPosition: Int? = null
                 for (index in 0 until tracksData.length()) {
                     val item = tracksData.optJSONObject(index) ?: continue
-                    val itemPosition = item.optInt("track_position", -1).takeIf { it > 0 } ?: (index + 1)
+                    val itemPosition = index + 1
                     if (targetTrackId > 0L && item.optLong("id", -1L) == targetTrackId) {
                         trackNumber = itemPosition
                         break
@@ -286,6 +358,204 @@ class OnlineArtworkFetcher(
                     trackNumber = trackNumber
                 )
             }
+        }.getOrNull()
+    }
+
+    internal fun parseBestDeezerAlbumId(
+        jsonText: String,
+        targetArtist: String,
+        targetAlbum: String
+    ): Long? {
+        return runCatching {
+            val root = JSONObject(jsonText)
+            val data = root.optJSONArray("data") ?: return null
+            if (data.length() == 0) return null
+            var bestId: Long? = null
+            var bestScore = Int.MIN_VALUE
+            val normalizedTargetArtist = normalizeTitleForMatch(targetArtist)
+            for (i in 0 until data.length()) {
+                val item = data.optJSONObject(i) ?: continue
+                val id = item.optLong("id", -1L)
+                if (id <= 0L) continue
+                val title = item.optString("title").orEmpty()
+                val nbTracks = item.optInt("nb_tracks", 0)
+                val artistName = normalizeTitleForMatch(
+                    item.optJSONObject("artist")?.optString("name").orEmpty()
+                )
+                var score = scoreAlbumCandidate(title, targetAlbum)
+                if (nbTracks >= 2) score += 20 else score -= 30
+                if (normalizedTargetArtist.isNotEmpty() && artistName.isNotEmpty()) {
+                    when {
+                        artistName == normalizedTargetArtist -> score += 60
+                        artistName.contains(normalizedTargetArtist) ||
+                            normalizedTargetArtist.contains(artistName) -> score += 25
+                    }
+                }
+                if (score > bestScore) {
+                    bestScore = score
+                    bestId = id
+                }
+            }
+            bestId
+        }.getOrNull()
+    }
+
+    internal fun parseDeezerAlbumTracklist(jsonText: String): AlbumOnlineTracklist? {
+        return runCatching {
+            val root = JSONObject(jsonText)
+            val albumTitle = root.optString("title").trim()
+            val albumArtist = root.optJSONObject("artist")?.optString("name")?.trim()?.ifBlank { null }
+            val genresData = root.optJSONObject("genres")?.optJSONArray("data")
+            val genre = if (genresData != null && genresData.length() > 0) {
+                genresData.optJSONObject(0)?.optString("name")?.trim()?.ifBlank { null }
+            } else {
+                null
+            }
+            val tracksData = root.optJSONObject("tracks")?.optJSONArray("data")
+            val tracks = buildList {
+                if (tracksData != null) {
+                    for (index in 0 until tracksData.length()) {
+                        val item = tracksData.optJSONObject(index) ?: continue
+                        val rawTitle = item.optString("title").trim()
+                        if (rawTitle.isEmpty()) continue
+                        add(
+                            AlbumTracklistEntry(
+                                title = rawTitle,
+                                normalizedTitle = normalizeTitleForMatch(rawTitle),
+                                sequentialTrackNumber = size + 1
+                            )
+                        )
+                    }
+                }
+            }
+            val nbTracks = root.optInt("nb_tracks", -1).takeIf { it > 0 } ?: tracks.size
+            if (nbTracks < 2 || tracks.isEmpty()) {
+                null
+            } else {
+                AlbumOnlineTracklist(
+                    albumTitle = albumTitle,
+                    albumArtist = albumArtist,
+                    genre = genre,
+                    trackCount = maxOf(nbTracks, tracks.size),
+                    tracks = tracks
+                )
+            }
+        }.getOrNull()
+    }
+
+    internal fun parseDeezerTracklistArray(jsonText: String): List<AlbumTracklistEntry>? {
+        return runCatching {
+            val root = JSONObject(jsonText)
+            val data = root.optJSONArray("data") ?: return null
+            buildList {
+                for (index in 0 until data.length()) {
+                    val item = data.optJSONObject(index) ?: continue
+                    val rawTitle = item.optString("title").trim()
+                    if (rawTitle.isEmpty()) continue
+                    add(
+                        AlbumTracklistEntry(
+                            title = rawTitle,
+                            normalizedTitle = normalizeTitleForMatch(rawTitle),
+                            sequentialTrackNumber = size + 1
+                        )
+                    )
+                }
+            }.takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
+    internal fun parseBestItunesCollectionId(
+        jsonText: String,
+        targetArtist: String,
+        targetAlbum: String
+    ): Long? {
+        return runCatching {
+            val root = JSONObject(jsonText)
+            val results = root.optJSONArray("results") ?: return null
+            if (results.length() == 0) return null
+            var bestId: Long? = null
+            var bestScore = Int.MIN_VALUE
+            val normalizedTargetArtist = normalizeTitleForMatch(targetArtist)
+            for (i in 0 until results.length()) {
+                val item = results.optJSONObject(i) ?: continue
+                val id = item.optLong("collectionId", -1L)
+                if (id <= 0L) continue
+                val title = item.optString("collectionName").orEmpty()
+                val trackCount = item.optInt("trackCount", 0)
+                val artistName = normalizeTitleForMatch(item.optString("artistName").orEmpty())
+                var score = scoreAlbumCandidate(title, targetAlbum)
+                if (trackCount >= 2) score += 20 else score -= 30
+                if (normalizedTargetArtist.isNotEmpty() && artistName.isNotEmpty()) {
+                    when {
+                        artistName == normalizedTargetArtist -> score += 60
+                        artistName.contains(normalizedTargetArtist) ||
+                            normalizedTargetArtist.contains(artistName) -> score += 25
+                    }
+                }
+                if (score > bestScore) {
+                    bestScore = score
+                    bestId = id
+                }
+            }
+            bestId
+        }.getOrNull()
+    }
+
+    internal fun parseItunesAlbumLookup(jsonText: String): AlbumOnlineTracklist? {
+        return runCatching {
+            val root = JSONObject(jsonText)
+            val results = root.optJSONArray("results") ?: return null
+            if (results.length() == 0) return null
+
+            var albumTitle = ""
+            var albumArtist: String? = null
+            var genre: String? = null
+            var declaredTrackCount: Int? = null
+
+            data class RawItunesSong(val disc: Int, val track: Int, val title: String)
+            val rawSongs = mutableListOf<RawItunesSong>()
+
+            for (i in 0 until results.length()) {
+                val item = results.optJSONObject(i) ?: continue
+                when (item.optString("wrapperType")) {
+                    "collection" -> {
+                        albumTitle = item.optString("collectionName").trim()
+                        albumArtist = item.optString("artistName").trim().ifBlank { null }
+                        genre = item.optString("primaryGenreName").trim().ifBlank { null }
+                        declaredTrackCount = item.optInt("trackCount", -1).takeIf { it > 0 }
+                    }
+                    "track" -> {
+                        if (item.optString("kind") != "song" && item.optString("kind").isNotEmpty()) {
+                            continue
+                        }
+                        val title = item.optString("trackName").trim()
+                        if (title.isEmpty()) continue
+                        val disc = item.optInt("discNumber", 1).coerceAtLeast(1)
+                        val track = item.optInt("trackNumber", rawSongs.size + 1).coerceAtLeast(1)
+                        rawSongs += RawItunesSong(disc = disc, track = track, title = title)
+                    }
+                }
+            }
+
+            if (rawSongs.size < 2) return null
+            val sortedTracks = rawSongs
+                .sortedWith(compareBy<RawItunesSong> { it.disc }.thenBy { it.track })
+                .mapIndexed { index, song ->
+                    AlbumTracklistEntry(
+                        title = song.title,
+                        normalizedTitle = normalizeTitleForMatch(song.title),
+                        sequentialTrackNumber = index + 1
+                    )
+                }
+
+            val finalTrackCount = maxOf(declaredTrackCount ?: sortedTracks.size, sortedTracks.size)
+            AlbumOnlineTracklist(
+                albumTitle = albumTitle,
+                albumArtist = albumArtist,
+                genre = genre,
+                trackCount = finalTrackCount,
+                tracks = sortedTracks
+            )
         }.getOrNull()
     }
 
@@ -340,8 +610,10 @@ class OnlineArtworkFetcher(
     companion object {
         private const val DEEZER_ARTIST_SEARCH_URL = "https://api.deezer.com/search/artist"
         private const val DEEZER_TRACK_SEARCH_URL = "https://api.deezer.com/search"
+        private const val DEEZER_ALBUM_SEARCH_URL = "https://api.deezer.com/search/album"
         private const val DEEZER_ALBUM_URL = "https://api.deezer.com/album"
         private const val ITUNES_TRACK_SEARCH_URL = "https://itunes.apple.com/search"
+        private const val ITUNES_LOOKUP_URL = "https://itunes.apple.com/lookup"
 
         private val GENERIC_ARTISTS = setOf(
             "",
