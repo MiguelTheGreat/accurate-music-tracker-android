@@ -1,32 +1,37 @@
-# Collecto (v2.0.0) — Local-First Android Music Tracker
+# Collecto (v3.0.1) — Local-First Android Music Tracker
 
-**Collecto** is a **local-first** native Android application built with **Kotlin**, **Jetpack Compose**, and **Room (SQLite)** that accurately tracks your true music listening time across YouTube Music, Spotify, and any other Android music player — **without root, Accessibility Services, cloud accounts, or modifying other apps**.
+**Collecto** is a **local-first** native Android application built with **Kotlin**, **Jetpack Compose**, and **Room (SQLite)** that accurately tracks your true music listening time across YouTube Music, Spotify, Apple Music, and any other Android music player — **without root, Accessibility Services, cloud accounts, or modifying other apps**.
 
-> **Seamless Upgrade Continuity:** Collecto `v2.0.0` retains `applicationId = "com.musictracker.app"`, Room database `music_tracker.db` (schema version 1), DataStore preferences, and the `MusicNotificationListenerService` component name so existing `v1.0.x` installs update in place without losing history or permissions.
+> **Seamless Upgrade Continuity:** Collecto `v3.0.1` retains `applicationId = "com.musictracker.app"`, Room database `music_tracker.db` (schema version `2` with verified `MIGRATION_1_2`), DataStore preferences, and the `MusicNotificationListenerService` component name so existing installs update in place without losing history or permissions.
 
 ---
 
-## What's New in Collecto 2.0
+## What's New in Collecto 3.0 & 3.0.1
 
-- **Rebranded to Collecto:** Unified branding across app launcher, adaptive Liquid Glass icon, UI headers, widgets, exports, and share cards.
-- **Interactive Liquid Glass Bottom Bar & Directional Transitions:** Tap or press-and-drag horizontally across the floating Liquid Glass navigation bar to glide the lens between tabs with subtle haptic ticks (respecting Reduced Motion), paired with directional horizontal slide transitions between tabs.
-- **Full Light, Dark & System Mode:** Persisted theme preference in Settings with reactive edge-to-edge status/navigation bar contrast and high-contrast Light & Dark Liquid Glass palettes.
-- **Stronger Liquid Glass Optical Refractions:** On Android 13+ (API 33+), memoized AGSL `RuntimeShader` effects deliver convex edge-bending refraction, subtle chromatic dispersion, and Fresnel specular highlights; API 26–32 uses enhanced multi-layer Fresnel/caustic frosted glass — with zero idle per-frame redraws.
-- **Offline-First Cover Art & Artist Portraits:** Captures `MediaMetadata` album art into a local compressed WebP cache (`filesDir/artwork/`) with an optional online fallback (Deezer Public API artist portraits & Deezer/iTunes album covers, cached locally for offline use).
-- **Native Share Cards:** Share **Top Artist**, **Top Music** (Top Track / Top 5), or **Listening Summary** cards in **9:16 Story** or **4:5 Post** aspect ratios with AndroidX Palette ambient backdrops — save directly to `Pictures/Collecto`, share straight to **Instagram Stories**, or send via the Android share sheet.
-- **Collecto Insights:** Tap any artist or track on Stats for an **Artist & Track Drill-Down Sheet** (play count, total time, skip rate, first/last heard, top tracks, direct Share), plus **Listening Streaks & Collector Milestones** and a 24-hour **Listening Rhythm ("Peak Hours")** chart.
-- **Tracking Accuracy, Ad Filtering & Library Data Cleaner:** Cross-checks `PlaybackState` telemetry (`lastPositionUpdateTime`, `playbackSpeed`, duration overrun ceilings) to prevent runaway wall-clock inflation, filters streaming audio ads and non-song placeholders without false-positiving real tracks, deduplicates artists (`- Topic`, `VEVO`, `Official`, case/whitespace), and includes a transactional **Clean & Re-normalize Library** tool in Settings.
-- **Jetpack Glance Home Screen Widget:** Lightweight Liquid Glass widget showing live **Now Tracking** playback or your current **#1 Artist & weekly listening time** — updated strictly on discrete playback/DB events with zero periodic polling.
-- **Power-Efficiency Upgrades:** Background `HandlerThread` for media callbacks, API 31+ `migrateNotificationFilter`, lifecycle-scoped live ticker (`repeatOnLifecycle(STARTED)`), memoized glass shaders/brushes, and compressed local WebP artwork caching.
+### v3.0.1 — HyperOS / MIUI Background Tracking Reliability
+- **Self-Healing Listener Rebind & Direct MediaSession Fallback:** When Notification Access is granted but the OS (such as Xiaomi HyperOS / MIUI) has unbound or killed the listener service, Collecto automatically calls `requestRebind()` and falls back to querying `MediaSessionManager` directly so **Now Tracking** resumes immediately on app open.
+- **Live Listener Status & 1-Tap Reconnect:** Settings now shows real-time listener connection status (`Active` vs `Disconnected (Tap Reconnect)`). Tapping **Reconnect** performs a `PackageManager` component reset + `requestRebind()` + immediate session sync without manual permission toggling.
+- **Reboot & Update Recovery + Periodic Watchdog:** Added `ListenerRebindReceiver` (`BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`) and a lightweight 30-minute `WorkManager` watchdog (`TrackingWatchdogWorker`) to keep background tracking alive after restarts, APK upgrades, and overnight sleep.
+- **HyperOS / MIUI Background Shortcut & Xiaomi Music:** On Xiaomi, Redmi, and Poco devices, Settings displays a direct **HyperOS / MIUI Background → Open Autostart** shortcut, and Xiaomi Music (`com.miui.player`) is included in the default allowlist.
+
+### v3.0.0 — Albums, Genres, Keepsakes, Recap, Blend & Importers
+- **4-Tab Stats (`Tracks` · `Artists` · `Albums` · `Genres`):** Uniform-height Top 5 ranked cards across all four tabs, clickable Stats Albums (`StatsAlbumDetailSheet` with playtime, completion %, Front-to-Back vs. Shuffled status, and Share Album Stats), Period-over-Period deltas & rank arrows, and Drill-Down Discovery Tags.
+- **Recently Listened Albums & In-Order Album Keepsake:** Centered horizontal carousel on Home. Listening to an album front-to-back unlocks a 9:16 **Album Complete Keepsake** share poster; in-progress or shuffled listens show a calm **Listening Journey** preview.
+- **Trophy Cabinet:** Unlocked frosted matte color-tinted badges including **Album Purist** (strict in-order full-album listen), **Genre Explorer**, **Night Owl**, and **Early Bird**.
+- **Collecto Recap:** Anytime 6-slide interactive story highlighting your top music, genres, rhythm, and milestones — exportable as shareable images.
+- **Collecto Blend:** Generate and scan `COLLECTO1:` QR codes / deep links to compare music taste compatibility offline with friends.
+- **Backup Restore & History Importers:** Import your listening history from **Collecto JSON**, **Last.fm CSV/JSON**, or **Spotify Extended Streaming History JSON** alongside one-tap JSON and WAL-checkpointed SQLite exports.
+- **AMOLED Black Theme & Opt-In Weekly Digest:** Four theme modes (**System / Light / Dark / AMOLED**) plus an opt-in Sunday 10:00 AM **Weekly Digest** notification (`WeeklyDigestWorker`).
+- **Smart Allowlist Suggestions:** Detects unlisted music players actively playing and offers a one-tap Home banner to start tracking them.
 
 ---
 
 ## Core Features
 
 ### 1. Core Tracking Engine (`NotificationListenerService` + `MediaSessionManager`)
-- **Zero-Hack System Integration:** Taps into Android's standard `MediaSessionManager.getActiveSessions()` and `OnActiveSessionsChangedListener` via a persistent `NotificationListenerService`.
+- **Zero-Hack System Integration:** Reads active system media sessions locally via `MediaSessionManager.getActiveSessions()` and `OnActiveSessionsChangedListener` with zero root and zero Accessibility Services.
 - **Multi-Session Arbitration:** Attaches per-token `MediaController.Callback` listeners to active players, tracks the focused playing controller, and finalizes previous sessions cleanly on app switches or disconnects.
-- **App Allowlist Manager:** Pre-seeded with popular streaming and local music players (YouTube Music, Spotify, Apple Music, TIDAL, Amazon Music, SoundCloud, Deezer, Bandcamp, Poweramp, Musicolet, Oto Music, VLC, Retro Music, Pulsar, Samsung Music, foobar2000). Toggle any installed launchable app on/off in Settings so non-music media (YouTube videos, Reels, browser tabs) is ignored.
+- **App Allowlist Manager:** Pre-seeded with popular streaming and local music players (YouTube Music, Spotify, Apple Music, TIDAL, Amazon Music, SoundCloud, Deezer, Bandcamp, Poweramp, Musicolet, Oto Music, VLC, Retro Music, Pulsar, Samsung Music, Xiaomi Music, foobar2000). Toggle any installed launchable app on/off in Settings so non-music media (YouTube videos, Reels, browser tabs) is ignored.
 
 ### 2. Accurate Play-Session State Machine
 Instead of crude "50% played" scrobble heuristics, every play session tracks **true listening time**:
@@ -40,19 +45,20 @@ Instead of crude "50% played" scrobble heuristics, every play session tracks **t
 - **Noise Stripping & Artist Deduplication:** Cleans common streaming suffixes (`" - Topic"`, `"VEVO"`, `"Official"`, `"(Official Audio)"`, `"(Official Video)"`, `"[Lyrics]"`, `"(Explicit)"`, etc.) while preserving meaningful credits like `(feat. ...)`.
 - **`"Artist - Title"` Unpacking & Placeholder Hygiene:** Automatically unpacks combined titles when the artist field is blank or generic (`"Unknown"`, `"YouTube Music"`, `"Recommended for you"`, etc.) while preserving hyphenated names (`"Jay-Z"`, `"Spider-Man"`).
 - **Context-Aware Ad Filtering:** Drops streaming audio ads and placeholders (`"Advertisement"`, `"Audio Ad"`, `"Ad · 1 of 2"`, `"Recommended for you"`) while protecting real songs (`"Ad Astra"`, `"Loading"`, `"Up Next"`, `"Advertisement for Myself"`).
+- **Standard Studio Album Resolution:** Queries Deezer/iTunes metadata to match the actual album, preferring standard studio releases over Deluxe/Expanded/Remastered editions, and caches genres, track counts, and WebP artwork locally for offline use.
 - **Raw Data Preservation & Library Cleaner:** Stores original `raw_title` / `raw_artist` verbatim in SQLite, supporting transactional library cleanup and duplicate merging in Settings without data loss.
 
 ### 4. Local-First Storage & Data Ownership
-- **Room (SQLite) Database (`music_tracker.db`):** All listening history stays strictly on your device.
-- **One-Tap Storage Access Framework (SAF) Export:**
-  - **JSON Export:** Clean, pretty-printed UTF-8 JSON export containing schema metadata, all `tracks`, and all `listen_events`.
-  - **Raw SQLite Backup:** Executes `PRAGMA wal_checkpoint(TRUNCATE)` and streams a complete, self-contained `.db` backup file to any location you choose.
+- **Room (SQLite) Database (`music_tracker.db`, Schema v2):** All listening history stays strictly on your device.
+- **One-Tap Export & Import (Storage Access Framework):**
+  - **Export:** Pretty-printed UTF-8 JSON export or WAL-checkpointed raw `.db` SQLite backup.
+  - **Import:** Restore from Collecto JSON or import history from Last.fm (CSV/JSON) and Spotify Extended Streaming History (JSON).
 
-### 5. Liquid Glass UI & Accessibility
-- **Home / Dashboard:** Live **"Now Tracking"** glass card with a real-time 1 Hz tabular-numeral counter, Today's Summary bento (total listening time, plays, skip rate), non-intrusive Notification Access prompt banner, and Recent Listening History (10-track preview with scroll-to-unlock full history).
-- **Stats / Insights:** Filterable timeframes (**Today**, **7 Days**, **30 Days**, **All Time**), swipeable Top 5 Tracks / Top 5 Artists pager ranked by **actual time listened**, Artist & Track Drill-Down sheets, Listening Streaks & Milestones, Peak Hours chart, and Share Card studio.
-- **Settings:** Notification Access & Battery Optimization controls, Theme Mode (**System / Light / Dark**), Online Artwork toggle, **Clean & Re-normalize Library**, searchable App Allowlist manager, one-tap JSON / SQLite export, and **Reduce Transparency** toggle.
-- **Accessibility Modes:** Full support for **Reduced Transparency** (opaque frosted fallback with blur/refraction disabled), **High Contrast**, and **Reduced Motion**, respecting Android system accessibility settings automatically.
+### 5. UI, Widget & Accessibility
+- **Home / Dashboard:** Live **Now Tracking** card with a 1 Hz tabular-numeral counter, Today's Summary bento, Smart Allowlist suggestion banner, centered **Recently Listened Albums** carousel, and Recent Listening History.
+- **Stats / Insights:** Filterable timeframes (**Today**, **7 Days**, **30 Days**, **All Time**), 4-tab switcher (`Tracks` · `Artists` · `Albums` · `Genres`), 24h Listening Rhythm chart, Period-over-Period deltas, Drill-Down sheets, Trophy Cabinet, Collecto Recap, Blend Card, and Share Card studio (9:16 Story & 4:5 Post with direct Instagram Stories support).
+- **Jetpack Glance Home Screen Widget:** Event-driven widget showing live **Now Tracking** playback or your current **#1 Artist & weekly listening time** with zero periodic polling.
+- **Accessibility Modes:** Full support for **Reduce Transparency**, **High Contrast**, and **Reduced Motion**, respecting Android system accessibility settings automatically.
 
 ---
 
@@ -63,82 +69,82 @@ Instead of crude "50% played" scrobble heuristics, every play session tracks **t
 app/src/main/java/com/musictracker/app/
 ├── domain/            # Pure Kotlin (zero android.* imports)
 │   ├── clock/         # TrackerClock abstraction for deterministic testing
-│   ├── model/         # Immutable playback, stats, insights, and export models
+│   ├── model/         # Immutable playback, stats, insights, digest & export models
 │   ├── normalization/ # MusicMetadataNormalizer & AdAndPlaceholderFilter
-│   ├── stats/         # ListeningInsightsCalculator (streaks, milestones, peak hours)
+│   ├── stats/         # ListeningInsightsCalculator (streaks, badges, albums, peak hours)
 │   └── tracking/      # PlaySessionStateMachine (wall-clock, debounce, loop, anti-inflation)
-├── data/              # Local persistence, artwork cache & export
+├── data/              # Local persistence, artwork cache, importers & export
 │   ├── artwork/       # ArtworkCacheManager (WebP), OnlineArtworkFetcher (Deezer/iTunes), ArtworkRepository
-│   ├── db/            # Room MusicTrackerDatabase, TrackEntity, ListenEventEntity, DAOs
-│   ├── preferences/   # Jetpack DataStore (Allowlist, Accessibility, Theme, Artwork prefs)
-│   ├── repository/    # ListeningRepositoryImpl (atomic upsert, stats queries, Data Cleaner)
-│   └── export/        # DataExporterImpl (JSON + WAL-checkpointed SQLite SAF export)
+│   ├── db/            # Room MusicTrackerDatabase (v2 + MIGRATION_1_2), Entities, DAOs
+│   ├── export/        # DataExporterImpl (JSON + WAL-checkpointed SQLite SAF export)
+│   ├── importer/      # Collecto JSON, Last.fm CSV/JSON, Spotify Extended Streaming History importers
+│   ├── preferences/   # Jetpack DataStore (Allowlist, Accessibility, Theme, Artwork, Digest prefs)
+│   └── repository/    # ListeningRepositoryImpl (atomic upsert, stats queries, Data Cleaner)
 ├── tracking/          # Android MediaSession & NotificationListenerService integration
-│   ├── MusicNotificationListenerService.kt
+│   ├── MusicNotificationListenerService.kt  # Listener + self-healing rebind + MediaSession fallback
+│   ├── ListenerRebindReceiver.kt            # BOOT_COMPLETED & MY_PACKAGE_REPLACED rebind
 │   ├── MediaSessionCoordinator.kt
-│   └── SystemPermissionHelper.kt
+│   └── SystemPermissionHelper.kt            # Notification access, Battery, HyperOS/MIUI Autostart
+├── worker/            # WorkManager background jobs
+│   ├── TrackingWatchdogWorker.kt            # 30-min listener self-healing watchdog
+│   └── WeeklyDigestWorker.kt                # Opt-in Sunday 10:00 AM listening digest
 ├── widget/            # Jetpack Glance Home Screen Widget (event-driven, zero polling)
-│   ├── CollectoGlanceWidget.kt
-│   ├── CollectoWidgetReceiver.kt
-│   ├── CollectoWidgetState.kt
-│   └── CollectoWidgetUpdater.kt
 ├── di/                # Lightweight manual dependency injection (AppContainer)
-└── ui/                # Jetpack Compose + Material 3 + Liquid Glass Design System
-    ├── theme/         # LiquidGlassTokens (Light/Dark), Shapes, Typography, Accessibility
-    ├── components/    # glass/ (AGSL refraction, nav bar, surfaces) & content/ (cards, artwork)
-    ├── navigation/    # Interactive LiquidGlassNavBar & directional slide NavHost
-    ├── share/         # ShareCardRenderer (9:16 & 4:5), ShareCardExporter, ShareCardSheet
-    └── screens/       # home/, stats/ (DrillDownSheet, InsightsCards), settings/
+└── ui/                # Jetpack Compose + Material 3
+    ├── theme/         # System / Light / Dark / AMOLED themes, Shapes, Typography, Accessibility
+    ├── components/    # Translucent optical surfaces (AGSL on API 33+), nav bar, cards, artwork
+    ├── navigation/    # Interactive floating bottom nav bar & directional slide NavHost
+    ├── blend/         # Offline COLLECTO1: QR/deep-link taste compatibility Blend cards
+    ├── recap/         # 6-slide Collecto Recap story & image renderer
+    ├── share/         # ShareCardRenderer & AlbumShareCardRenderer (9:16 & 4:5)
+    └── screens/       # home/, stats/, settings/
 ```
 
-### Room Database Schema (`music_tracker.db`, version 1)
-- **`tracks`**: `id` (PK), `dedup_key` (UNIQUE INDEX), `normalized_title`, `normalized_artist` (INDEX), `album`, `duration_ms`, `raw_title`, `raw_artist`, `artwork_uri_or_hash`
+### Room Database Schema (`music_tracker.db`, version 2)
+- **`tracks`**: `id` (PK), `dedup_key` (UNIQUE INDEX), `normalized_title`, `normalized_artist` (INDEX), `album`, `duration_ms`, `raw_title`, `raw_artist`, `artwork_uri_or_hash`, `genre`, `album_track_count`, `track_number`
 - **`listen_events`**: `id` (PK), `track_id` (FK → `tracks.id` `ON DELETE CASCADE`, INDEX), `source_package`, `started_at_epoch` (INDEX), `ended_at_epoch`, `actual_listened_ms`, `completed_ratio`, `was_skipped`
+- **`artist_metadata`**: cached artist genre & portrait metadata
 
 ### Tech Stack
 | Layer | Technology |
 |---|---|
 | Language | Kotlin `2.1.21` (Coroutines `1.10.2` + StateFlow / Flow) |
 | UI & Graphics | Jetpack Compose (BOM `2025.05.00`), Material 3, Coil, AndroidX Palette KTX `1.0.0`, AGSL `RuntimeShader` (API 33+) |
-| Widget | Jetpack Glance AppWidget `1.1.1` |
-| Persistence | Room `2.7.1` (SQLite, WAL mode) + Jetpack DataStore `1.1.7` |
+| Widget & Background | Jetpack Glance AppWidget `1.1.1`, WorkManager |
+| Persistence | Room `2.7.1` (SQLite, WAL mode, Schema v2) + Jetpack DataStore `1.1.7` |
 | Serialization | `kotlinx.serialization` `1.8.1` |
 | Android SDK | `minSdk = 26` (Android 8.0), `compileSdk = 35`, `targetSdk = 35` |
 | Testing | JUnit 4, Coroutines Test, Turbine, Robolectric `4.16.1`, Compose UI Test |
 
 ---
 
-## Installation & Sideloading (Android 13+)
+## Installation & Setup (Android 13+ & HyperOS)
 
-Download the signed release APK (`accurate-music-tracker-v2.0.0.apk`) from the repository's **GitHub Releases** page or build it locally from source (`./gradlew :app:assembleDebug`).
+Download the signed release APK (`accurate-music-tracker-v3.0.1.apk`) from the repository's **GitHub Releases** page or build locally from source (`./gradlew :app:assembleDebug`).
 
-### Important Note for Android 13+ Sideloading
-Because Collecto declares `BIND_NOTIFICATION_LISTENER_SERVICE` so it can read active system media sessions locally without root, Android 13+ applies two extra security gates to sideloaded APKs:
+### Android 13+ Sideloading Notes
+Because Collecto declares `BIND_NOTIFICATION_LISTENER_SERVICE` to read active system media sessions locally without root, Android 13+ applies two extra security gates to sideloaded APKs:
 
-1. **Google Play Protect — Enhanced Fraud Protection:**
-   Sideloading the APK directly from a mobile browser or file manager on Android 13+ may be hard-blocked by Google Play Protect's Enhanced Fraud Protection due to `BIND_NOTIFICATION_LISTENER_SERVICE`. Use either workaround:
+1. **Google Play Protect:**
    - **Recommended — Install via ADB:**
      ```bash
-     adb install accurate-music-tracker-v2.0.0.apk
+     adb install accurate-music-tracker-v3.0.1.apk
      ```
-   - **Alternative — Temporarily Pause Play Protect:** Open **Google Play Store → Profile icon → Play Protect → Settings (gear icon)**, temporarily turn off **Scan apps with Play Protect**, install the APK, and turn Play Protect right back on afterward.
-
+   - **Alternative:** Temporarily pause **Scan apps with Play Protect** in **Google Play Store → Profile → Play Protect → Settings**, install the APK, and re-enable Play Protect afterward.
 2. **Allow Restricted Settings (Android 13+):**
-   Before Android lets you toggle Notification Access on for a sideloaded app:
    1. Open **Settings → Apps → Collecto**.
-   2. Tap the **⋮ (three-dot menu)** in the top-right corner.
-   3. Select **Allow restricted settings** and authenticate with your PIN/biometrics.
-   4. Return to Collecto (or open **Settings → Notification access**) and enable **Collecto**.
-
-3. **Optional — Battery Optimization Exemption:**
-   In Collecto's **Settings** tab, tap **Exempt App** under **Battery Optimization** so Android does not kill the background `NotificationListenerService` during long listening sessions.
+   2. Tap the **⋮ (three-dot menu)** in the top-right corner → **Allow restricted settings**.
+   3. Return to Collecto and enable **Notification Access**.
+3. **Battery Optimization & Xiaomi HyperOS / MIUI:**
+   - In Collecto's **Settings** tab, tap **Exempt App** under **Battery Optimization** (set to **No restrictions**).
+   - On **Xiaomi / Redmi / Poco (HyperOS / MIUI)** devices, tap **Open Autostart** under **HyperOS / MIUI Background** in Settings and enable **Background autostart**. If tracking ever shows **Disconnected** in Settings, tap **Reconnect** for a 1-tap reset.
 
 ---
 
 ## Building & Testing
 
 ### Prerequisites
-- **JDK 21** (`JAVA_HOME` configured)
+- **JDK 17+** (`JAVA_HOME` configured)
 - **Android SDK** with `platforms;android-35` and `build-tools;35.0.0`
 
 ### Canonical Commands
@@ -146,17 +152,12 @@ Because Collecto declares `BIND_NOTIFICATION_LISTENER_SERVICE` so it can read ac
 # Build debug & release APKs
 ./gradlew :app:assembleDebug :app:assembleRelease
 
-# Run the entire automated unit, Robolectric, and E2E test suite
-./gradlew :app:testDebugUnitTest
+# Run targeted unit tests
+./gradlew :app:testDebugUnitTest --tests "*ClassName*" --no-daemon
+
+# Run the full automated unit & Robolectric test suite
+./gradlew :app:testDebugUnitTest --no-daemon
 
 # Run Android Lint checks
 ./gradlew :app:lintDebug
 ```
-
----
-
-## Future Improvements / Roadmap
-
-- **JSON / SQLite Backup Restore (Import):** One-tap restore from exported Collecto JSON or SQLite backups when migrating to a new device.
-- **Custom Listening Goals & Year-in-Review Cards:** Personal weekly listening goals and annual Collecto Wrapped-style multi-slide summary exports.
-- **Per-App Listening Breakdown:** Source-app analytics showing listening share across YouTube Music, Spotify, and local players.
