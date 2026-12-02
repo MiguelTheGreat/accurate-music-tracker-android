@@ -26,6 +26,7 @@ object DefaultAllowlist {
         "com.rhmsoft.pulsar",                    // Pulsar
         "com.rhmsoft.pulsar.pro",                // Pulsar Pro
         "com.sec.android.app.music",             // Samsung Music
+        "com.miui.player",                       // Xiaomi Music
         "com.foobar2000.foobar2000"              // foobar2000
     )
 }

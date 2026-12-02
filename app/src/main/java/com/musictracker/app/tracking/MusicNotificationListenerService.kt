@@ -1,11 +1,14 @@
 package com.musictracker.app.tracking
 
 import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.os.Process
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -236,6 +239,78 @@ class MusicNotificationListenerService : NotificationListenerService() {
 
         fun requestActiveSessionSync() {
             activeInstance?.syncActiveSessionsInternal()
+        }
+
+        /**
+         * Syncs active media sessions if the NotificationListenerService is currently bound.
+         * If the OS (e.g. Xiaomi HyperOS / MIUI) has unbound or killed the service while
+         * Notification Access is still granted, requests a rebind and performs a direct
+         * MediaSessionManager fallback sync so tracking resumes immediately.
+         */
+        fun ensureConnectedOrSync(context: Context) {
+            val instance = activeInstance
+            if (instance != null && instance.isListenerActive && !instance.isDestroyed) {
+                instance.syncActiveSessionsInternal()
+                return
+            }
+
+            val appContext = context.applicationContext ?: context
+            val componentName = ComponentName(appContext, MusicNotificationListenerService::class.java)
+            runCatching {
+                requestRebind(componentName)
+            }.onFailure { e ->
+                Log.w(TAG, "Failed to request NotificationListenerService rebind", e)
+            }
+
+            syncSessionsDirectly(appContext, componentName)
+        }
+
+        /**
+         * Forces the OS (especially HyperOS / MIUI) to re-evaluate and rebind the
+         * NotificationListenerService by toggling its component state via PackageManager,
+         * calling requestRebind, and immediately syncing active media sessions.
+         */
+        fun forceRebind(context: Context) {
+            val appContext = context.applicationContext ?: context
+            val componentName = ComponentName(appContext, MusicNotificationListenerService::class.java)
+            runCatching {
+                val pm = appContext.packageManager
+                pm.setComponentEnabledSetting(
+                    componentName,
+                    PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+                pm.setComponentEnabledSetting(
+                    componentName,
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                    PackageManager.DONT_KILL_APP
+                )
+            }.onFailure { e ->
+                Log.w(TAG, "Failed to toggle NotificationListenerService component for rebind", e)
+            }
+
+            runCatching {
+                requestRebind(componentName)
+            }.onFailure { e ->
+                Log.w(TAG, "Failed to request NotificationListenerService rebind", e)
+            }
+
+            syncSessionsDirectly(appContext, componentName)
+        }
+
+        private fun syncSessionsDirectly(appContext: Context, componentName: ComponentName) {
+            val coordinator = (appContext as? MusicTrackerApplication)
+                ?.appContainer
+                ?.mediaSessionCoordinator
+                ?: return
+            val manager = appContext.getSystemService(MediaSessionManager::class.java) ?: return
+            runCatching {
+                val sessions = manager.getActiveSessions(componentName)
+                coordinator.start()
+                coordinator.onAndroidSessionsChanged(sessions, Handler(Looper.getMainLooper()))
+            }.onFailure { e ->
+                Log.w(TAG, "Direct MediaSessionManager fallback sync failed", e)
+            }
         }
     }
 }

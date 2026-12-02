@@ -28,6 +28,9 @@ interface SystemPermissionHelper {
     fun requestBatteryOptimizationExemption(context: Context): Boolean
     fun openBatteryOptimizationSettings(context: Context): Boolean
     fun getInstalledLaunchableApps(): List<InstalledAppInfo>
+    fun isXiaomiHyperOsDevice(): Boolean = false
+    fun openXiaomiAutostartSettings(context: Context): Boolean = false
+    fun openAppDetailsSettings(context: Context): Boolean = false
 }
 
 class AndroidSystemPermissionHelper(
@@ -72,6 +75,53 @@ class AndroidSystemPermissionHelper(
 
     override fun openBatteryOptimizationSettings(context: Context): Boolean {
         val primary = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        val fallback = Intent(Settings.ACTION_SETTINGS)
+        return safeStartActivity(context, primary, fallback)
+    }
+
+    override fun isXiaomiHyperOsDevice(): Boolean {
+        val manufacturer = Build.MANUFACTURER.orEmpty().lowercase()
+        val brand = Build.BRAND.orEmpty().lowercase()
+        return manufacturer.contains("xiaomi") ||
+            manufacturer.contains("redmi") ||
+            manufacturer.contains("poco") ||
+            manufacturer.contains("blackshark") ||
+            brand.contains("xiaomi") ||
+            brand.contains("redmi") ||
+            brand.contains("poco") ||
+            brand.contains("blackshark")
+    }
+
+    override fun openXiaomiAutostartSettings(context: Context): Boolean {
+        val candidates = listOf(
+            Intent().setComponent(
+                ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity"
+                )
+            ),
+            Intent().setComponent(
+                ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.powercenter.PowerSettings"
+                )
+            ),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:${appContext.packageName}")
+            }
+        )
+        for (intent in candidates) {
+            if (safeStartActivity(context, intent, fallback = null)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    override fun openAppDetailsSettings(context: Context): Boolean {
+        val primary = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:${appContext.packageName}")
+        }
         val fallback = Intent(Settings.ACTION_SETTINGS)
         return safeStartActivity(context, primary, fallback)
     }

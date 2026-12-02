@@ -50,7 +50,8 @@ class SettingsViewModel(
     private val onLibraryCleaned: () -> Unit = {},
     private val dataImporter: DataImporter? = null,
     private val weeklyDigestEnabledFlow: Flow<Boolean> = flowOf(false),
-    private val onWeeklyDigestToggle: suspend (Boolean) -> Unit = {}
+    private val onWeeklyDigestToggle: suspend (Boolean) -> Unit = {},
+    private val isListenerConnectedFlow: Flow<Boolean> = flowOf(true)
 ) : ViewModel() {
 
     constructor(
@@ -65,7 +66,8 @@ class SettingsViewModel(
         onLibraryCleaned: () -> Unit = {},
         dataImporter: DataImporter? = null,
         digestPreferencesStore: DigestPreferencesStore? = null,
-        weeklyDigestScheduler: WeeklyDigestScheduler? = null
+        weeklyDigestScheduler: WeeklyDigestScheduler? = null,
+        isListenerConnectedFlow: Flow<Boolean> = flowOf(true)
     ) : this(
         systemPermissionHelper = systemPermissionHelper,
         allowlistRepository = allowlistRepository,
@@ -92,7 +94,8 @@ class SettingsViewModel(
         onWeeklyDigestToggle = { enabled ->
             digestPreferencesStore?.setWeeklyDigestEnabled(enabled)
             weeklyDigestScheduler?.setEnabled(enabled)
-        }
+        },
+        isListenerConnectedFlow = isListenerConnectedFlow
     )
 
     private val isNotificationAccessGrantedFlow = MutableStateFlow(
@@ -140,6 +143,7 @@ class SettingsViewModel(
 
     private data class SystemStatusSnapshot(
         val hasNotifAccess: Boolean,
+        val isListenerConnected: Boolean,
         val isIgnoringBattery: Boolean,
         val searchQuery: String
     )
@@ -156,10 +160,11 @@ class SettingsViewModel(
 
     private val systemStatusFlow = combine(
         isNotificationAccessGrantedFlow,
+        isListenerConnectedFlow,
         isIgnoringBatteryOptimizationsFlow,
         searchQueryFlow
-    ) { hasNotif, isIgnoringBattery, query ->
-        SystemStatusSnapshot(hasNotif, isIgnoringBattery, query)
+    ) { hasNotif, isConnected, isIgnoringBattery, query ->
+        SystemStatusSnapshot(hasNotif, isConnected, isIgnoringBattery, query)
     }
 
     private val digestPreferencesFlow = combine(
@@ -204,6 +209,8 @@ class SettingsViewModel(
         exportState to importState
     }
 
+    private val isXiaomiHyperOsDevice: Boolean = systemPermissionHelper.isXiaomiHyperOsDevice()
+
     val uiState: StateFlow<SettingsUiState> = combine(
         systemStatusFlow,
         filteredAppsFlow,
@@ -213,7 +220,9 @@ class SettingsViewModel(
     ) { status, filteredApps, isLoadingApps, transfer, toggles ->
         SettingsUiState(
             isNotificationAccessGranted = status.hasNotifAccess,
+            isListenerConnected = status.isListenerConnected,
             isIgnoringBatteryOptimizations = status.isIgnoringBattery,
+            isXiaomiHyperOsDevice = isXiaomiHyperOsDevice,
             searchQuery = status.searchQuery,
             filteredApps = filteredApps,
             isLoadingApps = isLoadingApps,
@@ -233,6 +242,7 @@ class SettingsViewModel(
         initialValue = SettingsUiState(
             isNotificationAccessGranted = isNotificationAccessGrantedFlow.value,
             isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizationsFlow.value,
+            isXiaomiHyperOsDevice = isXiaomiHyperOsDevice,
             isLoadingApps = true
         )
     )
@@ -506,7 +516,8 @@ class SettingsViewModel(
                         onLibraryCleaned = { appContainer.widgetUpdater.requestUpdate() },
                         dataImporter = appContainer.dataImporter,
                         digestPreferencesStore = appContainer.digestPreferencesStore,
-                        weeklyDigestScheduler = appContainer.weeklyDigestScheduler
+                        weeklyDigestScheduler = appContainer.weeklyDigestScheduler,
+                        isListenerConnectedFlow = appContainer.isListenerConnected
                     ) as T
                 }
             }

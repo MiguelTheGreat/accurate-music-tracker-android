@@ -92,6 +92,9 @@ fun SettingsRoute(
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshSystemStatus()
+        if (systemPermissionHelper.isNotificationAccessGranted()) {
+            com.musictracker.app.tracking.MusicNotificationListenerService.ensureConnectedOrSync(context)
+        }
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -137,6 +140,12 @@ fun SettingsRoute(
         uiState = uiState,
         onOpenNotificationAccess = {
             systemPermissionHelper.openNotificationListenerSettings(context)
+        },
+        onReconnectListener = {
+            com.musictracker.app.tracking.MusicNotificationListenerService.forceRebind(context)
+        },
+        onOpenXiaomiAutostart = {
+            systemPermissionHelper.openXiaomiAutostartSettings(context)
         },
         onBatteryOptimizationClick = {
             if (uiState.isIgnoringBatteryOptimizations) {
@@ -233,6 +242,8 @@ fun SettingsScreenContent(
     onSearchQueryChange: (String) -> Unit,
     onToggleAppAllowed: (packageName: String, allowed: Boolean) -> Unit,
     onExportJsonClick: () -> Unit,
+    onReconnectListener: () -> Unit = {},
+    onOpenXiaomiAutostart: () -> Unit = {},
     onExportSqliteClick: () -> Unit,
     onDismissExportFeedback: () -> Unit,
     onToggleReduceTransparency: (Boolean) -> Unit,
@@ -334,15 +345,28 @@ fun SettingsScreenContent(
                 modifier = Modifier.fillMaxWidth(),
                 contentPadding = PaddingValues(16.dp)
             ) {
+                val isTrackingLive = uiState.isNotificationAccessGranted && uiState.isListenerConnected
                 PermissionRow(
                     title = "Notification Access",
                     description = "Reads active Android media sessions locally without root or Accessibility Services.",
-                    statusText = if (uiState.isNotificationAccessGranted) "Active" else "Not Granted",
-                    statusPositive = uiState.isNotificationAccessGranted,
+                    statusText = when {
+                        !uiState.isNotificationAccessGranted -> "Not Granted"
+                        uiState.isListenerConnected -> "Active"
+                        else -> "Disconnected (Tap Reconnect)"
+                    },
+                    statusPositive = isTrackingLive,
                     statusTestTag = TestTags.SETTINGS_NOTIF_STATUS,
-                    buttonLabel = if (uiState.isNotificationAccessGranted) "Manage" else "Grant Access",
+                    buttonLabel = when {
+                        !uiState.isNotificationAccessGranted -> "Grant Access"
+                        uiState.isListenerConnected -> "Manage"
+                        else -> "Reconnect"
+                    },
                     buttonTestTag = TestTags.SETTINGS_NOTIF_BTN,
-                    onButtonClick = onOpenNotificationAccess
+                    onButtonClick = if (uiState.isNotificationAccessGranted && !uiState.isListenerConnected) {
+                        onReconnectListener
+                    } else {
+                        onOpenNotificationAccess
+                    }
                 )
 
                 HorizontalDivider(
@@ -364,6 +388,24 @@ fun SettingsScreenContent(
                     buttonTestTag = TestTags.SETTINGS_BATTERY_BTN,
                     onButtonClick = onBatteryOptimizationClick
                 )
+
+                if (uiState.isXiaomiHyperOsDevice) {
+                    HorizontalDivider(
+                        color = colors.standardCardBorder,
+                        modifier = Modifier.padding(vertical = 14.dp)
+                    )
+
+                    PermissionRow(
+                        title = "HyperOS / MIUI Background",
+                        description = "Enable Background autostart and set Battery to No restrictions so HyperOS doesn't stop tracking.",
+                        statusText = "Recommended on Xiaomi / Poco / Redmi",
+                        statusPositive = true,
+                        statusTestTag = "settings_hyperos_status",
+                        buttonLabel = "Open Autostart",
+                        buttonTestTag = "settings_hyperos_btn",
+                        onButtonClick = onOpenXiaomiAutostart
+                    )
+                }
             }
         }
 

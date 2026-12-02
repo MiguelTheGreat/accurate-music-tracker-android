@@ -36,7 +36,9 @@ sealed interface ImportUiState {
 @Immutable
 data class SettingsUiState(
     val isNotificationAccessGranted: Boolean = false,
+    val isListenerConnected: Boolean = true,
     val isIgnoringBatteryOptimizations: Boolean = false,
+    val isXiaomiHyperOsDevice: Boolean = false,
     val searchQuery: String = "",
     val filteredApps: List<AllowlistAppItem> = emptyList(),
     val isLoadingApps: Boolean = true,

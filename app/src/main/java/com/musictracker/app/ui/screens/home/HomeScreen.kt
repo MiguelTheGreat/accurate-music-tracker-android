@@ -107,6 +107,9 @@ fun HomeRoute(
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshPermissionAndDay()
+        if (systemPermissionHelper.isNotificationAccessGranted()) {
+            com.musictracker.app.tracking.MusicNotificationListenerService.ensureConnectedOrSync(context)
+        }
     }
 
     HomeScreenContent(
