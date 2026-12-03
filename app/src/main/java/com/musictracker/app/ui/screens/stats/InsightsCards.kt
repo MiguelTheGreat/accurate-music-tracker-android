@@ -4,6 +4,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -39,12 +41,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,13 +59,18 @@ import com.musictracker.app.domain.model.CollectorMilestone
 import com.musictracker.app.domain.model.ListeningRhythm
 import com.musictracker.app.domain.model.ListeningStreak
 import com.musictracker.app.domain.model.MilestoneType
+import com.musictracker.app.ui.common.formatSummaryDuration
 import com.musictracker.app.ui.components.content.StandardMaterialCard
 import com.musictracker.app.ui.components.glass.liquidBounce
 import com.musictracker.app.ui.components.glass.touchPointIllumination
+import com.musictracker.app.ui.components.motion.tactileShimmerFlash
 import com.musictracker.app.ui.share.formatPeakHourLabel
-import com.musictracker.app.ui.theme.LiquidGlassMotion
+import com.musictracker.app.ui.theme.CollectoHapticKind
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
+import com.musictracker.app.ui.theme.fluidSpring
+import com.musictracker.app.ui.theme.rememberCollectoHaptic
+import com.musictracker.app.ui.theme.rememberEffectiveMotionFeel
 import com.musictracker.app.ui.theme.withTabularNumerals
 import java.util.Locale
 
@@ -71,12 +83,22 @@ fun ListeningRhythmCard(
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
-    val accessibility = LiquidGlassTheme.accessibility
+    val feel = rememberEffectiveMotionFeel()
+    val haptic = rememberCollectoHaptic()
+    var scrubbedHour by remember { mutableStateOf<Int?>(null) }
+
     val maxMs = remember(rhythm) {
         rhythm.peakListenedMs.coerceAtLeast(1L)
     }
-    val peakBadgeText = remember(rhythm.peakHour) {
-        rhythm.peakHour?.let { "Peak: ${formatPeakHourLabel(it)}" } ?: "No data"
+    val activeBadgeText = remember(rhythm, scrubbedHour) {
+        val hour = scrubbedHour
+        if (hour != null) {
+            val bucket = rhythm.buckets.firstOrNull { it.hour == hour }
+            val ms = bucket?.totalListenedMs ?: 0L
+            "${formatPeakHourLabel(hour)} · ${formatSummaryDuration(ms)}"
+        } else {
+            rhythm.peakHour?.let { "Peak: ${formatPeakHourLabel(it)}" } ?: "No data"
+        }
     }
 
     StandardMaterialCard(
@@ -109,7 +131,7 @@ fun ListeningRhythmCard(
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
                 Text(
-                    text = peakBadgeText,
+                    text = activeBadgeText,
                     style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
                     color = if (rhythm.hasData) colors.accentBlue else colors.labelTertiary
                 )
@@ -118,11 +140,59 @@ fun ListeningRhythmCard(
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // 24-bar chart
+        // 24-bar chart with horizontal scrub and tap gestures (never hijacks vertical LazyColumn scroll)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(68.dp),
+                .height(68.dp)
+                .pointerInput(rhythm.hasData) {
+                    if (!rhythm.hasData) return@pointerInput
+                    detectTapGestures(
+                        onTap = { offset ->
+                            if (size.width > 0) {
+                                val hour = ((offset.x / size.width.toFloat()) * 24f)
+                                    .toInt()
+                                    .coerceIn(0, 23)
+                                if (scrubbedHour != hour) {
+                                    scrubbedHour = hour
+                                    haptic(CollectoHapticKind.TICK)
+                                } else {
+                                    scrubbedHour = null
+                                }
+                            }
+                        }
+                    )
+                }
+                .pointerInput(rhythm.hasData) {
+                    if (!rhythm.hasData) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            if (size.width > 0) {
+                                val hour = ((offset.x / size.width.toFloat()) * 24f)
+                                    .toInt()
+                                    .coerceIn(0, 23)
+                                if (scrubbedHour != hour) {
+                                    scrubbedHour = hour
+                                    haptic(CollectoHapticKind.TICK)
+                                }
+                            }
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            if (size.width > 0) {
+                                change.consume()
+                                val hour = ((change.position.x / size.width.toFloat()) * 24f)
+                                    .toInt()
+                                    .coerceIn(0, 23)
+                                if (scrubbedHour != hour) {
+                                    scrubbedHour = hour
+                                    haptic(CollectoHapticKind.TICK)
+                                }
+                            }
+                        },
+                        onDragEnd = { scrubbedHour = null },
+                        onDragCancel = { scrubbedHour = null }
+                    )
+                },
             horizontalArrangement = Arrangement.spacedBy(3.dp),
             verticalAlignment = Alignment.Bottom
         ) {
@@ -134,11 +204,13 @@ fun ListeningRhythmCard(
                 }
                 val animatedFraction by animateFloatAsState(
                     targetValue = targetFraction,
-                    animationSpec = LiquidGlassMotion.fluidSpec(accessibility.reduceMotion),
+                    animationSpec = fluidSpring(feel),
                     label = "rhythm_bar_${bucket.hour}"
                 )
-                val isPeak = rhythm.peakHour == bucket.hour && bucket.totalListenedMs > 0L
+                val isScrubbed = scrubbedHour == bucket.hour
+                val isPeak = scrubbedHour == null && rhythm.peakHour == bucket.hour && bucket.totalListenedMs > 0L
                 val barColor = when {
+                    isScrubbed -> colors.accentBlue
                     isPeak -> colors.accentBlue
                     bucket.totalListenedMs > 0L -> colors.accentBlue.copy(alpha = 0.42f)
                     else -> colors.controlTrackFill
@@ -147,6 +219,12 @@ fun ListeningRhythmCard(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(animatedFraction)
+                        .graphicsLayer {
+                            if (isScrubbed) {
+                                scaleX = 1.15f
+                                scaleY = 1.06f
+                            }
+                        }
                         .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
                         .background(barColor)
                 )
@@ -343,15 +421,30 @@ private fun MilestoneBadgeCard(
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
+    val haptic = rememberCollectoHaptic()
     val accentColor = milestoneAccentColor(milestone.type)
     val borderColor = if (milestone.unlocked) accentColor.copy(alpha = 0.55f) else colors.standardCardBorder
+    val cardShape = RoundedCornerShape(18.dp)
+    var shimmerTrigger by remember { mutableIntStateOf(0) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
 
     Column(
         modifier = modifier
             .width(148.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .liquidBounce(pressed = pressed, shape = cardShape)
+            .tactileShimmerFlash(shimmerTrigger, accentColor, cardShape)
+            .clip(cardShape)
             .background(colors.standardCardFill)
-            .border(width = 1.dp, color = borderColor, shape = RoundedCornerShape(18.dp))
+            .border(width = 1.dp, color = borderColor, shape = cardShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    shimmerTrigger++
+                    haptic(CollectoHapticKind.POP)
+                }
+            )
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {

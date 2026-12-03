@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -73,6 +74,12 @@ enum class HomeSectionId(val label: String) {
     }
 }
 
+enum class MotionFeel(val label: String, val subtitle: String) {
+    EXPRESSIVE("Expressive", "Bouncy springs & playful tactility"),
+    SUBTLE("Subtle", "Calm, understated transitions"),
+    REDUCED("Reduced", "Minimal motion, instant swaps")
+}
+
 @Immutable
 data class AppearanceConfig(
     val accentSource: AccentSource = AccentSource.PRESET,
@@ -83,7 +90,9 @@ data class AppearanceConfig(
     val fontPersonality: FontPersonality = FontPersonality.ROUNDED,
     val nowTrackingStyle: NowTrackingStyle = NowTrackingStyle.CLASSIC_COMPACT,
     val homeSectionOrder: List<HomeSectionId> = HomeSectionId.defaultOrder,
-    val hiddenHomeSections: Set<HomeSectionId> = emptySet()
+    val hiddenHomeSections: Set<HomeSectionId> = emptySet(),
+    val motionFeel: MotionFeel = MotionFeel.EXPRESSIVE,
+    val tactileHapticsEnabled: Boolean = true
 )
 
 enum class VibePreset(
@@ -163,7 +172,9 @@ class AppearancePreferencesStore(
             fontPersonality = parseFontPersonality(prefs[KEY_FONT_PERSONALITY]),
             nowTrackingStyle = enumOrDefault(prefs[KEY_NOW_TRACKING_STYLE], NowTrackingStyle.CLASSIC_COMPACT),
             homeSectionOrder = parsedOrder,
-            hiddenHomeSections = normalizeHiddenSections(parsedHidden)
+            hiddenHomeSections = normalizeHiddenSections(parsedHidden),
+            motionFeel = enumOrDefault(prefs[KEY_MOTION_FEEL], MotionFeel.EXPRESSIVE),
+            tactileHapticsEnabled = prefs[KEY_TACTILE_HAPTICS] ?: true
         )
     }
 
@@ -182,7 +193,9 @@ class AppearancePreferencesStore(
                     prefs[KEY_HIDDEN_SECTIONS].orEmpty().split(',')
                         .mapNotNull { token -> HomeSectionId.entries.firstOrNull { it.name == token.trim() } }
                         .toSet()
-                )
+                ),
+                motionFeel = enumOrDefault(prefs[KEY_MOTION_FEEL], MotionFeel.EXPRESSIVE),
+                tactileHapticsEnabled = prefs[KEY_TACTILE_HAPTICS] ?: true
             )
             val next = transform(current)
             prefs[KEY_ACCENT_SOURCE] = next.accentSource.name
@@ -194,6 +207,8 @@ class AppearancePreferencesStore(
             prefs[KEY_NOW_TRACKING_STYLE] = next.nowTrackingStyle.name
             prefs[KEY_HOME_ORDER] = normalizeSectionOrder(next.homeSectionOrder).joinToString(",") { it.name }
             prefs[KEY_HIDDEN_SECTIONS] = normalizeHiddenSections(next.hiddenHomeSections).joinToString(",") { it.name }
+            prefs[KEY_MOTION_FEEL] = next.motionFeel.name
+            prefs[KEY_TACTILE_HAPTICS] = next.tactileHapticsEnabled
         }
     }
 
@@ -201,7 +216,9 @@ class AppearancePreferencesStore(
         update { current ->
             preset.config.copy(
                 homeSectionOrder = current.homeSectionOrder,
-                hiddenHomeSections = current.hiddenHomeSections
+                hiddenHomeSections = current.hiddenHomeSections,
+                motionFeel = current.motionFeel,
+                tactileHapticsEnabled = current.tactileHapticsEnabled
             )
         }
     }
@@ -252,5 +269,7 @@ class AppearancePreferencesStore(
         private val KEY_NOW_TRACKING_STYLE = stringPreferencesKey("now_tracking_style")
         private val KEY_HOME_ORDER = stringPreferencesKey("home_section_order")
         private val KEY_HIDDEN_SECTIONS = stringPreferencesKey("hidden_home_sections")
+        private val KEY_MOTION_FEEL = stringPreferencesKey("motion_feel")
+        private val KEY_TACTILE_HAPTICS = booleanPreferencesKey("tactile_haptics_enabled")
     }
 }

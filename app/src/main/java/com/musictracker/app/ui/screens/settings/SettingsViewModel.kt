@@ -51,7 +51,8 @@ class SettingsViewModel(
     private val dataImporter: DataImporter? = null,
     private val weeklyDigestEnabledFlow: Flow<Boolean> = flowOf(false),
     private val onWeeklyDigestToggle: suspend (Boolean) -> Unit = {},
-    private val isListenerConnectedFlow: Flow<Boolean> = flowOf(true)
+    private val isListenerConnectedFlow: Flow<Boolean> = flowOf(true),
+    private val onThemeModeChanged: () -> Unit = {}
 ) : ViewModel() {
 
     constructor(
@@ -67,7 +68,8 @@ class SettingsViewModel(
         dataImporter: DataImporter? = null,
         digestPreferencesStore: DigestPreferencesStore? = null,
         weeklyDigestScheduler: WeeklyDigestScheduler? = null,
-        isListenerConnectedFlow: Flow<Boolean> = flowOf(true)
+        isListenerConnectedFlow: Flow<Boolean> = flowOf(true),
+        onThemeModeChanged: () -> Unit = {}
     ) : this(
         systemPermissionHelper = systemPermissionHelper,
         allowlistRepository = allowlistRepository,
@@ -95,7 +97,8 @@ class SettingsViewModel(
             digestPreferencesStore?.setWeeklyDigestEnabled(enabled)
             weeklyDigestScheduler?.setEnabled(enabled)
         },
-        isListenerConnectedFlow = isListenerConnectedFlow
+        isListenerConnectedFlow = isListenerConnectedFlow,
+        onThemeModeChanged = onThemeModeChanged
     )
 
     private val isNotificationAccessGrantedFlow = MutableStateFlow(
@@ -293,6 +296,7 @@ class SettingsViewModel(
     fun onSelectThemeMode(mode: ThemeMode) {
         viewModelScope.launch {
             setThemeMode(mode)
+            onThemeModeChanged()
         }
     }
 
@@ -517,7 +521,8 @@ class SettingsViewModel(
                         dataImporter = appContainer.dataImporter,
                         digestPreferencesStore = appContainer.digestPreferencesStore,
                         weeklyDigestScheduler = appContainer.weeklyDigestScheduler,
-                        isListenerConnectedFlow = appContainer.isListenerConnected
+                        isListenerConnectedFlow = appContainer.isListenerConnected,
+                        onThemeModeChanged = { appContainer.widgetUpdater.requestUpdate() }
                     ) as T
                 }
             }

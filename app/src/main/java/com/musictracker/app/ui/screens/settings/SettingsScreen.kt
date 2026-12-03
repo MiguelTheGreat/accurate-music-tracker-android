@@ -424,6 +424,10 @@ fun SettingsScreenContent(
             }
         }
 
+        item(key = "settings_widgets") {
+            WidgetSettingsCard()
+        }
+
         // Section 2: Tracking Permissions
         item(key = "settings_permissions_section") {
             SettingsSectionTitle(text = "Tracking Permissions")

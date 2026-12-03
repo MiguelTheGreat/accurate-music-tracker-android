@@ -1,5 +1,10 @@
 package com.musictracker.app.ui.screens.settings
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
@@ -41,6 +47,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,11 +67,20 @@ import com.musictracker.app.data.preferences.CardSurfaceStyle
 import com.musictracker.app.data.preferences.CornerRoundness
 import com.musictracker.app.data.preferences.FontPersonality
 import com.musictracker.app.data.preferences.HomeSectionId
+import com.musictracker.app.data.preferences.MotionFeel
 import com.musictracker.app.data.preferences.NowTrackingStyle
 import com.musictracker.app.data.preferences.VibePreset
 import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.content.StandardMaterialCard
+import com.musictracker.app.ui.components.glass.LiquidGlassSwitch
+import com.musictracker.app.ui.components.motion.FidgetSpinArtwork
+import com.musictracker.app.ui.components.motion.LiveEqualizerBars
+import com.musictracker.app.ui.components.motion.RollingNumberText
+import com.musictracker.app.ui.theme.CollectoHapticKind
 import com.musictracker.app.ui.theme.LiquidGlassTheme
+import com.musictracker.app.ui.theme.calmCrossfadeMs
+import com.musictracker.app.ui.theme.rememberCollectoHaptic
+import com.musictracker.app.ui.theme.rememberEffectiveMotionFeel
 import com.musictracker.app.ui.theme.withTabularNumerals
 
 @Composable
@@ -430,6 +449,117 @@ fun AppearanceStudioScreen(
                 }
             }
 
+            // 6. Motion & Feel (3-col selector + Tactile Haptics + Fidget Feel Tester)
+            item(key = "studio_motion_feel") {
+                val haptic = rememberCollectoHaptic()
+                var fidgetSpins by remember { mutableIntStateOf(0) }
+
+                StudioGroupTitle(text = "Motion & Feel")
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    StandardMaterialCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(14.dp)
+                    ) {
+                        StudioOptionGrid(
+                            columns = 3,
+                            options = MotionFeel.entries,
+                            selected = config.motionFeel,
+                            labelFor = { it.label },
+                            onSelect = { feel ->
+                                onUpdateConfig { it.copy(motionFeel = feel) }
+                                haptic(CollectoHapticKind.TICK)
+                            }
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = colors.standardCardBorder.copy(alpha = 0.5f))
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Tactile Haptics",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.labelPrimary
+                                )
+                                Text(
+                                    text = "Subtle ticks and pops on taps and spins",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.labelSecondary
+                                )
+                            }
+                            LiquidGlassSwitch(
+                                checked = config.tactileHapticsEnabled,
+                                onCheckedChange = { enabled ->
+                                    onUpdateConfig { it.copy(tactileHapticsEnabled = enabled) }
+                                }
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(color = colors.standardCardBorder.copy(alpha = 0.5f))
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            FidgetSpinArtwork(
+                                onSpinTriggered = { fidgetSpins += 1 }
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accentBlue.copy(alpha = 0.18f))
+                                        .border(1.5.dp, colors.accentBlue, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Album,
+                                        contentDescription = "Fidget feel tester disc",
+                                        tint = colors.accentBlue,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Fidget Feel Tester",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.labelPrimary
+                                )
+                                Text(
+                                    text = "Tap or flick the disc to feel the motion",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.labelSecondary
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.standardCardElevatedFill)
+                                    .border(1.dp, colors.standardCardBorder, CircleShape)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                RollingNumberText(
+                                    text = "$fidgetSpins",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.accentBlue
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // 6. Home Layout Customizer
             item(key = "studio_home_layout") {
                 StudioGroupTitle(text = "Home Layout")
@@ -578,85 +708,118 @@ private fun <T> StudioOptionGrid(
 @Composable
 private fun StudioLivePreviewCard(config: AppearanceConfig) {
     val colors = LiquidGlassTheme.colors
+    val feel = rememberEffectiveMotionFeel()
     StandardMaterialCard(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(14.dp)
     ) {
-        if (config.nowTrackingStyle == NowTrackingStyle.EXPANDED_ARTWORK) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape((config.cornerRoundness.cardRadiusDp * 0.55f).dp))
-                        .background(colors.accentBlue.copy(alpha = 0.22f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = null,
-                        tint = colors.accentBlue,
-                        modifier = Modifier.size(26.dp)
-                    )
+        AnimatedContent(
+            targetState = config.nowTrackingStyle,
+            transitionSpec = {
+                val durationMs = calmCrossfadeMs(feel)
+                fadeIn(tween(durationMs)) togetherWith fadeOut(tween(durationMs))
+            },
+            label = "studio_live_preview_style"
+        ) { style ->
+            when (style) {
+                NowTrackingStyle.EXPANDED_ARTWORK -> {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(RoundedCornerShape((config.cornerRoundness.cardRadiusDp * 0.55f).dp))
+                                .background(colors.accentBlue.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = null,
+                                tint = colors.accentBlue,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        Text(
+                            text = "Midnight City",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.labelPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            LiveEqualizerBars(
+                                isPlaying = true,
+                                color = colors.accentGreen
+                            )
+                            Text(
+                                text = "M83 · 2:14",
+                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                color = colors.accentBlue
+                            )
+                        }
+                    }
                 }
-                Text(
-                    text = "Midnight City",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.labelPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "M83 · 2:14",
-                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                    color = colors.accentBlue
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(if (config.nowTrackingStyle == NowTrackingStyle.MINIMAL_PILL) 34.dp else 42.dp)
-                        .clip(RoundedCornerShape((config.cornerRoundness.cardRadiusDp * 0.55f).dp))
-                        .background(colors.accentBlue.copy(alpha = 0.20f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = null,
-                        tint = colors.accentBlue,
-                        modifier = Modifier.size(20.dp)
-                    )
+
+                NowTrackingStyle.CLASSIC_COMPACT,
+                NowTrackingStyle.MINIMAL_PILL -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(if (style == NowTrackingStyle.MINIMAL_PILL) 34.dp else 42.dp)
+                                .clip(RoundedCornerShape((config.cornerRoundness.cardRadiusDp * 0.55f).dp))
+                                .background(colors.accentBlue.copy(alpha = 0.20f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = null,
+                                tint = colors.accentBlue,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Midnight City",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.labelPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "M83 · Hurry Up, We're Dreaming",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.labelSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            LiveEqualizerBars(
+                                isPlaying = true,
+                                color = colors.accentGreen
+                            )
+                            Text(
+                                text = "2:14",
+                                style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.accentBlue
+                            )
+                        }
+                    }
                 }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Midnight City",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.labelPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "M83 · Hurry Up, We're Dreaming",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.labelSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Text(
-                    text = "2:14",
-                    style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.accentBlue
-                )
             }
         }
     }

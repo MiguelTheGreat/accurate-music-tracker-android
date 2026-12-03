@@ -74,14 +74,16 @@ import com.musictracker.app.ui.components.glass.LiquidGlassButton
 import com.musictracker.app.ui.components.glass.LiquidGlassSegmentedControl
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
 import com.musictracker.app.ui.components.glass.LiquidGlassVariant
+import com.musictracker.app.ui.components.motion.RollingNumberText
 import com.musictracker.app.ui.navigation.TestTags
 import com.musictracker.app.ui.recap.RecapScreen
 import com.musictracker.app.ui.share.ShareCardMode
 import com.musictracker.app.ui.share.ShareCardSheet
 import com.musictracker.app.ui.share.ShareSheetInitialConfig
-import com.musictracker.app.ui.theme.LiquidGlassMotion
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
+import com.musictracker.app.ui.theme.fluidSpring
+import com.musictracker.app.ui.theme.rememberEffectiveMotionFeel
 import com.musictracker.app.ui.theme.withTabularNumerals
 import kotlinx.coroutines.launch
 import java.io.File
@@ -94,6 +96,8 @@ fun StatsRoute(
     listeningRepository: ListeningRepository = viewModel.repository,
     incomingBlendCode: String? = null,
     onConsumeIncomingBlendCode: () -> Unit = {},
+    incomingOpenCalendar: Boolean = false,
+    onConsumeIncomingOpenCalendar: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -110,6 +114,13 @@ fun StatsRoute(
             pendingBlendCode = incomingBlendCode
             showBlendSheet = true
             onConsumeIncomingBlendCode()
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(incomingOpenCalendar) {
+        if (incomingOpenCalendar) {
+            showActivityCalendar = true
+            onConsumeIncomingOpenCalendar()
         }
     }
 
@@ -645,9 +656,9 @@ private fun OverviewMetric(
 ) {
     val colors = LiquidGlassTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
+        RollingNumberText(
             text = value,
-            style = MaterialTheme.typography.titleLarge.withTabularNumerals(),
+            style = MaterialTheme.typography.titleLarge,
             color = colors.labelPrimary
         )
         Text(
@@ -742,10 +753,10 @@ private fun TopTrackRow(
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
-    val accessibility = LiquidGlassTheme.accessibility
+    val feel = rememberEffectiveMotionFeel()
     val animatedRatio by animateFloatAsState(
         targetValue = relativeRatio,
-        animationSpec = LiquidGlassMotion.fluidSpec(accessibility.reduceMotion),
+        animationSpec = fluidSpring(feel),
         label = "track_bar_ratio"
     )
     val playLabel = if (track.playCount == 1) "1 play" else "${track.playCount} plays"
@@ -861,10 +872,10 @@ private fun TopArtistRow(
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
-    val accessibility = LiquidGlassTheme.accessibility
+    val feel = rememberEffectiveMotionFeel()
     val animatedRatio by animateFloatAsState(
         targetValue = relativeRatio,
-        animationSpec = LiquidGlassMotion.fluidSpec(accessibility.reduceMotion),
+        animationSpec = fluidSpring(feel),
         label = "artist_bar_ratio"
     )
     val playLabel = if (artist.playCount == 1) "1 play" else "${artist.playCount} plays"

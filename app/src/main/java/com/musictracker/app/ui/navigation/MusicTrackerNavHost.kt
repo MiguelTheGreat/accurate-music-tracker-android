@@ -93,6 +93,9 @@ fun MusicTrackerNavHost(
     val statsViewModel: StatsViewModel = viewModel(factory = StatsViewModel.factory(appContainer))
     val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(appContainer))
 
+    var pendingOpenDiscover by remember { mutableStateOf(false) }
+    var pendingOpenCalendar by remember { mutableStateOf(false) }
+
     androidx.compose.runtime.LaunchedEffect(incomingBlendCode) {
         if (!incomingBlendCode.isNullOrBlank()) {
             navController.navigate(AppDestination.STATS.route) {
@@ -106,15 +109,53 @@ fun MusicTrackerNavHost(
     }
 
     androidx.compose.runtime.LaunchedEffect(incomingOpenRoute) {
-        if (incomingOpenRoute == WeeklyDigestWorker.ROUTE_STATS) {
-            navController.navigate(AppDestination.STATS.route) {
-                popUpTo(navController.graph.findStartDestination().id) {
-                    saveState = true
+        when (incomingOpenRoute) {
+            WeeklyDigestWorker.ROUTE_STATS,
+            com.musictracker.app.widget.CollectoWidgetRoutes.ROUTE_STATS -> {
+                navController.navigate(AppDestination.STATS.route) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
                 }
-                launchSingleTop = true
-                restoreState = true
+                onConsumeIncomingOpenRoute()
             }
-            onConsumeIncomingOpenRoute()
+
+            com.musictracker.app.widget.CollectoWidgetRoutes.ROUTE_CALENDAR -> {
+                pendingOpenCalendar = true
+                navController.navigate(AppDestination.STATS.route) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+                onConsumeIncomingOpenRoute()
+            }
+
+            com.musictracker.app.widget.CollectoWidgetRoutes.ROUTE_DISCOVER -> {
+                pendingOpenDiscover = true
+                navController.navigate(AppDestination.HOME.route) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+                onConsumeIncomingOpenRoute()
+            }
+
+            com.musictracker.app.widget.CollectoWidgetRoutes.ROUTE_HOME -> {
+                navController.navigate(AppDestination.HOME.route) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+                onConsumeIncomingOpenRoute()
+            }
         }
     }
 
@@ -124,7 +165,9 @@ fun MusicTrackerNavHost(
             HomeRoute(
                 viewModel = homeViewModel,
                 clock = appContainer.clock,
-                systemPermissionHelper = appContainer.systemPermissionHelper
+                systemPermissionHelper = appContainer.systemPermissionHelper,
+                incomingOpenDiscover = pendingOpenDiscover,
+                onConsumeIncomingOpenDiscover = { pendingOpenDiscover = false }
             )
         },
         statsContent = {
@@ -132,7 +175,9 @@ fun MusicTrackerNavHost(
                 viewModel = statsViewModel,
                 listeningRepository = appContainer.listeningRepository,
                 incomingBlendCode = incomingBlendCode,
-                onConsumeIncomingBlendCode = onConsumeIncomingBlendCode
+                onConsumeIncomingBlendCode = onConsumeIncomingBlendCode,
+                incomingOpenCalendar = pendingOpenCalendar,
+                onConsumeIncomingOpenCalendar = { pendingOpenCalendar = false }
             )
         },
         settingsContent = {
@@ -151,13 +196,22 @@ fun MusicTrackerNavHost(
             com.musictracker.app.ui.screens.settings.AppearanceStudioScreen(
                 config = LiquidGlassTheme.appearance,
                 onUpdateConfig = { transform ->
-                    studioScope.launch { appContainer.appearancePreferencesStore.update(transform) }
+                    studioScope.launch {
+                        appContainer.appearancePreferencesStore.update(transform)
+                        appContainer.widgetUpdater.requestUpdate()
+                    }
                 },
                 onApplyPreset = { preset ->
-                    studioScope.launch { appContainer.appearancePreferencesStore.applyPreset(preset) }
+                    studioScope.launch {
+                        appContainer.appearancePreferencesStore.applyPreset(preset)
+                        appContainer.widgetUpdater.requestUpdate()
+                    }
                 },
                 onResetToDefaults = {
-                    studioScope.launch { appContainer.appearancePreferencesStore.resetToDefaults() }
+                    studioScope.launch {
+                        appContainer.appearancePreferencesStore.resetToDefaults()
+                        appContainer.widgetUpdater.requestUpdate()
+                    }
                 },
                 onBack = { navController.popBackStack() }
             )

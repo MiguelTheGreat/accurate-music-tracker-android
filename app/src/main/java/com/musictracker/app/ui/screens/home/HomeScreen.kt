@@ -1,6 +1,13 @@
 package com.musictracker.app.ui.screens.home
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,7 +37,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +68,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -69,6 +76,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.musictracker.app.data.preferences.MotionFeel
 import com.musictracker.app.data.preferences.NowTrackingStyle
 import com.musictracker.app.domain.clock.TrackerClock
 import com.musictracker.app.domain.model.ListeningSummary
@@ -91,11 +99,18 @@ import com.musictracker.app.ui.components.glass.LiquidGlassChip
 import com.musictracker.app.ui.components.glass.LiquidGlassSurface
 import com.musictracker.app.ui.components.glass.LiquidGlassVariant
 import com.musictracker.app.ui.components.glass.estimateColorLuminance
+import com.musictracker.app.ui.components.motion.FidgetSpinArtwork
+import com.musictracker.app.ui.components.motion.LiveEqualizerBars
+import com.musictracker.app.ui.components.motion.RollingNumberText
 import com.musictracker.app.ui.navigation.TestTags
 import com.musictracker.app.ui.share.AlbumShareSheet
+import com.musictracker.app.ui.theme.CollectoHapticKind
 import com.musictracker.app.ui.theme.LiquidGlassMetrics
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
+import com.musictracker.app.ui.theme.calmCrossfadeMs
+import com.musictracker.app.ui.theme.rememberCollectoHaptic
+import com.musictracker.app.ui.theme.rememberEffectiveMotionFeel
 import com.musictracker.app.ui.theme.withTabularNumerals
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -107,6 +122,8 @@ fun HomeRoute(
     viewModel: HomeViewModel,
     clock: TrackerClock,
     systemPermissionHelper: SystemPermissionHelper,
+    incomingOpenDiscover: Boolean = false,
+    onConsumeIncomingOpenDiscover: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -120,6 +137,12 @@ fun HomeRoute(
     }
 
     var showRecommendations by remember { mutableStateOf(false) }
+    LaunchedEffect(incomingOpenDiscover) {
+        if (incomingOpenDiscover) {
+            showRecommendations = true
+            onConsumeIncomingOpenDiscover()
+        }
+    }
     var isReconnectBannerDismissed by remember { mutableStateOf(false) }
     val homeScope = androidx.compose.runtime.rememberCoroutineScope()
     val isListenerConnected by remember(context) {
@@ -214,6 +237,7 @@ fun HomeScreenContent(
     val nowEpochMs = clock.currentTimeMillis()
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val collectoHaptic = rememberCollectoHaptic()
 
     val unlockThresholdPx = remember(density) { with(density) { 420.dp.toPx() } }
     var unlockDragPx by remember { mutableFloatStateOf(0f) }
@@ -285,7 +309,10 @@ fun HomeScreenContent(
                 LiquidGlassChip(
                     label = "Discover",
                     selected = false,
-                    onClick = onOpenDiscover,
+                    onClick = {
+                        collectoHaptic(CollectoHapticKind.POP)
+                        onOpenDiscover()
+                    },
                     leadingIcon = Icons.Rounded.AutoAwesome
                 )
             }
@@ -567,8 +594,20 @@ private fun NowTrackingGlassCard(
         clock = clock
     )
 
+    val feel = rememberEffectiveMotionFeel()
     val artworkSeed = "${nowTracking.normalizedTitle}|${nowTracking.normalizedArtist}"
     val ambientColors = remember(artworkSeed) { deterministicArtworkColors(artworkSeed) }
+    val crossfadeMs = calmCrossfadeMs(feel)
+    val animatedAmbientFirst by animateColorAsState(
+        targetValue = ambientColors.first,
+        animationSpec = tween(durationMillis = crossfadeMs),
+        label = "ambient_color_first"
+    )
+    val animatedAmbientSecond by animateColorAsState(
+        targetValue = ambientColors.second,
+        animationSpec = tween(durationMillis = crossfadeMs),
+        label = "ambient_color_second"
+    )
     val avgLuminance = remember(ambientColors) {
         (estimateColorLuminance(ambientColors.first) + estimateColorLuminance(ambientColors.second)) / 2f
     }
@@ -576,8 +615,8 @@ private fun NowTrackingGlassCard(
     val sourceAppName = remember(nowTracking.sourcePackage) {
         formatSourceAppName(nowTracking.sourcePackage)
     }
-    val ambientBackdropBrush = remember(ambientColors) {
-        Brush.linearGradient(listOf(ambientColors.first, ambientColors.second))
+    val ambientBackdropBrush = remember(animatedAmbientFirst, animatedAmbientSecond) {
+        Brush.linearGradient(listOf(animatedAmbientFirst, animatedAmbientSecond))
     }
 
     val nowTrackingStyle = LiquidGlassTheme.appearance.nowTrackingStyle
@@ -619,12 +658,13 @@ private fun NowTrackingGlassCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        ArtworkThumbnail(
+                        NowTrackingArtwork(
                             artworkUri = resolvedArtworkPath ?: nowTracking.artworkUri,
-                            fallbackSeed = artworkSeed,
+                            artworkSeed = artworkSeed,
                             contentDescription = nowTracking.normalizedTitle,
                             size = 56.dp,
-                            cornerRadius = LiquidGlassShapes.HeroInnerRadius
+                            cornerRadius = LiquidGlassShapes.HeroInnerRadius,
+                            feel = feel
                         )
 
                         Column(
@@ -674,12 +714,13 @@ private fun NowTrackingGlassCard(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    ArtworkThumbnail(
+                    NowTrackingArtwork(
                         artworkUri = resolvedArtworkPath ?: nowTracking.artworkUri,
-                        fallbackSeed = artworkSeed,
+                        artworkSeed = artworkSeed,
                         contentDescription = nowTracking.normalizedTitle,
                         size = 108.dp,
-                        cornerRadius = LiquidGlassShapes.HeroInnerRadius
+                        cornerRadius = LiquidGlassShapes.HeroInnerRadius,
+                        feel = feel
                     )
 
                     Column(
@@ -740,12 +781,13 @@ private fun NowTrackingGlassCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    ArtworkThumbnail(
+                    NowTrackingArtwork(
                         artworkUri = resolvedArtworkPath ?: nowTracking.artworkUri,
-                        fallbackSeed = artworkSeed,
+                        artworkSeed = artworkSeed,
                         contentDescription = nowTracking.normalizedTitle,
                         size = 40.dp,
-                        cornerRadius = 20.dp
+                        cornerRadius = 20.dp,
+                        feel = feel
                     )
 
                     Column(
@@ -775,6 +817,42 @@ private fun NowTrackingGlassCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun NowTrackingArtwork(
+    artworkUri: String?,
+    artworkSeed: String,
+    contentDescription: String,
+    size: Dp,
+    cornerRadius: Dp,
+    feel: MotionFeel
+) {
+    FidgetSpinArtwork {
+        AnimatedContent(
+            targetState = artworkSeed,
+            transitionSpec = {
+                val durationMs = calmCrossfadeMs(feel)
+                if (feel == MotionFeel.REDUCED || durationMs == 0) {
+                    fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                } else {
+                    (fadeIn(tween(durationMs)) + scaleIn(
+                        initialScale = 0.96f,
+                        animationSpec = tween(durationMs)
+                    )) togetherWith fadeOut(tween(durationMs))
+                }
+            },
+            label = "now_tracking_artwork"
+        ) { seed ->
+            ArtworkThumbnail(
+                artworkUri = artworkUri,
+                fallbackSeed = seed,
+                contentDescription = contentDescription,
+                size = size,
+                cornerRadius = cornerRadius
+            )
         }
     }
 }
@@ -815,12 +893,19 @@ private fun NowTrackingPills(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(
-                imageVector = if (isPlaying) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                contentDescription = null,
-                tint = statusColor,
-                modifier = Modifier.size(12.dp)
-            )
+            if (isPlaying) {
+                LiveEqualizerBars(
+                    isPlaying = true,
+                    color = statusColor
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Pause,
+                    contentDescription = null,
+                    tint = statusColor,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
             Text(
                 text = if (isPlaying) "Playing" else "Paused",
                 style = MaterialTheme.typography.labelSmall,
@@ -882,9 +967,9 @@ private fun NowTrackingLiveCounter(
         modifier = modifier,
         horizontalAlignment = Alignment.End
     ) {
-        Text(
+        RollingNumberText(
             text = formatLiveCounter(liveListenedMsState.value),
-            style = MaterialTheme.typography.headlineSmall.withTabularNumerals(),
+            style = MaterialTheme.typography.headlineSmall,
             color = primaryColor,
             modifier = Modifier.testTag(TestTags.HOME_LIVE_COUNTER)
         )
@@ -960,12 +1045,11 @@ private fun SummaryStatTile(
         modifier = modifier.semantics(mergeDescendants = true) {},
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
     ) {
-        Text(
+        RollingNumberText(
             text = value,
-            style = MaterialTheme.typography.titleLarge.withTabularNumerals(),
+            style = MaterialTheme.typography.titleLarge,
             color = colors.labelPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
+            maxLines = 1
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(

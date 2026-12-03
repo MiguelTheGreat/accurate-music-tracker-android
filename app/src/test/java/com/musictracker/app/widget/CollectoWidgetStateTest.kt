@@ -1,10 +1,21 @@
 package com.musictracker.app.widget
 
+import androidx.compose.ui.graphics.Color
+import com.musictracker.app.data.preferences.AccentPreset
+import com.musictracker.app.data.preferences.AccentSource
+import com.musictracker.app.data.preferences.AppearanceConfig
+import com.musictracker.app.data.preferences.ThemeMode
+import com.musictracker.app.domain.model.DailyListeningTotal
+import com.musictracker.app.domain.model.ListeningStreak
 import com.musictracker.app.domain.model.ListeningSummary
 import com.musictracker.app.domain.model.NowTrackingState
 import com.musictracker.app.domain.model.TopArtistStat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
 
 class CollectoWidgetStateTest {
 
@@ -150,4 +161,123 @@ class CollectoWidgetStateTest {
         segmentStartElapsedMs = 1_000L,
         isDebouncing = isDebouncing
     )
+
+    @Test
+    fun layoutResolver_mainWidgetTiersAndFlags() {
+        val slim = CollectoWidgetLayoutResolver.resolveMain(widthDp = 320f, heightDp = 80f)
+        assertEquals(MainWidgetTier.SLIM, slim.tier)
+        assertFalse(slim.showQuickActions)
+        assertFalse(slim.showCompactFooter)
+        assertEquals(0, slim.listRowCount)
+
+        val compactShort = CollectoWidgetLayoutResolver.resolveMain(widthDp = 150f, heightDp = 110f)
+        assertEquals(MainWidgetTier.COMPACT, compactShort.tier)
+        assertFalse(compactShort.showCompactFooter)
+
+        val compactTall = CollectoWidgetLayoutResolver.resolveMain(widthDp = 180f, heightDp = 140f)
+        assertEquals(MainWidgetTier.COMPACT, compactTall.tier)
+        assertTrue(compactTall.showCompactFooter)
+
+        val mediumNarrow = CollectoWidgetLayoutResolver.resolveMain(widthDp = 220f, heightDp = 140f)
+        assertEquals(MainWidgetTier.MEDIUM, mediumNarrow.tier)
+        assertFalse(mediumNarrow.showQuickActions)
+
+        val mediumWide = CollectoWidgetLayoutResolver.resolveMain(widthDp = 280f, heightDp = 140f)
+        assertEquals(MainWidgetTier.MEDIUM, mediumWide.tier)
+        assertTrue(mediumWide.showQuickActions)
+
+        val largeTwoRows = CollectoWidgetLayoutResolver.resolveMain(widthDp = 300f, heightDp = 210f)
+        assertEquals(MainWidgetTier.LARGE, largeTwoRows.tier)
+        assertTrue(largeTwoRows.showQuickActions)
+        assertEquals(2, largeTwoRows.listRowCount)
+
+        val largeThreeRows = CollectoWidgetLayoutResolver.resolveMain(widthDp = 300f, heightDp = 260f)
+        assertEquals(MainWidgetTier.LARGE, largeThreeRows.tier)
+        assertEquals(3, largeThreeRows.listRowCount)
+    }
+
+    @Test
+    fun layoutResolver_streakWidgetTiers() {
+        assertEquals(StreakWidgetTier.COMPACT_7D, CollectoWidgetLayoutResolver.resolveStreak(150f))
+        assertEquals(StreakWidgetTier.MEDIUM_14D, CollectoWidgetLayoutResolver.resolveStreak(220f))
+        assertEquals(StreakWidgetTier.WIDE_28D, CollectoWidgetLayoutResolver.resolveStreak(300f))
+    }
+
+    @Test
+    fun streakMapper_builds28DayWindowWithIntensityLevelsAndTodayFlag() {
+        val zone = ZoneId.of("UTC")
+        val today = LocalDate.of(2026, 5, 28)
+
+        fun dayMs(daysAgo: Long): Long =
+            today.minusDays(daysAgo).atStartOfDay(zone).toInstant().toEpochMilli()
+
+        val dailyTotals = listOf(
+            DailyListeningTotal(dayEpochMs = dayMs(0), totalListenedMs = 3_600_000L, playCount = 12), // 100% -> 4
+            DailyListeningTotal(dayEpochMs = dayMs(1), totalListenedMs = 2_400_000L, playCount = 8),  // 66% -> 3
+            DailyListeningTotal(dayEpochMs = dayMs(2), totalListenedMs = 1_500_000L, playCount = 5),  // 41% -> 2
+            DailyListeningTotal(dayEpochMs = dayMs(3), totalListenedMs = 600_000L, playCount = 2)     // 16% -> 1
+        )
+        val streak = ListeningStreak(
+            currentStreakDays = 4,
+            longestStreakDays = 9,
+            activeDaysCount = 15,
+            isTodayActive = true
+        )
+
+        val mapped = CollectoStreakWidgetMapper.map(
+            dailyTotals = dailyTotals,
+            streak = streak,
+            today = today,
+            zoneId = zone
+        )
+
+        assertEquals(4, mapped.currentStreakDays)
+        assertEquals(9, mapped.longestStreakDays)
+        assertTrue(mapped.isTodayActive)
+        assertEquals(4, mapped.activeDaysLast28)
+        assertEquals(28, mapped.days.size)
+        assertTrue(mapped.days.last().isToday)
+        assertFalse(mapped.days.first().isToday)
+        assertEquals(4, mapped.days[27].intensityLevel)
+        assertEquals(3, mapped.days[26].intensityLevel)
+        assertEquals(2, mapped.days[25].intensityLevel)
+        assertEquals(1, mapped.days[24].intensityLevel)
+        assertEquals(0, mapped.days[23].intensityLevel)
+    }
+
+    @Test
+    fun themeResolver_respectsAmoledLightDarkAndAccentSources() {
+        val amoled = CollectoWidgetThemeResolver.resolve(
+            appearance = AppearanceConfig(
+                accentSource = AccentSource.PRESET,
+                accentPreset = AccentPreset.AMBER
+            ),
+            themeMode = ThemeMode.AMOLED,
+            systemIsDark = false
+        )
+        assertTrue(amoled.isDark)
+        assertEquals(Color(0xFF000000), amoled.backgroundColor)
+        assertEquals(Color(AccentPreset.AMBER.darkArgb), amoled.accentColor)
+        assertEquals(5, amoled.heatmapRamp.size)
+
+        val lightDynamic = CollectoWidgetThemeResolver.resolve(
+            appearance = AppearanceConfig(accentSource = AccentSource.DYNAMIC_ARTWORK),
+            themeMode = ThemeMode.LIGHT,
+            systemIsDark = true,
+            dynamicArtworkColor = Color(0xFF1A237E)
+        )
+        assertFalse(lightDynamic.isDark)
+        assertEquals(Color(0xFF1A237E), lightDynamic.accentColor)
+        assertEquals(Color(0xFFFFFFFF), lightDynamic.onAccentColor)
+
+        val darkMaterialYou = CollectoWidgetThemeResolver.resolve(
+            appearance = AppearanceConfig(accentSource = AccentSource.MATERIAL_YOU),
+            themeMode = ThemeMode.DARK,
+            systemIsDark = false,
+            materialYouAccent = Color(0xFFB3E5FC)
+        )
+        assertTrue(darkMaterialYou.isDark)
+        assertEquals(Color(0xFFB3E5FC), darkMaterialYou.accentColor)
+        assertEquals(Color(0xFF0B1120), darkMaterialYou.onAccentColor)
+    }
 }

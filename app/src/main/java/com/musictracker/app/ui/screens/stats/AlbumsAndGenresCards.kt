@@ -59,9 +59,10 @@ import com.musictracker.app.ui.components.content.ArtworkThumbnail
 import com.musictracker.app.ui.components.content.EmptyStateView
 import com.musictracker.app.ui.components.content.StandardMaterialCard
 import com.musictracker.app.ui.theme.LiquidGlassColorPalette
-import com.musictracker.app.ui.theme.LiquidGlassMotion
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
+import com.musictracker.app.ui.theme.fluidSpring
+import com.musictracker.app.ui.theme.rememberEffectiveMotionFeel
 import com.musictracker.app.ui.theme.withTabularNumerals
 import java.io.File
 import kotlin.math.PI
@@ -137,10 +138,10 @@ private fun TopAlbumRow(
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
-    val accessibility = LiquidGlassTheme.accessibility
+    val feel = rememberEffectiveMotionFeel()
     val animatedRatio by animateFloatAsState(
         targetValue = relativeRatio,
-        animationSpec = LiquidGlassMotion.fluidSpec(accessibility.reduceMotion),
+        animationSpec = fluidSpring(feel),
         label = "album_bar_ratio"
     )
 
@@ -312,7 +313,7 @@ fun GenresBreakdownCard(
     }
 
     val colors = LiquidGlassTheme.colors
-    val accessibility = LiquidGlassTheme.accessibility
+    val feel = rememberEffectiveMotionFeel()
     val palette = remember(colors) { genreJewelPalette(colors) }
 
     val totalMs = remember(genres) {
@@ -334,7 +335,7 @@ fun GenresBreakdownCard(
                 .coerceIn(0.04f, 1f)
             val animatedRatio by animateFloatAsState(
                 targetValue = ratio,
-                animationSpec = LiquidGlassMotion.fluidSpec(accessibility.reduceMotion),
+                animationSpec = fluidSpring(feel),
                 label = "genre_bar_ratio_$index"
             )
             val accentColor = palette[index % palette.size]

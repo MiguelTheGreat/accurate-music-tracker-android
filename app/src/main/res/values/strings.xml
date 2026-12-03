@@ -4,4 +4,6 @@
     <string name="notification_listener_label">Collecto Session Listener</string>
     <string name="widget_label">Collecto</string>
     <string name="widget_description">Live Now Tracking session and your weekly #1 artist.</string>
+    <string name="streak_widget_label">Collecto Streak</string>
+    <string name="streak_widget_description">Your daily listening streak and 28-day activity heatmap.</string>
 </resources>

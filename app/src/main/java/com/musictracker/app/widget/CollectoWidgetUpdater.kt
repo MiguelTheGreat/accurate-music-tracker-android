@@ -11,11 +11,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Event-driven, coalesced widget refresh coordinator for [CollectoGlanceWidget].
+ * Event-driven, coalesced widget refresh coordinator for [CollectoGlanceWidget]
+ * and [CollectoStreakWidget].
  *
  * - Zero periodic polling timers.
- * - Coalesces rapid playback/DB state changes with a short debounce (~300ms).
- * - Checks whether any Collecto widget instance is actually pinned before calling `updateAll`
+ * - Coalesces rapid playback/DB/appearance changes with a short debounce (~300ms).
+ * - Checks whether any instance of each widget is actually pinned before calling `updateAll`
  *   so there is zero widget work when no widget is placed on the home screen.
  * - Wrapped in `runCatching` so Robolectric/JVM environments without AppWidgetManager never fail.
  */
@@ -36,11 +37,20 @@ class CollectoWidgetUpdater(
                 if (debounceMs > 0L) {
                     delay(debounceMs)
                 }
+                val manager = runCatching { GlanceAppWidgetManager(appContext) }.getOrNull()
+                    ?: return@launch
+
                 runCatching {
-                    val manager = GlanceAppWidgetManager(appContext)
-                    val ids = manager.getGlanceIds(CollectoGlanceWidget::class.java)
-                    if (ids.isNotEmpty()) {
+                    val mainIds = manager.getGlanceIds(CollectoGlanceWidget::class.java)
+                    if (mainIds.isNotEmpty()) {
                         CollectoGlanceWidget().updateAll(appContext)
+                    }
+                }
+
+                runCatching {
+                    val streakIds = manager.getGlanceIds(CollectoStreakWidget::class.java)
+                    if (streakIds.isNotEmpty()) {
+                        CollectoStreakWidget().updateAll(appContext)
                     }
                 }
             }

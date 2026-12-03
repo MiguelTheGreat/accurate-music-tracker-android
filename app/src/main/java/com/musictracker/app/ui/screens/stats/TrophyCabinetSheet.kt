@@ -46,6 +46,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,9 +69,13 @@ import com.musictracker.app.ui.components.glass.LiquidGlassSheet
 import com.musictracker.app.ui.components.glass.liquidBounce
 import com.musictracker.app.ui.components.glass.liquidMaterialize
 import com.musictracker.app.ui.components.glass.touchPointIllumination
+import com.musictracker.app.ui.components.motion.tactileShimmerFlash
+import com.musictracker.app.ui.theme.CollectoHapticKind
 import com.musictracker.app.ui.theme.LiquidGlassMotion
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
+import com.musictracker.app.ui.theme.rememberCollectoHaptic
+import com.musictracker.app.ui.theme.rememberEffectiveMotionFeel
 import com.musictracker.app.ui.theme.withTabularNumerals
 import kotlinx.coroutines.delay
 
@@ -228,6 +233,7 @@ private fun TrophyCategoryPill(
 ) {
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
+    val haptic = rememberCollectoHaptic()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
@@ -255,7 +261,10 @@ private fun TrophyCategoryPill(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    haptic(CollectoHapticKind.TICK)
+                    onClick()
+                }
             )
             .padding(horizontal = 8.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
@@ -280,14 +289,16 @@ private fun TrophyBadgeRow(
     onToggleExpand: () -> Unit
 ) {
     val colors = LiquidGlassTheme.colors
-    val accessibility = LiquidGlassTheme.accessibility
+    val feel = rememberEffectiveMotionFeel()
+    val haptic = rememberCollectoHaptic()
     val accentColor = milestoneAccentColor(milestone.type)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    var shimmerTrigger by remember { mutableIntStateOf(0) }
 
     val ringProgress = milestone.progressFraction.coerceIn(0f, 1f)
 
-    val cardShape = RoundedCornerShape(20.dp)
+    val cardShape = RoundedCornerShape(18.dp)
     val borderColor = if (milestone.unlocked) {
         accentColor.copy(alpha = if (colors.isDark) 0.34f else 0.28f)
     } else {
@@ -298,6 +309,7 @@ private fun TrophyBadgeRow(
         modifier = Modifier
             .fillMaxWidth()
             .liquidBounce(pressed = pressed, shape = cardShape)
+            .tactileShimmerFlash(shimmerTrigger, accentColor, cardShape)
             .clip(cardShape)
             .background(colors.standardCardFill)
             .then(
@@ -318,7 +330,11 @@ private fun TrophyBadgeRow(
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onToggleExpand
+                onClick = {
+                    haptic(CollectoHapticKind.POP)
+                    shimmerTrigger++
+                    onToggleExpand()
+                }
             )
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
@@ -429,6 +445,7 @@ private fun TrophyBadgeRow(
             )
         }
 
+        val accessibility = LiquidGlassTheme.accessibility
         AnimatedVisibility(
             visible = expanded,
             enter = expandVertically(

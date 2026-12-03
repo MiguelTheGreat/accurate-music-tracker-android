@@ -1,5 +1,11 @@
 package com.musictracker.app.ui.screens.stats
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -59,7 +66,12 @@ import com.musictracker.app.ui.components.content.ArtworkThumbnail
 import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.content.StandardMaterialCard
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
+import com.musictracker.app.ui.theme.CollectoHapticKind
 import com.musictracker.app.ui.theme.LiquidGlassTheme
+import com.musictracker.app.ui.theme.calmCrossfadeMs
+import com.musictracker.app.ui.theme.rememberCollectoHaptic
+import com.musictracker.app.ui.theme.rememberEffectiveMotionFeel
+import com.musictracker.app.ui.theme.tactileSpring
 import com.musictracker.app.ui.theme.withTabularNumerals
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -94,6 +106,8 @@ fun ActivityCalendarSheet(
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
+    val feel = rememberEffectiveMotionFeel()
+    val haptic = rememberCollectoHaptic()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val zoneId = remember { ZoneId.systemDefault() }
     val today = remember(zoneId) { LocalDate.now(zoneId) }
@@ -249,6 +263,7 @@ fun ActivityCalendarSheet(
                                     shape = CircleShape
                                 )
                                 .clickable {
+                                    haptic(CollectoHapticKind.TICK)
                                     activeJumpRange = label
                                     coroutineScope.launch {
                                         rowState.animateScrollToItem(targetIndex)
@@ -356,9 +371,18 @@ fun ActivityCalendarSheet(
                                         else -> colors.accentBlue
                                     }
                                     val isSelected = selectedDate == date
+                                    val cellScale by animateFloatAsState(
+                                        targetValue = if (isSelected) 1.12f else 1f,
+                                        animationSpec = tactileSpring(feel),
+                                        label = "calendar_cell_scale_${date.toEpochDay()}"
+                                    )
                                     Box(
                                         modifier = Modifier
                                             .size(CELL_SIZE)
+                                            .graphicsLayer {
+                                                scaleX = cellScale
+                                                scaleY = cellScale
+                                            }
                                             .clip(CELL_SHAPE)
                                             .background(cellColor)
                                             .then(
@@ -373,6 +397,7 @@ fun ActivityCalendarSheet(
                                             .then(
                                                 if (!isFuture) {
                                                     Modifier.clickable {
+                                                        haptic(CollectoHapticKind.TICK)
                                                         val startMs = date.atStartOfDay(zoneId).toInstant().toEpochMilli()
                                                         val endMs = date.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
                                                         onSelectDay(startMs, endMs)
@@ -456,23 +481,33 @@ fun ActivityCalendarSheet(
                             }
                         }
                     } else {
-                        val dayTotal = totalsByDate[selectedDate]
                         item(key = "selected_day_header") {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = SelectedDayDateFormatter.format(selectedDate),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = colors.labelPrimary
-                                )
-                                Text(
-                                    text = if (dayTotal != null && dayTotal.playCount > 0) {
-                                        "${formatSummaryDuration(dayTotal.totalListenedMs)} · ${dayTotal.playCount} plays"
-                                    } else {
-                                        "No listening logged on this day"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                                    color = colors.labelSecondary
-                                )
+                            val crossfadeMs = calmCrossfadeMs(feel)
+                            AnimatedContent(
+                                targetState = selectedDate,
+                                transitionSpec = {
+                                    fadeIn(animationSpec = tween(durationMillis = crossfadeMs)) togetherWith
+                                        fadeOut(animationSpec = tween(durationMillis = crossfadeMs))
+                                },
+                                label = "selected_day_header_crossfade"
+                            ) { targetDate ->
+                                val dayTotal = totalsByDate[targetDate]
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = SelectedDayDateFormatter.format(targetDate),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colors.labelPrimary
+                                    )
+                                    Text(
+                                        text = if (dayTotal != null && dayTotal.playCount > 0) {
+                                            "${formatSummaryDuration(dayTotal.totalListenedMs)} · ${dayTotal.playCount} plays"
+                                        } else {
+                                            "No listening logged on this day"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                        color = colors.labelSecondary
+                                    )
+                                }
                             }
                         }
 
