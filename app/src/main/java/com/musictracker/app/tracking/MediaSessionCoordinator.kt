@@ -791,7 +791,7 @@ class MediaSessionCoordinator(
     }
 
     private fun NowTrackingState?.toWidgetSignature(): WidgetTrackingSignature {
-        val isActive = this != null && isPlaying && !isDebouncing
+        val isActive = this != null && isPlaying
         return if (isActive) {
             WidgetTrackingSignature(
                 isActivelyPlaying = true,

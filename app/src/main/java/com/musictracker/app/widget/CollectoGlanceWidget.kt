@@ -3,6 +3,12 @@ package com.musictracker.app.widget
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
@@ -97,8 +103,21 @@ class CollectoGlanceWidget : GlanceAppWidget() {
     override val stateDefinition: GlanceStateDefinition<*> = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = loadSnapshot(context.applicationContext)
+        val appContext = context.applicationContext
+        val initialSnapshot = loadSnapshot(appContext)
+        val refreshFlow = (appContext as? MusicTrackerApplication)?.appContainer?.widgetUpdater?.refreshRevision
         provideContent {
+            val revision = if (refreshFlow != null) {
+                refreshFlow.collectAsState().value
+            } else {
+                0L
+            }
+            var snapshot by remember { mutableStateOf(initialSnapshot) }
+            LaunchedEffect(revision) {
+                if (revision > 0L) {
+                    snapshot = loadSnapshot(appContext)
+                }
+            }
             val prefs = currentState<Preferences>()
             val listMode = WidgetListMode.fromStorageValue(prefs[KeyListMode])
             val size = LocalSize.current
@@ -182,7 +201,7 @@ class CollectoGlanceWidget : GlanceAppWidget() {
                     zoneId = ZoneId.systemDefault()
                 )
 
-                val heroArtFile: File? = if (live != null && live.isPlaying && !live.isDebouncing) {
+                val heroArtFile: File? = if (live != null && live.isPlaying) {
                     val dedupKey = MusicMetadataNormalizer.buildDedupKey(
                         normalizedArtist = live.normalizedArtist.ifBlank { live.rawArtist },
                         normalizedTitle = live.normalizedTitle.ifBlank { live.rawTitle }
@@ -299,8 +318,9 @@ class CollectoGlanceWidget : GlanceAppWidget() {
     }
 }
 
-private fun openRouteAction(route: String) = actionStartActivity<MainActivity>(
-    actionParametersOf(RouteParamKey to route)
+@Composable
+private fun openRouteAction(route: String) = androidx.glance.appwidget.action.actionStartActivity(
+    CollectoWidgetRoutes.buildLaunchIntent(androidx.glance.LocalContext.current, route)
 )
 
 @Composable

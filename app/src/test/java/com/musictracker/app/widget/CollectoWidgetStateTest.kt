@@ -54,20 +54,20 @@ class CollectoWidgetStateTest {
     }
 
     @Test
-    fun map_whenDebouncingWithWeeklyData_fallsBackToWeeklyTopArtist() {
+    fun map_whenDebouncingWithWeeklyData_showsNowTrackingImmediately() {
         val state = CollectoWidgetStateMapper.map(
             nowTracking = sampleNowTracking(isPlaying = true, isDebouncing = true),
             topArtist = weeklyArtist,
             weeklySummary = weeklySummary,
-            artworkPath = "/data/artwork/artists/daft.webp"
+            artworkPath = "/data/artwork/tracks/daft.webp"
         )
 
         assertEquals(
-            CollectoWidgetState.WeeklyTopArtist(
-                artistName = "Daft Punk",
-                weeklyDurationFormatted = "2h 14m",
-                weeklyPlayCount = 31,
-                artworkPath = "/data/artwork/artists/daft.webp"
+            CollectoWidgetState.NowTracking(
+                title = "Instant Crush",
+                artist = "Daft Punk",
+                sourceApp = "YouTube Music",
+                artworkPath = "/data/artwork/tracks/daft.webp"
             ),
             state
         )

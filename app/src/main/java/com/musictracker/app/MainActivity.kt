@@ -149,7 +149,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        val openRoute = intent?.getStringExtra(WeeklyDigestWorker.EXTRA_OPEN_ROUTE)?.trim()
+        val uriRoute = intent?.data
+            ?.takeIf { it.scheme == "collecto" && it.host == "widget" }
+            ?.lastPathSegment
+            ?.trim()
+        val openRoute = intent?.getStringExtra(WeeklyDigestWorker.EXTRA_OPEN_ROUTE)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: uriRoute
         if (!openRoute.isNullOrBlank()) {
             pendingOpenRoute.value = openRoute
         }

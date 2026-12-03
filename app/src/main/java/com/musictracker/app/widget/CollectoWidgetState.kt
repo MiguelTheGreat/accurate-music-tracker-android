@@ -84,7 +84,7 @@ object CollectoWidgetStateMapper {
         weeklySummary: ListeningSummary,
         artworkPath: String?
     ): CollectoWidgetState {
-        if (nowTracking != null && nowTracking.isPlaying && !nowTracking.isDebouncing) {
+        if (nowTracking != null && nowTracking.isPlaying) {
             val title = nowTracking.normalizedTitle.ifBlank { nowTracking.rawTitle }.ifBlank { "Unknown Track" }
             val artist = nowTracking.normalizedArtist.ifBlank { nowTracking.rawArtist }.ifBlank { "Unknown Artist" }
             return CollectoWidgetState.NowTracking(

@@ -2,6 +2,12 @@ package com.musictracker.app.widget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,8 +67,21 @@ class CollectoStreakWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = loadSnapshot(context.applicationContext)
+        val appContext = context.applicationContext
+        val initialSnapshot = loadSnapshot(appContext)
+        val refreshFlow = (appContext as? MusicTrackerApplication)?.appContainer?.widgetUpdater?.refreshRevision
         provideContent {
+            val revision = if (refreshFlow != null) {
+                refreshFlow.collectAsState().value
+            } else {
+                0L
+            }
+            var snapshot by remember { mutableStateOf(initialSnapshot) }
+            LaunchedEffect(revision) {
+                if (revision > 0L) {
+                    snapshot = loadSnapshot(appContext)
+                }
+            }
             val size = LocalSize.current
             val tier = CollectoWidgetLayoutResolver.resolveStreak(size.width.value)
             CollectoStreakWidgetContent(
@@ -122,6 +141,26 @@ class CollectoStreakWidget : GlanceAppWidget() {
                     zoneId = zoneId
                 )
 
+                val dynamicArtworkColor = if (appearance.accentSource == AccentSource.DYNAMIC_ARTWORK) {
+                    val live = appContainer.playSessionEngine.nowTracking.value
+                    val artFile = if (live != null && live.isPlaying) {
+                        val dedupKey = com.musictracker.app.domain.normalization.MusicMetadataNormalizer.buildDedupKey(
+                            normalizedArtist = live.normalizedArtist.ifBlank { live.rawArtist },
+                            normalizedTitle = live.normalizedTitle.ifBlank { live.rawTitle }
+                        )
+                        appContainer.artworkRepository.getCachedTrackArtworkFile(dedupKey)
+                    } else {
+                        null
+                    }
+                    val bmp = WidgetBitmapDecoder.decodeThumbnail(artFile, maxPx = 64)
+                    try {
+                        CollectoWidgetThemeResolver.extractDynamicArtworkColor(bmp, resolvedDark)
+                    } finally {
+                        bmp?.recycle()
+                    }
+                } else {
+                    null
+                }
                 val materialYouAccent = if (appearance.accentSource == AccentSource.MATERIAL_YOU) {
                     CollectoWidgetThemeResolver.resolveMaterialYouAccent(appContext, resolvedDark)
                 } else {
@@ -131,7 +170,7 @@ class CollectoStreakWidget : GlanceAppWidget() {
                     appearance = appearance,
                     themeMode = themeMode,
                     systemIsDark = systemIsDark,
-                    dynamicArtworkColor = null,
+                    dynamicArtworkColor = dynamicArtworkColor,
                     materialYouAccent = materialYouAccent
                 )
 
@@ -149,8 +188,9 @@ private fun CollectoStreakWidgetContent(
     palette: CollectoWidgetPalette,
     tier: StreakWidgetTier
 ) {
-    val openCalendarAction = actionStartActivity<MainActivity>(
-        actionParametersOf(CalendarRouteParamKey to CollectoWidgetRoutes.ROUTE_CALENDAR)
+    val context = androidx.glance.LocalContext.current
+    val openCalendarAction = androidx.glance.appwidget.action.actionStartActivity(
+        CollectoWidgetRoutes.buildLaunchIntent(context, CollectoWidgetRoutes.ROUTE_CALENDAR)
     )
 
     Box(

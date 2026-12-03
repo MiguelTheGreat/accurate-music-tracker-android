@@ -29,6 +29,8 @@ class CollectoWidgetUpdater(
     private val appContext = context.applicationContext
     private val lock = Any()
     private var pendingJob: Job? = null
+    private val _refreshRevision = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val refreshRevision: kotlinx.coroutines.flow.StateFlow<Long> = _refreshRevision
 
     fun requestUpdate() {
         synchronized(lock) {
@@ -37,6 +39,7 @@ class CollectoWidgetUpdater(
                 if (debounceMs > 0L) {
                     delay(debounceMs)
                 }
+                _refreshRevision.value = _refreshRevision.value + 1L
                 val manager = runCatching { GlanceAppWidgetManager(appContext) }.getOrNull()
                     ?: return@launch
 
