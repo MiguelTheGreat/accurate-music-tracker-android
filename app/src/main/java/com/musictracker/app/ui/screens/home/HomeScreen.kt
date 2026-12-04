@@ -569,7 +569,13 @@ private fun NowTrackingGlassCard(
     val accessibility = LiquidGlassTheme.accessibility
     val collectoHaptic = rememberCollectoHaptic()
 
-    if (nowTracking == null) {
+    val isStalePreSync = nowTracking != null &&
+        nowTracking.isPlaying &&
+        nowTracking.segmentStartElapsedMs != null &&
+        (clock.elapsedRealtimeMs() - nowTracking.segmentStartElapsedMs) >
+        maxOf(if (nowTracking.durationMs > 0L) nowTracking.durationMs + 60_000L else 0L, 15L * 60L * 1_000L)
+
+    if (nowTracking == null || isStalePreSync) {
         val singleApp = quickLaunchApps.singleOrNull()
         val cardInteractionSource = remember { MutableInteractionSource() }
         val cardPressed by cardInteractionSource.collectIsPressedAsState()
