@@ -931,32 +931,62 @@ private fun NowTrackingPlayPauseButton(
     modifier: Modifier = Modifier
 ) {
     val collectoHaptic = rememberCollectoHaptic()
+    val motionFeel = rememberEffectiveMotionFeel()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
-    Box(
+    // Optimistic state so tapping Play/Pause responds at 0ms while the player IPC settles.
+    var optimisticPlaying by remember(isPlaying) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(optimisticPlaying) {
+        if (optimisticPlaying != null) {
+            delay(1_500L)
+            optimisticPlaying = null
+        }
+    }
+    val displayedPlaying = optimisticPlaying ?: isPlaying
+
+    LiquidGlassSurface(
         modifier = modifier
             .size(size)
             .liquidBounce(pressed = pressed, shape = CircleShape)
-            .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.22f))
-            .border(1.dp, Color.White.copy(alpha = 0.34f), CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = {
                     collectoHaptic(CollectoHapticKind.POP)
+                    optimisticPlaying = !displayedPlaying
                     onClick()
                 }
             ),
-        contentAlignment = Alignment.Center
+        variant = LiquidGlassVariant.Clear,
+        shape = CircleShape,
+        interactive = true,
+        contentPadding = PaddingValues(0.dp)
     ) {
-        Icon(
-            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-            contentDescription = if (isPlaying) "Pause playback" else "Resume playback",
-            tint = Color.White,
-            modifier = Modifier.size(size * 0.54f)
-        )
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            AnimatedContent(
+                targetState = displayedPlaying,
+                transitionSpec = {
+                    val duration = if (motionFeel == MotionFeel.REDUCED) 0 else 160
+                    (fadeIn(tween(duration)) + scaleIn(initialScale = 0.78f, animationSpec = tween(duration)))
+                        .togetherWith(
+                            fadeOut(tween(duration)) +
+                                androidx.compose.animation.scaleOut(targetScale = 0.78f, animationSpec = tween(duration))
+                        )
+                },
+                label = "now_tracking_play_pause_icon"
+            ) { playing ->
+                Icon(
+                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (playing) "Pause playback" else "Resume playback",
+                    tint = Color.White,
+                    modifier = Modifier.size(size * 0.56f)
+                )
+            }
+        }
     }
 }
 

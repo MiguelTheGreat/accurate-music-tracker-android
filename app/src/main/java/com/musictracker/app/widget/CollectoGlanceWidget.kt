@@ -677,20 +677,17 @@ private fun HeroHeaderRow(
 private fun PlayPauseButton(palette: CollectoWidgetPalette) {
     Box(
         modifier = GlanceModifier
-            .size(32.dp)
-            .cornerRadius(16.dp)
+            .size(34.dp)
+            .cornerRadius(17.dp)
             .background(ColorProvider(palette.accentColor))
             .clickable(actionRunCallback<ToggleWidgetPlayPauseAction>()),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = "⏸",
-            style = TextStyle(
-                color = ColorProvider(palette.onAccentColor),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            ),
-            maxLines = 1
+        Image(
+            provider = ImageProvider(com.musictracker.app.R.drawable.ic_widget_pause),
+            contentDescription = "Pause playback",
+            colorFilter = androidx.glance.ColorFilter.tint(ColorProvider(palette.onAccentColor)),
+            modifier = GlanceModifier.size(18.dp)
         )
     }
 }
