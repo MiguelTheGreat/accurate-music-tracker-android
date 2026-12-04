@@ -1,28 +1,21 @@
 package com.musictracker.app.ui.components.glass
 
 import android.view.HapticFeedbackConstants
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -51,7 +44,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -69,6 +61,8 @@ import com.musictracker.app.ui.theme.LiquidGlassMotion
 import com.musictracker.app.ui.theme.LiquidGlassOpticsTokens
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
+import com.musictracker.app.ui.theme.fluidSpring
+import com.musictracker.app.ui.theme.rememberEffectiveMotionFeel
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -173,19 +167,22 @@ fun LiquidGlassNavBar(
     var dragPosition by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
     var dragHoveredIndex by remember { mutableIntStateOf(selectedIndex) }
 
-    val barHeight by animateDpAsState(
-        targetValue = if (effectiveMinimized) {
-            LiquidGlassMetrics.NavBarMinimizedHeight
+    val motionFeel = rememberEffectiveMotionFeel()
+    val minimizeProgress by animateFloatAsState(
+        targetValue = if (effectiveMinimized) 1f else 0f,
+        animationSpec = if (accessibility.reduceMotion) {
+            LiquidGlassMotion.ReducedMotionSpec
         } else {
-            LiquidGlassMetrics.NavBarHeight
+            fluidSpring(motionFeel)
         },
-        label = "nav_bar_height"
+        label = "nav_minimize_progress"
     )
-
-    val tabWidth by animateDpAsState(
-        targetValue = if (effectiveMinimized) 64.dp else 88.dp,
-        label = "nav_tab_width"
+    val barHeight = androidx.compose.ui.unit.lerp(
+        LiquidGlassMetrics.NavBarHeight,
+        LiquidGlassMetrics.NavBarMinimizedHeight,
+        minimizeProgress
     )
+    val tabWidth = androidx.compose.ui.unit.lerp(88.dp, 64.dp, minimizeProgress)
     val tabGap = NavBarTabGap
 
     // Keep latest values accessible inside long-lived pointerInput without restarting mid-gesture.
@@ -506,7 +503,7 @@ fun LiquidGlassNavBar(
                         modifier = Modifier
                             .testTag(item.testTag)
                             .width(tabWidth)
-                            .defaultMinSize(minHeight = 48.dp)
+                            .fillMaxHeight()
                             .clip(LiquidGlassShapes.Capsule)
                             .selectable(
                                 selected = selected,
@@ -518,32 +515,40 @@ fun LiquidGlassNavBar(
                             .graphicsLayer {
                                 scaleX = itemScale
                                 scaleY = itemScale
-                            }
-                            .padding(vertical = 6.dp),
+                            },
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = if (isHighlighted) item.selectedIcon else item.icon,
                                 contentDescription = item.label,
                                 tint = contentTint,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        translationY = androidx.compose.ui.util.lerp(
+                                            -7.dp.toPx(),
+                                            0f,
+                                            minimizeProgress
+                                        )
+                                    }
+                                    .size(22.dp)
                             )
-                            AnimatedVisibility(
-                                visible = !effectiveMinimized,
-                                enter = fadeIn(),
-                                exit = fadeOut()
-                            ) {
+                            val labelAlpha = (1f - minimizeProgress * 1.45f).coerceIn(0f, 1f)
+                            if (labelAlpha > 0.01f) {
                                 Text(
                                     text = item.label,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = contentTint,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = 2.dp)
+                                    modifier = Modifier.graphicsLayer {
+                                        alpha = labelAlpha
+                                        translationY = androidx.compose.ui.util.lerp(
+                                            12.dp.toPx(),
+                                            18.dp.toPx(),
+                                            minimizeProgress
+                                        )
+                                    }
                                 )
                             }
                         }

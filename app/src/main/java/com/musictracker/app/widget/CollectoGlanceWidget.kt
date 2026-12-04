@@ -90,6 +90,22 @@ class ToggleWidgetListModeAction : ActionCallback {
 }
 
 /**
+ * Interactive action callback that toggles play/pause on the currently active media session
+ * and requests a widget refresh.
+ */
+class ToggleWidgetPlayPauseAction : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters
+    ) {
+        val appContainer = (context.applicationContext as? MusicTrackerApplication)?.appContainer
+        appContainer?.mediaSessionCoordinator?.togglePlayPause()
+        appContainer?.widgetUpdater?.requestUpdate()
+    }
+}
+
+/**
  * OEM-agnostic, appearance-synced Jetpack Glance home screen widget for Collecto.
  *
  * Adapts across four responsive layout tiers (`SLIM`, `COMPACT`, `MEDIUM`, `LARGE`) via
@@ -418,6 +434,10 @@ private fun SlimWidgetLayout(
                 maxLines = 1
             )
         }
+        if (state is CollectoWidgetState.NowTracking) {
+            Spacer(modifier = GlanceModifier.width(8.dp))
+            PlayPauseButton(palette = palette)
+        }
     }
 }
 
@@ -444,6 +464,10 @@ private fun CompactWidgetLayout(
                 Spacer(modifier = GlanceModifier.width(8.dp))
             }
             StatusPill(text = statusBadgeText(state, compact = true), palette = palette)
+            if (showFooter && state is CollectoWidgetState.NowTracking) {
+                Spacer(modifier = GlanceModifier.defaultWeight())
+                PlayPauseButton(palette = palette)
+            }
         }
         Spacer(modifier = GlanceModifier.height(8.dp))
         Text(
@@ -642,6 +666,32 @@ private fun HeroHeaderRow(
                 maxLines = 1
             )
         }
+        if (state is CollectoWidgetState.NowTracking) {
+            Spacer(modifier = GlanceModifier.width(8.dp))
+            PlayPauseButton(palette = palette)
+        }
+    }
+}
+
+@Composable
+private fun PlayPauseButton(palette: CollectoWidgetPalette) {
+    Box(
+        modifier = GlanceModifier
+            .size(32.dp)
+            .cornerRadius(16.dp)
+            .background(ColorProvider(palette.accentColor))
+            .clickable(actionRunCallback<ToggleWidgetPlayPauseAction>()),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "⏸",
+            style = TextStyle(
+                color = ColorProvider(palette.onAccentColor),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            ),
+            maxLines = 1
+        )
     }
 }
 

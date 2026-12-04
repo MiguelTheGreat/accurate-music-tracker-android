@@ -47,6 +47,8 @@ interface TrackedMediaController {
     val currentPlaybackState: PlaybackStateSnapshot?
     fun registerCallback(listener: Listener)
     fun unregisterCallback()
+    fun play(): Boolean = false
+    fun pause(): Boolean = false
 
     interface Listener {
         fun onMetadataChanged(metadata: MediaMetadataSnapshot?)
@@ -113,6 +115,12 @@ class AndroidMediaControllerAdapter(
             controller.unregisterCallback(callback)
         }
     }
+
+    override fun play(): Boolean =
+        runCatching { controller.transportControls.play(); true }.getOrDefault(false)
+
+    override fun pause(): Boolean =
+        runCatching { controller.transportControls.pause(); true }.getOrDefault(false)
 }
 
 internal const val METADATA_KEY_ADVERTISEMENT = "android.media.metadata.ADVERTISEMENT"
@@ -385,6 +393,17 @@ class MediaSessionCoordinator(
 
     fun isPackageTracked(packageName: String): Boolean = synchronized(stateLock) {
         packageName in allowedPackages
+    }
+
+    fun togglePlayPause(): Boolean = synchronized(stateLock) {
+        val entry = focusedTokenId?.let { attachedControllers[it] }
+            ?: playSessionEngine.nowTracking.value?.sourcePackage?.let { pkg ->
+                attachedControllers.values.firstOrNull { it.controller.packageName == pkg }
+            }
+            ?: return false
+        val isCurrentlyPlaying = entry.cachedState?.status == PlaybackStatus.PLAYING ||
+            (playSessionEngine.nowTracking.value?.isPlaying == true)
+        if (isCurrentlyPlaying) entry.controller.pause() else entry.controller.play()
     }
 
     private fun updateSuggestedPlayerLocked(controllers: List<TrackedMediaController>) {

@@ -1,5 +1,6 @@
 package com.musictracker.app.ui.screens.home
 
+import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -11,6 +12,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -99,6 +104,7 @@ import com.musictracker.app.ui.components.glass.LiquidGlassChip
 import com.musictracker.app.ui.components.glass.LiquidGlassSurface
 import com.musictracker.app.ui.components.glass.LiquidGlassVariant
 import com.musictracker.app.ui.components.glass.estimateColorLuminance
+import com.musictracker.app.ui.components.glass.liquidBounce
 import com.musictracker.app.ui.components.motion.FidgetSpinArtwork
 import com.musictracker.app.ui.components.motion.LiveEqualizerBars
 import com.musictracker.app.ui.components.motion.RollingNumberText
@@ -174,6 +180,14 @@ fun HomeRoute(
         onUnlockFullHistory = viewModel::unlockFullHistory,
         onCollapseHistory = viewModel::collapseHistory,
         onOpenDiscover = { showRecommendations = true },
+        onTogglePlayPause = viewModel::onTogglePlayPause,
+        onLaunchMusicApp = { pkg ->
+            runCatching {
+                context.packageManager.getLaunchIntentForPackage(pkg)
+                    ?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+                    ?.let { context.startActivity(it) }
+            }
+        },
         showReconnectBanner = showReconnectBanner,
         onReconnectTracking = {
             com.musictracker.app.tracking.MusicNotificationListenerService.forceRebind(context)
@@ -224,6 +238,8 @@ fun HomeScreenContent(
     onUnlockFullHistory: () -> Unit = {},
     onCollapseHistory: () -> Unit = {},
     onOpenDiscover: () -> Unit = {},
+    onTogglePlayPause: () -> Unit = {},
+    onLaunchMusicApp: (String) -> Unit = {},
     showReconnectBanner: Boolean = false,
     onReconnectTracking: () -> Unit = {},
     onDismissReconnectBanner: () -> Unit = {},
@@ -376,6 +392,9 @@ fun HomeScreenContent(
                             nowTracking = uiState.nowTracking,
                             resolvedArtworkPath = uiState.nowTrackingArtworkPath,
                             clock = clock,
+                            quickLaunchApps = uiState.quickLaunchApps,
+                            onTogglePlayPause = onTogglePlayPause,
+                            onLaunchMusicApp = onLaunchMusicApp,
                             modifier = Modifier.testTag(TestTags.HOME_NOW_TRACKING_CARD)
                         )
                     }
@@ -541,48 +560,113 @@ private fun NowTrackingGlassCard(
     nowTracking: NowTrackingState?,
     resolvedArtworkPath: String?,
     clock: TrackerClock,
+    quickLaunchApps: List<QuickLaunchApp> = emptyList(),
+    onTogglePlayPause: () -> Unit = {},
+    onLaunchMusicApp: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
+    val collectoHaptic = rememberCollectoHaptic()
 
     if (nowTracking == null) {
+        val singleApp = quickLaunchApps.singleOrNull()
+        val cardInteractionSource = remember { MutableInteractionSource() }
+        val cardPressed by cardInteractionSource.collectIsPressedAsState()
+        val cardModifier = if (singleApp != null) {
+            modifier
+                .fillMaxWidth()
+                .liquidBounce(pressed = cardPressed, shape = LiquidGlassShapes.HeroCard)
+                .clip(LiquidGlassShapes.HeroCard)
+                .clickable(
+                    interactionSource = cardInteractionSource,
+                    indication = null,
+                    onClick = {
+                        collectoHaptic(CollectoHapticKind.POP)
+                        onLaunchMusicApp(singleApp.packageName)
+                    }
+                )
+        } else {
+            modifier.fillMaxWidth()
+        }
+
         LiquidGlassSurface(
-            modifier = modifier.fillMaxWidth(),
+            modifier = cardModifier,
             variant = LiquidGlassVariant.Regular,
             shape = LiquidGlassShapes.HeroCard,
             contentPadding = PaddingValues(20.dp)
         ) {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(LiquidGlassShapes.HeroInner)
-                        .background(colors.controlTrackFill),
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Headphones,
-                        contentDescription = null,
-                        tint = colors.labelSecondary,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(LiquidGlassShapes.HeroInner)
+                            .background(colors.controlTrackFill),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Headphones,
+                            contentDescription = null,
+                            tint = colors.labelSecondary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Nothing Playing",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.labelPrimary
+                        )
+                        Text(
+                            text = "Play music in YouTube Music or any allowed app to begin tracking.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.labelSecondary
+                        )
+                    }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Nothing Playing",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.labelPrimary
-                    )
-                    Text(
-                        text = "Play music in YouTube Music or any allowed app to begin tracking.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.labelSecondary
-                    )
+
+                if (singleApp != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(LiquidGlassShapes.Capsule)
+                            .background(colors.accentBlue.copy(alpha = 0.14f))
+                            .border(1.dp, colors.accentBlue.copy(alpha = 0.28f), LiquidGlassShapes.Capsule)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Open ${singleApp.appName} →",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.accentBlue,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else if (quickLaunchApps.size >= 2) {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(
+                            items = quickLaunchApps,
+                            key = { it.packageName }
+                        ) { app ->
+                            QuickLaunchAppPill(
+                                appName = app.appName,
+                                onClick = {
+                                    collectoHaptic(CollectoHapticKind.POP)
+                                    onLaunchMusicApp(app.packageName)
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -696,6 +780,12 @@ private fun NowTrackingGlassCard(
                             primaryColor = foregroundPrimary,
                             secondaryColor = foregroundSecondary
                         )
+
+                        NowTrackingPlayPauseButton(
+                            isPlaying = nowTracking.isPlaying,
+                            size = 38.dp,
+                            onClick = onTogglePlayPause
+                        )
                     }
 
                     if (nowTracking.durationMs > 0L) {
@@ -771,6 +861,12 @@ private fun NowTrackingGlassCard(
                             primaryColor = foregroundPrimary,
                             secondaryColor = foregroundSecondary
                         )
+
+                        NowTrackingPlayPauseButton(
+                            isPlaying = nowTracking.isPlaying,
+                            size = 38.dp,
+                            onClick = onTogglePlayPause
+                        )
                     }
                 }
             }
@@ -815,9 +911,85 @@ private fun NowTrackingGlassCard(
                         primaryColor = foregroundPrimary,
                         secondaryColor = foregroundSecondary
                     )
+
+                    NowTrackingPlayPauseButton(
+                        isPlaying = nowTracking.isPlaying,
+                        size = 34.dp,
+                        onClick = onTogglePlayPause
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NowTrackingPlayPauseButton(
+    isPlaying: Boolean,
+    size: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val collectoHaptic = rememberCollectoHaptic()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .liquidBounce(pressed = pressed, shape = CircleShape)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.22f))
+            .border(1.dp, Color.White.copy(alpha = 0.34f), CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    collectoHaptic(CollectoHapticKind.POP)
+                    onClick()
+                }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            contentDescription = if (isPlaying) "Pause playback" else "Resume playback",
+            tint = Color.White,
+            modifier = Modifier.size(size * 0.54f)
+        )
+    }
+}
+
+@Composable
+private fun QuickLaunchAppPill(
+    appName: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LiquidGlassTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    Box(
+        modifier = modifier
+            .liquidBounce(pressed = pressed, shape = LiquidGlassShapes.Capsule)
+            .clip(LiquidGlassShapes.Capsule)
+            .background(colors.accentBlue.copy(alpha = 0.14f))
+            .border(1.dp, colors.accentBlue.copy(alpha = 0.28f), LiquidGlassShapes.Capsule)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = appName,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.accentBlue,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

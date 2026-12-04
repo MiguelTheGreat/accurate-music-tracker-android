@@ -17,6 +17,7 @@ import com.musictracker.app.domain.tracking.PlaySessionEngine
 import com.musictracker.app.tracking.MusicNotificationListenerService
 import com.musictracker.app.tracking.SystemPermissionHelper
 import com.musictracker.app.ui.common.startOfTodayEpochMs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,9 +26,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.ZoneId
 
@@ -40,7 +43,8 @@ class HomeViewModel(
     private val zoneId: ZoneId = ZoneId.systemDefault(),
     private val artworkRepository: ArtworkRepository? = null,
     private val suggestedPlayerFlow: StateFlow<SuggestedPlayer?> = MutableStateFlow(null),
-    private val allowlistRepository: AllowlistRepository? = null
+    private val allowlistRepository: AllowlistRepository? = null,
+    private val onTogglePlayPauseAction: () -> Boolean = { false }
 ) : ViewModel() {
 
     private val isNotificationAccessGrantedFlow = MutableStateFlow(
@@ -92,6 +96,22 @@ class HomeViewModel(
     private val artworkRevisionFlow: Flow<Int> =
         artworkRepository?.artworkRevision ?: flowOf(0)
 
+    private val installedAllowedAppsFlow: Flow<List<QuickLaunchApp>> =
+        (allowlistRepository?.allowedPackages ?: flowOf(emptySet()))
+            .mapLatest { allowed ->
+                if (allowed.isEmpty()) {
+                    emptyList()
+                } else {
+                    withContext(Dispatchers.IO) {
+                        systemPermissionHelper.getInstalledLaunchableApps()
+                            .asSequence()
+                            .filter { it.packageName in allowed }
+                            .map { QuickLaunchApp(packageName = it.packageName, appName = it.appName) }
+                            .toList()
+                    }
+                }
+            }
+
     private val baseUiStateFlow: Flow<HomeUiState> = combine(
         playSessionEngine.nowTracking,
         todaySummaryFlow,
@@ -123,13 +143,22 @@ class HomeViewModel(
         baseUiStateFlow,
         recentAlbumsFlow,
         artworkRevisionFlow,
-        suggestedPlayerFlow
-    ) { state, recentAlbums, _, suggestedPlayer ->
+        suggestedPlayerFlow,
+        installedAllowedAppsFlow
+    ) { state, recentAlbums, _, suggestedPlayer, installedAllowedApps ->
+        val mostRecentPackage = state.recentHistory.firstOrNull()?.sourcePackage
+        val quickLaunchApps = installedAllowedApps
+            .sortedWith(
+                compareByDescending<QuickLaunchApp> { it.packageName == mostRecentPackage }
+                    .thenBy(String.CASE_INSENSITIVE_ORDER) { it.appName }
+            )
+            .take(MAX_QUICK_LAUNCH_APPS)
         val repo = artworkRepository
         if (repo == null) {
             state.copy(
                 suggestedPlayer = suggestedPlayer,
-                recentAlbums = recentAlbums
+                recentAlbums = recentAlbums,
+                quickLaunchApps = quickLaunchApps
             )
         } else {
             val nowTrackingPath = state.nowTracking?.let { now ->
@@ -162,6 +191,7 @@ class HomeViewModel(
             state.copy(
                 suggestedPlayer = suggestedPlayer,
                 recentAlbums = resolvedAlbums,
+                quickLaunchApps = quickLaunchApps,
                 nowTrackingArtworkPath = nowTrackingPath,
                 recentArtworkPaths = recentPaths
             )
@@ -286,10 +316,15 @@ class HomeViewModel(
         }
     }
 
+    fun onTogglePlayPause() {
+        onTogglePlayPauseAction()
+    }
+
     companion object {
         private const val INITIAL_RECENT_HISTORY_LIMIT = 10
         private const val FULL_HISTORY_LIMIT = 500
         private const val RECENT_ALBUMS_LIMIT = 10
+        private const val MAX_QUICK_LAUNCH_APPS = 4
 
         fun factory(appContainer: AppContainer): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
@@ -302,7 +337,8 @@ class HomeViewModel(
                         clock = appContainer.clock,
                         artworkRepository = appContainer.artworkRepository,
                         suggestedPlayerFlow = appContainer.mediaSessionCoordinator.suggestedPlayer,
-                        allowlistRepository = appContainer.allowlistRepository
+                        allowlistRepository = appContainer.allowlistRepository,
+                        onTogglePlayPauseAction = { appContainer.mediaSessionCoordinator.togglePlayPause() }
                     ) as T
                 }
             }
