@@ -41,9 +41,10 @@ compose.desktop {
     application {
         mainClass = "com.musictracker.desktop.MainKt"
         jvmArgs(
-            "-Xms16m",
-            "-Xmx128m",
-            "-XX:+UseSerialGC",
+            "-Xms32m",
+            "-Xmx256m",
+            "-XX:+UseG1GC",
+            "-XX:MaxGCPauseMillis=10",
             "-XX:+CompactStrings",
             "-Dfile.encoding=UTF-8"
         )

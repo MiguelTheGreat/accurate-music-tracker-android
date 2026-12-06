@@ -118,11 +118,11 @@ private fun launchCollectoDesktop(args: Array<String>) = application {
             title = "Collecto — Music Tracker",
             icon = windowIcon,
             undecorated = true,
-            transparent = true
+            transparent = false
         ) {
             window.minimumSize = Dimension(860, 600)
             val isMaximized = windowState.placement == WindowPlacement.Maximized
-            val windowShape = RoundedCornerShape(if (isMaximized) 0.dp else 16.dp)
+            val windowShape = RoundedCornerShape(0.dp)
             val isPlaying = !isPaused && nowTracking?.isPlaying == true
 
             CollectoDesktopTheme(
