@@ -22,3 +22,6 @@ local.properties
 *.aab
 *.ap_
 *.dex
+
+# Rust build artifacts
+native/win-smtc/target/
