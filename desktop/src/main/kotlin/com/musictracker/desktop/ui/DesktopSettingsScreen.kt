@@ -20,11 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -43,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import com.musictracker.desktop.data.DesktopThemeMode
 import com.musictracker.desktop.tracking.BrowserMediaGuard
 import com.musictracker.desktop.tracking.DesktopTrackingController
+import com.musictracker.desktop.ui.glass.DesktopGlassSurface
+import com.musictracker.desktop.ui.glass.DesktopGlassVariant
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
@@ -107,51 +107,62 @@ fun DesktopSettingsScreen(
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
-                    Button(
-                        onClick = {
+                    val canAdd = newAppInput.isNotBlank()
+                    DesktopGlassSurface(
+                        modifier = Modifier.clickable(enabled = canAdd) {
                             val trimmed = newAppInput.trim()
                             if (trimmed.isNotEmpty()) {
                                 controller.preferencesStore.update { it.copy(allowedApps = it.allowedApps + trimmed) }
                                 newAppInput = ""
                             }
                         },
-                        enabled = newAppInput.isNotBlank()
+                        shape = RoundedCornerShape(12.dp),
+                        tintColor = if (canAdd) colors.accent else null
                     ) {
-                        Text("Add")
+                        Text(
+                            text = "Add",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (canAdd) colors.labelPrimary else colors.labelTertiary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                        )
                     }
                 }
 
                 if (prefs.allowedApps.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (app in prefs.allowedApps.sorted()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(colors.standardCardElevatedFill)
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            DesktopGlassSurface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text(
-                                    text = "${BrowserMediaGuard.friendlyAppName(app)} ($app)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.labelPrimary
-                                )
-                                IconButton(
-                                    onClick = {
-                                        controller.preferencesStore.update {
-                                            it.copy(allowedApps = it.allowedApps - app)
-                                        }
-                                    },
-                                    modifier = Modifier.size(28.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Remove app",
-                                        tint = colors.labelSecondary,
-                                        modifier = Modifier.size(16.dp)
+                                    Text(
+                                        text = "${BrowserMediaGuard.friendlyAppName(app)} ($app)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.labelPrimary
                                     )
+                                    IconButton(
+                                        onClick = {
+                                            controller.preferencesStore.update {
+                                                it.copy(allowedApps = it.allowedApps - app)
+                                            }
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Remove app",
+                                            tint = colors.labelSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -212,23 +223,28 @@ fun DesktopSettingsScreen(
                     )
                     for ((mode, label) in modes) {
                         val selected = prefs.themeMode == mode
-                        Box(
+                        DesktopGlassSurface(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) colors.accent else colors.standardCardElevatedFill)
                                 .clickable {
                                     controller.preferencesStore.update { it.copy(themeMode = mode) }
-                                }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
+                                },
+                            shape = RoundedCornerShape(10.dp),
+                            tintColor = if (selected) colors.accent else null
                         ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) colors.onAccent else colors.labelSecondary
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) colors.accent else colors.labelSecondary
+                                )
+                            }
                         }
                     }
                 }
@@ -281,8 +297,8 @@ fun DesktopSettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedButton(
-                        onClick = {
+                    DesktopGlassSurface(
+                        modifier = Modifier.clickable {
                             val file = pickFile(save = true, title = "Export Collecto JSON", defaultName = "collecto-export.json")
                             if (file != null) {
                                 val count = runCatching { controller.database.exportToJson(file) }
@@ -291,13 +307,19 @@ fun DesktopSettingsScreen(
                                     onFailure = { "Export failed: ${it.message}" }
                                 )
                             }
-                        }
+                        },
+                        shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Export JSON")
+                        Text(
+                            text = "Export JSON",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.labelPrimary,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
                     }
 
-                    OutlinedButton(
-                        onClick = {
+                    DesktopGlassSurface(
+                        modifier = Modifier.clickable {
                             val file = pickFile(save = true, title = "Export Collecto CSV", defaultName = "collecto-export.csv")
                             if (file != null) {
                                 val count = runCatching { controller.database.exportToCsv(file) }
@@ -306,13 +328,19 @@ fun DesktopSettingsScreen(
                                     onFailure = { "Export failed: ${it.message}" }
                                 )
                             }
-                        }
+                        },
+                        shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Export CSV")
+                        Text(
+                            text = "Export CSV",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.labelPrimary,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
                     }
 
-                    OutlinedButton(
-                        onClick = {
+                    DesktopGlassSurface(
+                        modifier = Modifier.clickable {
                             val file = pickFile(save = false, title = "Import Collecto JSON", defaultName = null)
                             if (file != null) {
                                 val res = runCatching {
@@ -323,22 +351,36 @@ fun DesktopSettingsScreen(
                                     onFailure = { "Import failed: ${it.message}" }
                                 )
                             }
-                        }
+                        },
+                        shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Import JSON")
+                        Text(
+                            text = "Import JSON",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.labelPrimary,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
                     }
 
-                    Button(
-                        onClick = {
+                    DesktopGlassSurface(
+                        modifier = Modifier.clickable {
                             val result = controller.database.cleanInvalidOrDuplicateEvents()
                             dataStatus = if (result.hasChanges) {
                                 "Cleaned ${result.removedAdEvents} invalid/duplicate event(s) and ${result.removedAdTracks} track(s)."
                             } else {
                                 "Library is already clean — no invalid or duplicate records found."
                             }
-                        }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        tintColor = colors.accent
                     ) {
-                        Text("Clean Library")
+                        Text(
+                            text = "Clean Library",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.labelPrimary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
                     }
                 }
 
@@ -360,22 +402,25 @@ private fun SettingsCard(
     content: @Composable () -> Unit
 ) {
     val colors = DesktopTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.standardCardFill)
-            .border(1.dp, colors.standardCardBorder, RoundedCornerShape(18.dp))
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+    DesktopGlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        variant = DesktopGlassVariant.REGULAR
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.labelPrimary
-        )
-        content()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.labelPrimary
+            )
+            content()
+        }
     }
 }
 

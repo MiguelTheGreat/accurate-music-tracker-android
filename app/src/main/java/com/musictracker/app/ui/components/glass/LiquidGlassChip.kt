@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -22,8 +23,9 @@ import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 
 /**
- * Chrome-layer Liquid Glass pill chip (use strictly in floating chrome toolbars, never inside
- * dense content lists or nested inside another Liquid Glass container).
+ * Capsule frosted glass pill chip. Selected state renders as 22% Color-Tinted Glass
+ * (falling back to solid fill in Reduced Transparency / High Contrast), and nested chips
+ * inside glass cards or sheets automatically render as Lifted Nested Glass.
  */
 @Composable
 fun LiquidGlassChip(
@@ -31,18 +33,27 @@ fun LiquidGlassChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    leadingIcon: ImageVector? = null
+    leadingIcon: ImageVector? = null,
+    tintColor: Color? = null
 ) {
     val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val variant = if (selected) LiquidGlassVariant.Prominent else LiquidGlassVariant.Regular
-    val contentTint = if (selected) colors.onProminent else colors.labelPrimary
+    val resolvedTint = if (selected) (tintColor ?: colors.accentBlue) else tintColor
+    val isSolidSelected = selected && (accessibility.reduceTransparency || accessibility.highContrast)
+
+    val contentTint = when {
+        isSolidSelected -> colors.onProminent
+        selected -> if (colors.isDark) Color.White else colors.labelPrimary
+        else -> colors.labelPrimary
+    }
 
     LiquidGlassSurface(
         modifier = modifier
-            .liquidBounce(pressed = isPressed)
+            .liquidBounce(pressed = isPressed, shape = LiquidGlassShapes.Capsule)
             .selectable(
                 selected = selected,
                 interactionSource = interactionSource,
@@ -53,7 +64,8 @@ fun LiquidGlassChip(
         variant = variant,
         shape = LiquidGlassShapes.Capsule,
         interactive = true,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        tintColor = resolvedTint
     ) {
         Row(
             modifier = Modifier.align(Alignment.Center),

@@ -1,8 +1,6 @@
 package com.musictracker.desktop.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +35,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musictracker.app.domain.model.StatsTimeframe
 import com.musictracker.desktop.tracking.DesktopTrackingController
+import com.musictracker.desktop.ui.glass.DesktopGlassSurface
+import com.musictracker.desktop.ui.glass.DesktopGlassVariant
 
 private enum class StatsTab(val label: String) {
     TRACKS("Tracks"),
@@ -87,35 +87,51 @@ fun DesktopStatsScreen(
                     )
                 }
 
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.standardCardFill)
-                        .border(1.dp, colors.standardCardBorder, RoundedCornerShape(12.dp))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                DesktopGlassSurface(
+                    shape = RoundedCornerShape(14.dp),
+                    variant = DesktopGlassVariant.REGULAR
                 ) {
-                    val items = listOf(
-                        StatsTimeframe.TODAY to "Today",
-                        StatsTimeframe.SEVEN_DAYS to "7D",
-                        StatsTimeframe.THIRTY_DAYS to "30D",
-                        StatsTimeframe.ALL_TIME to "All Time"
-                    )
-                    for ((tf, label) in items) {
-                        val selected = tf == timeframe
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (selected) colors.accent else colors.standardCardFill)
-                                .clickable { timeframe = tf }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selected) colors.onAccent else colors.labelSecondary
-                            )
+                    Row(
+                        modifier = Modifier.padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val items = listOf(
+                            StatsTimeframe.TODAY to "Today",
+                            StatsTimeframe.SEVEN_DAYS to "7D",
+                            StatsTimeframe.THIRTY_DAYS to "30D",
+                            StatsTimeframe.ALL_TIME to "All Time"
+                        )
+                        for ((tf, label) in items) {
+                            val selected = tf == timeframe
+                            if (selected) {
+                                DesktopGlassSurface(
+                                    modifier = Modifier.clickable { timeframe = tf },
+                                    shape = RoundedCornerShape(10.dp),
+                                    tintColor = colors.accent
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.accent,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { timeframe = tf }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Normal,
+                                        color = colors.labelSecondary
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -127,32 +143,58 @@ fun DesktopStatsScreen(
         }
 
         item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.standardCardFill)
-                    .border(1.dp, colors.standardCardBorder, RoundedCornerShape(14.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            DesktopGlassSurface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                variant = DesktopGlassVariant.REGULAR
             ) {
-                for (tab in StatsTab.entries) {
-                    val selected = tab == selectedTab
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) colors.accent else colors.standardCardFill)
-                            .clickable { selectedTab = tab }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (selected) colors.onAccent else colors.labelSecondary
-                        )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    for (tab in StatsTab.entries) {
+                        val selected = tab == selectedTab
+                        if (selected) {
+                            DesktopGlassSurface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { selectedTab = tab },
+                                shape = RoundedCornerShape(10.dp),
+                                tintColor = colors.accent
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = tab.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.accent
+                                    )
+                                }
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { selectedTab = tab }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = tab.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Normal,
+                                    color = colors.labelSecondary
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -241,55 +283,58 @@ private fun ListeningRhythmChart(hourlyMs: List<Long>) {
     val colors = DesktopTheme.colors
     val maxVal = (hourlyMs.maxOrNull() ?: 0L).coerceAtLeast(1L)
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(colors.standardCardFill)
-            .border(1.dp, colors.standardCardBorder, RoundedCornerShape(18.dp))
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    DesktopGlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        variant = DesktopGlassVariant.REGULAR
     ) {
-        Text(
-            text = "24-Hour Listening Rhythm",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.labelPrimary
-        )
-
-        Canvas(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(110.dp)
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val count = 24
-            val gap = 6f
-            val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
-            for (h in 0 until count) {
-                val value = hourlyMs.getOrElse(h) { 0L }
-                val ratio = (value.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
-                val barHeight = (size.height * ratio).coerceAtLeast(if (value > 0L) 6f else 3f)
-                val left = h * (barWidth + gap)
-                val top = size.height - barHeight
-                drawRoundRect(
-                    color = if (value > 0L) colors.accent else colors.controlTrackFill,
-                    topLeft = Offset(left, top),
-                    size = Size(barWidth, barHeight),
-                    cornerRadius = CornerRadius(4f, 4f)
-                )
-            }
-        }
+            Text(
+                text = "24-Hour Listening Rhythm",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.labelPrimary
+            )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            listOf("00:00", "06:00", "12:00", "18:00", "23:00").forEach { label ->
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.labelTertiary
-                )
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(110.dp)
+            ) {
+                val count = 24
+                val gap = 6f
+                val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
+                for (h in 0 until count) {
+                    val value = hourlyMs.getOrElse(h) { 0L }
+                    val ratio = (value.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
+                    val barHeight = (size.height * ratio).coerceAtLeast(if (value > 0L) 6f else 3f)
+                    val left = h * (barWidth + gap)
+                    val top = size.height - barHeight
+                    drawRoundRect(
+                        color = if (value > 0L) colors.accent else colors.controlTrackFill,
+                        topLeft = Offset(left, top),
+                        size = Size(barWidth, barHeight),
+                        cornerRadius = CornerRadius(4f, 4f)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                listOf("00:00", "06:00", "12:00", "18:00", "23:00").forEach { label ->
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.labelTertiary
+                    )
+                }
             }
         }
     }
@@ -306,67 +351,82 @@ private fun RankedStatRow(
     artworkPath: String? = null
 ) {
     val colors = DesktopTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.standardCardFill)
-            .border(1.dp, colors.standardCardBorder, RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    DesktopGlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        variant = DesktopGlassVariant.REGULAR
     ) {
-        Text(
-            text = "#$rank",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = if (rank <= 3) colors.accent else colors.labelTertiary,
-            modifier = Modifier.width(34.dp)
-        )
-        if (artworkPath != null) {
-            ArtworkThumbnail(artworkPath = artworkPath, size = 40.dp, cornerRadius = 8.dp)
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.labelPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.labelSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            LinearProgressIndicator(
-                progress = { fraction.coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(50)),
-                color = colors.accent,
-                trackColor = colors.controlTrackFill
-            )
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.labelPrimary
-            )
-            Text(
-                text = metaText,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.labelTertiary
-            )
+            DesktopGlassSurface(
+                modifier = Modifier.width(38.dp),
+                shape = RoundedCornerShape(10.dp),
+                tintColor = if (rank <= 3) colors.accent else null
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "#$rank",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (rank <= 3) colors.accent else colors.labelSecondary
+                    )
+                }
+            }
+            if (artworkPath != null) {
+                ArtworkThumbnail(artworkPath = artworkPath, size = 40.dp, cornerRadius = 8.dp)
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.labelPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.labelSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                LinearProgressIndicator(
+                    progress = { fraction.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = colors.accent,
+                    trackColor = colors.controlTrackFill
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.labelPrimary
+                )
+                Text(
+                    text = metaText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.labelTertiary
+                )
+            }
         }
     }
 }
@@ -374,19 +434,22 @@ private fun RankedStatRow(
 @Composable
 private fun EmptyStatsCard(message: String) {
     val colors = DesktopTheme.colors
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.standardCardFill)
-            .border(1.dp, colors.standardCardBorder, RoundedCornerShape(16.dp))
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
+    DesktopGlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        variant = DesktopGlassVariant.REGULAR
     ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.labelSecondary
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.labelSecondary
+            )
+        }
     }
 }

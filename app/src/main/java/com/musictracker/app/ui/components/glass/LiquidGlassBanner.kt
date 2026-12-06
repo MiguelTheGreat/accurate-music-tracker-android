@@ -1,15 +1,12 @@
 package com.musictracker.app.ui.components.glass
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -22,7 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,8 +28,9 @@ import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 
 /**
- * Floating chrome-layer Regular Liquid Glass banner for non-intrusive status prompts and
- * export feedback. Inline CTA uses a solid vibrant capsule (strictly avoiding glass-on-glass).
+ * Floating chrome-layer frosted glass banner for non-intrusive status prompts and
+ * export feedback. Error banners use 22% semantic Color-Tinted Glass, and inline CTAs
+ * render as Lifted Nested Color-Tinted Glass (solid fallback in Reduced Transparency / High Contrast).
  */
 @Composable
 fun LiquidGlassBanner(
@@ -47,8 +45,15 @@ fun LiquidGlassBanner(
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
-    val iconTint = if (isError) colors.accentRed else colors.accentBlue
+    val accessibility = LiquidGlassTheme.accessibility
+    val semanticTint = if (isError) colors.accentRed else colors.accentBlue
     val icon = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.NotificationsActive
+    val isSolidAction = accessibility.reduceTransparency || accessibility.highContrast
+    val actionTextColor = when {
+        isSolidAction -> colors.onProminent
+        colors.isDark -> Color.White
+        else -> colors.labelPrimary
+    }
 
     LiquidGlassSurface(
         modifier = modifier
@@ -56,7 +61,8 @@ fun LiquidGlassBanner(
             .liquidMaterialize(),
         variant = LiquidGlassVariant.Regular,
         shape = LiquidGlassShapes.Banner,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        tintColor = if (isError) colors.accentRed else null
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -66,7 +72,7 @@ fun LiquidGlassBanner(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = iconTint,
+                tint = semanticTint,
                 modifier = Modifier.size(22.dp)
             )
 
@@ -94,20 +100,22 @@ fun LiquidGlassBanner(
 
             if (actionLabel != null && onActionClick != null) {
                 val tagModifier = actionTestTag?.let { Modifier.testTag(it) } ?: Modifier
-                Box(
+                LiquidGlassSurface(
                     modifier = tagModifier
                         .defaultMinSize(minHeight = 36.dp)
-                        .clip(LiquidGlassShapes.Capsule)
-                        .background(if (isError) colors.accentRed else colors.accentBlue)
-                        .clickable(role = Role.Button, onClick = onActionClick)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
+                        .clickable(role = Role.Button, onClick = onActionClick),
+                    variant = LiquidGlassVariant.Prominent,
+                    shape = LiquidGlassShapes.Capsule,
+                    interactive = true,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    tintColor = semanticTint
                 ) {
                     Text(
                         text = actionLabel,
                         style = MaterialTheme.typography.labelLarge,
-                        color = colors.onProminent,
-                        maxLines = 1
+                        color = actionTextColor,
+                        maxLines = 1,
+                        modifier = Modifier.align(Alignment.Center)
                     )
                 }
             }

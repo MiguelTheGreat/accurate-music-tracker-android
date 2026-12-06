@@ -48,7 +48,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -66,6 +69,7 @@ import com.musictracker.app.ui.components.glass.touchPointIllumination
 import com.musictracker.app.ui.components.motion.tactileShimmerFlash
 import com.musictracker.app.ui.share.formatPeakHourLabel
 import com.musictracker.app.ui.theme.CollectoHapticKind
+import com.musictracker.app.ui.theme.LiquidGlassMetrics
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 import com.musictracker.app.ui.theme.fluidSpring
@@ -73,6 +77,140 @@ import com.musictracker.app.ui.theme.rememberCollectoHaptic
 import com.musictracker.app.ui.theme.rememberEffectiveMotionFeel
 import com.musictracker.app.ui.theme.withTabularNumerals
 import java.util.Locale
+
+/**
+ * 22% Color-Tinted Glass surface: a 22% -> 10% diagonal tint of [tintColor] over a frosted glass
+ * base (34% dark / 48% light) + 14% top ambient sheen + 1.dp 315° tinted Fresnel specular rim,
+ * with accessible Reduce Transparency and High Contrast fallbacks.
+ */
+@Composable
+internal fun Modifier.colorTintedGlass(
+    tintColor: Color,
+    shape: Shape
+): Modifier {
+    val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
+    val borderWidth = if (accessibility.highContrast) {
+        LiquidGlassMetrics.RimWidthHighContrast
+    } else {
+        1.dp
+    }
+
+    if (accessibility.reduceTransparency) {
+        val solidBase = colors.standardCardElevatedFill
+        val solidRim = if (accessibility.highContrast) tintColor else tintColor.copy(alpha = 0.55f)
+        return this
+            .clip(shape)
+            .background(solidBase)
+            .background(tintColor.copy(alpha = if (colors.isDark) 0.24f else 0.16f))
+            .border(width = borderWidth, color = solidRim, shape = shape)
+    }
+
+    val frostedBase = if (colors.isDark) Color(0x57141720) else Color(0x7AFFFFFF)
+    val diagonalTint = remember(tintColor) {
+        Brush.linearGradient(
+            colors = listOf(
+                tintColor.copy(alpha = 0.22f),
+                tintColor.copy(alpha = 0.10f)
+            ),
+            start = Offset.Zero,
+            end = Offset.Infinite
+        )
+    }
+    val topSheen = remember(colors.isDark) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.22f),
+                0.45f to Color.Transparent
+            )
+        )
+    }
+    val fresnelRim = remember(tintColor, colors.isDark, accessibility.highContrast) {
+        if (accessibility.highContrast) {
+            Brush.linearGradient(listOf(tintColor, tintColor))
+        } else {
+            Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = if (colors.isDark) 0.42f else 0.68f),
+                    0.35f to tintColor.copy(alpha = if (colors.isDark) 0.52f else 0.46f),
+                    0.72f to tintColor.copy(alpha = if (colors.isDark) 0.20f else 0.18f),
+                    1.0f to tintColor.copy(alpha = if (colors.isDark) 0.42f else 0.36f)
+                ),
+                start = Offset.Zero,
+                end = Offset.Infinite
+            )
+        }
+    }
+
+    return this
+        .clip(shape)
+        .background(frostedBase)
+        .background(diagonalTint)
+        .background(topSheen)
+        .border(width = borderWidth, brush = fresnelRim, shape = shape)
+}
+
+/**
+ * Lifted Nested Glass surface for cards, tiles, and secondary pills inside frosted glass containers:
+ * +12% lifted translucent glass fill + 14% top white sheen + 1.dp 315° Fresnel specular rim.
+ */
+@Composable
+internal fun Modifier.liftedNestedGlass(
+    shape: Shape
+): Modifier {
+    val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
+    val borderWidth = if (accessibility.highContrast) {
+        LiquidGlassMetrics.RimWidthHighContrast
+    } else {
+        1.dp
+    }
+
+    if (accessibility.reduceTransparency) {
+        val solidBorder = if (accessibility.highContrast) {
+            colors.standardCardBorderHighContrast
+        } else {
+            colors.standardCardBorder
+        }
+        return this
+            .clip(shape)
+            .background(colors.standardCardElevatedFill)
+            .border(width = borderWidth, color = solidBorder, shape = shape)
+    }
+
+    val liftedBase = if (colors.isDark) Color(0x40181C27) else Color(0x66FFFFFF)
+    val liftOverlay = Color.White.copy(alpha = if (colors.isDark) 0.12f else 0.20f)
+    val topSheen = remember(colors.isDark) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.26f),
+                0.45f to Color.Transparent
+            )
+        )
+    }
+    val fresnelRim = remember(colors.isDark, accessibility.highContrast, colors.standardCardBorderHighContrast) {
+        if (accessibility.highContrast) {
+            Brush.linearGradient(listOf(colors.standardCardBorderHighContrast, colors.standardCardBorderHighContrast))
+        } else {
+            Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = if (colors.isDark) 0.32f else 0.72f),
+                    0.45f to Color.White.copy(alpha = if (colors.isDark) 0.10f else 0.26f),
+                    1.0f to Color.White.copy(alpha = if (colors.isDark) 0.22f else 0.44f)
+                ),
+                start = Offset.Zero,
+                end = Offset.Infinite
+            )
+        }
+    }
+
+    return this
+        .clip(shape)
+        .background(liftedBase)
+        .background(liftOverlay)
+        .background(topSheen)
+        .border(width = borderWidth, brush = fresnelRim, shape = shape)
+}
 
 /**
  * Compact 24-hour Listening Rhythm ("Peak Hours") bar chart card for the Stats screen.
@@ -124,9 +262,12 @@ fun ListeningRhythmCard(
             }
             Box(
                 modifier = Modifier
-                    .clip(LiquidGlassShapes.Capsule)
-                    .background(
-                        if (rhythm.hasData) colors.accentBlue.copy(alpha = 0.16f) else colors.controlTrackFill
+                    .then(
+                        if (rhythm.hasData) {
+                            Modifier.colorTintedGlass(colors.accentBlue, LiquidGlassShapes.Capsule)
+                        } else {
+                            Modifier.liftedNestedGlass(LiquidGlassShapes.Capsule)
+                        }
                     )
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
@@ -293,12 +434,11 @@ fun StreaksAndMilestonesSection(
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(CircleShape)
-                        .background(
+                        .then(
                             if (streak.currentStreakDays > 0) {
-                                colors.accentAmber.copy(alpha = 0.18f)
+                                Modifier.colorTintedGlass(colors.accentAmber, CircleShape)
                             } else {
-                                colors.controlTrackFill
+                                Modifier.liftedNestedGlass(CircleShape)
                             }
                         ),
                     contentAlignment = Alignment.Center
@@ -369,13 +509,7 @@ fun StreaksAndMilestonesSection(
                     Box(
                         modifier = Modifier
                             .liquidBounce(pressed = triggerPressed)
-                            .clip(LiquidGlassShapes.Capsule)
-                            .background(colors.accentBlue.copy(alpha = 0.14f))
-                            .border(
-                                width = 1.dp,
-                                color = colors.accentBlue.copy(alpha = 0.30f),
-                                shape = LiquidGlassShapes.Capsule
-                            )
+                            .colorTintedGlass(colors.accentBlue, LiquidGlassShapes.Capsule)
                             .touchPointIllumination()
                             .clickable(
                                 interactionSource = triggerInteraction,
@@ -423,7 +557,6 @@ private fun MilestoneBadgeCard(
     val colors = LiquidGlassTheme.colors
     val haptic = rememberCollectoHaptic()
     val accentColor = milestoneAccentColor(milestone.type)
-    val borderColor = if (milestone.unlocked) accentColor.copy(alpha = 0.55f) else colors.standardCardBorder
     val cardShape = RoundedCornerShape(18.dp)
     var shimmerTrigger by remember { mutableIntStateOf(0) }
     val interactionSource = remember { MutableInteractionSource() }
@@ -434,9 +567,13 @@ private fun MilestoneBadgeCard(
             .width(148.dp)
             .liquidBounce(pressed = pressed, shape = cardShape)
             .tactileShimmerFlash(shimmerTrigger, accentColor, cardShape)
-            .clip(cardShape)
-            .background(colors.standardCardFill)
-            .border(width = 1.dp, color = borderColor, shape = cardShape)
+            .then(
+                if (milestone.unlocked) {
+                    Modifier.colorTintedGlass(accentColor, cardShape)
+                } else {
+                    Modifier.liftedNestedGlass(cardShape)
+                }
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -456,9 +593,12 @@ private fun MilestoneBadgeCard(
             Box(
                 modifier = Modifier
                     .size(32.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (milestone.unlocked) accentColor.copy(alpha = 0.18f) else colors.controlTrackFill
+                    .then(
+                        if (milestone.unlocked) {
+                            Modifier.colorTintedGlass(accentColor, CircleShape)
+                        } else {
+                            Modifier.liftedNestedGlass(CircleShape)
+                        }
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -517,16 +657,17 @@ private fun MilestoneBadgeCard(
 @Composable
 internal fun milestoneAccentColor(type: MilestoneType): Color {
     val colors = LiquidGlassTheme.colors
+    val amethyst = if (colors.isDark) Color(0xFFBF5AF2) else Color(0xFFAF52DE)
     return when (type) {
         MilestoneType.FIRST_SPIN -> colors.accentBlue
         MilestoneType.STREAK_3, MilestoneType.STREAK_7, MilestoneType.STREAK_30 -> colors.accentAmber
         MilestoneType.WEEKLY_10H -> colors.accentGreen
         MilestoneType.ARTIST_100 -> colors.accentRed
-        MilestoneType.DISCOVERY_50 -> colors.accentBlue
-        MilestoneType.CENTURION_500 -> colors.accentGreen
+        MilestoneType.DISCOVERY_50 -> amethyst
+        MilestoneType.CENTURION_500 -> colors.accentAmber
         MilestoneType.ALBUM_COMPLETION -> colors.accentAmber
         MilestoneType.GENRE_EXPLORER -> colors.accentGreen
-        MilestoneType.NIGHT_OWL -> colors.accentBlue
+        MilestoneType.NIGHT_OWL -> amethyst
         MilestoneType.EARLY_BIRD -> colors.accentAmber
     }
 }

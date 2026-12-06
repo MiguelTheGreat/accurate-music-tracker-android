@@ -90,6 +90,7 @@ class DesktopTrackingController(
     val remoteLivePresence: StateFlow<LivePresenceSnapshot?> = _remoteLivePresence.asStateFlow()
 
     private val _localLivePresence = MutableStateFlow<LivePresenceSnapshot?>(null)
+    private val latestRawSessionByAumid = java.util.concurrent.ConcurrentHashMap<String, DesktopMediaEvent.SessionUpdated>()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncClient = LanSyncClient(localDeviceId = preferencesStore.current.deviceId)
@@ -101,13 +102,13 @@ class DesktopTrackingController(
         if (started) return
         started = true
 
-        // 1. Collect Windows GSMTC bridge events
-        bridge.start()
+        // 1. Subscribe BEFORE starting bridge so initial Ready/Error/Session events are never missed
         scope.launch {
             bridge.events.collect { event ->
                 handleBridgeEvent(event)
             }
         }
+        bridge.start()
 
         // 2. 1 Hz heartbeat tick for state machine debounce promotion & overrun checks + live presence update
         scope.launch {
@@ -170,6 +171,9 @@ class DesktopTrackingController(
             }
         }
         _suggestedApps.value = _suggestedApps.value.filterNot { it.aumid.equals(app.aumid, ignoreCase = true) }
+        latestRawSessionByAumid[app.aumid.lowercase()]?.let { cached ->
+            handleBridgeEvent(cached)
+        }
     }
 
     fun dismissSuggestedApp(aumid: String) {
@@ -350,6 +354,7 @@ class DesktopTrackingController(
             }
 
             is DesktopMediaEvent.SessionUpdated -> {
+                latestRawSessionByAumid[event.aumid.lowercase()] = event
                 if (_isPaused.value) return
                 val prefs = preferencesStore.current
                 val decision = BrowserMediaGuard.evaluate(

@@ -40,12 +40,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -64,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -73,6 +77,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -362,10 +367,11 @@ fun HomeScreenContent(
 
         if (showReconnectBanner && !uiState.showPermissionBanner) {
             item(key = "home_reconnect_tracking_banner") {
-                LiquidGlassBanner(
+                TintedGlassStatusBanner(
                     title = "Tracking Paused by System",
                     subtitle = "Your phone paused Collecto in the background. Tap Reconnect to resume.",
                     actionLabel = "Reconnect",
+                    tintColor = colors.accentAmber,
                     onActionClick = onReconnectTracking,
                     onDismiss = onDismissReconnectBanner,
                     dismissContentDescription = "Dismiss reconnect tracking banner"
@@ -375,7 +381,7 @@ fun HomeScreenContent(
 
         uiState.suggestedPlayer?.let { suggested ->
             item(key = "home_suggested_player_banner") {
-                LiquidGlassBanner(
+                TintedGlassStatusBanner(
                     title = "${formatSourceAppName(suggested.packageName)} is playing. Track it?",
                     subtitle = if (suggested.artist.isNotBlank()) {
                         "${suggested.trackTitle} • ${suggested.artist}"
@@ -383,6 +389,7 @@ fun HomeScreenContent(
                         suggested.trackTitle
                     },
                     actionLabel = "Track",
+                    tintColor = colors.accentBlue,
                     onActionClick = { onTrackSuggestedPlayer(suggested.packageName) },
                     onDismiss = { onDismissSuggestedPlayer(suggested.packageName) },
                     actionTestTag = TestTags.HOME_SUGGESTED_PLAYER_TRACK_BTN,
@@ -667,9 +674,7 @@ private fun NowTrackingGlassCard(
                 if (singleApp != null) {
                     Box(
                         modifier = Modifier
-                            .clip(LiquidGlassShapes.Capsule)
-                            .background(colors.accentBlue.copy(alpha = 0.14f))
-                            .border(1.dp, colors.accentBlue.copy(alpha = 0.28f), LiquidGlassShapes.Capsule)
+                            .homeColorTintedGlass(colors.accentBlue, LiquidGlassShapes.Capsule)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
@@ -1291,9 +1296,7 @@ private fun QuickLaunchAppPill(
     Box(
         modifier = modifier
             .liquidBounce(pressed = pressed, shape = LiquidGlassShapes.Capsule)
-            .clip(LiquidGlassShapes.Capsule)
-            .background(colors.accentBlue.copy(alpha = 0.14f))
-            .border(1.dp, colors.accentBlue.copy(alpha = 0.28f), LiquidGlassShapes.Capsule)
+            .homeColorTintedGlass(colors.accentBlue, LiquidGlassShapes.Capsule)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -1531,9 +1534,11 @@ private fun SummaryStatTile(
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
-    StandardMaterialCard(
-        modifier = modifier.semantics(mergeDescendants = true) {},
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
+    Column(
+        modifier = modifier
+            .semantics(mergeDescendants = true) {}
+            .homeLiftedNestedGlass(LiquidGlassShapes.ContentGroup)
+            .padding(horizontal = 12.dp, vertical = 14.dp)
     ) {
         RollingNumberText(
             text = value,
@@ -1618,8 +1623,7 @@ private fun RecentListenRow(
                     if (item.wasSkipped) {
                         Box(
                             modifier = Modifier
-                                .clip(LiquidGlassShapes.Capsule)
-                                .background(colors.accentAmber.copy(alpha = 0.18f))
+                                .homeColorTintedGlass(colors.accentAmber, LiquidGlassShapes.Capsule)
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
@@ -1660,6 +1664,7 @@ private fun RemotePcPlayingPill(
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
+    val emerald = colors.accentGreen
     val trackSummary = remember(presence.trackTitle, presence.artist) {
         val title = presence.trackTitle?.trim().orEmpty()
         val artist = presence.artist?.trim().orEmpty()
@@ -1671,45 +1676,257 @@ private fun RemotePcPlayingPill(
         }
     }
 
-    LiquidGlassSurface(
-        modifier = modifier.fillMaxWidth(),
-        variant = LiquidGlassVariant.Regular,
-        shape = CircleShape,
-        interactive = false,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .homeColorTintedGlass(emerald, LiquidGlassShapes.Capsule)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Icon(
+            imageVector = Icons.Rounded.Computer,
+            contentDescription = null,
+            tint = emerald,
+            modifier = Modifier.size(18.dp)
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Computer,
-                contentDescription = null,
-                tint = colors.accentBlue,
-                modifier = Modifier.size(18.dp)
+            Text(
+                text = "Playing on ${presence.deviceName}",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = emerald,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp)
-            ) {
+            if (trackSummary.isNotEmpty()) {
                 Text(
-                    text = "Playing on ${presence.deviceName}",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.accentBlue,
+                    text = trackSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.labelPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (trackSummary.isNotEmpty()) {
-                    Text(
-                        text = trackSummary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.labelPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
         }
     }
+}
+
+@Composable
+private fun TintedGlassStatusBanner(
+    title: String,
+    subtitle: String?,
+    actionLabel: String,
+    tintColor: Color,
+    onActionClick: () -> Unit,
+    onDismiss: () -> Unit,
+    dismissContentDescription: String,
+    actionTestTag: String? = null,
+    modifier: Modifier = Modifier
+) {
+    val colors = LiquidGlassTheme.colors
+    val tagModifier = actionTestTag?.let { Modifier.testTag(it) } ?: Modifier
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .homeColorTintedGlass(tintColor, LiquidGlassShapes.Banner)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.NotificationsActive,
+            contentDescription = null,
+            tint = tintColor,
+            modifier = Modifier.size(22.dp)
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.labelPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.labelSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Box(
+            modifier = tagModifier
+                .defaultMinSize(minHeight = 36.dp)
+                .clip(LiquidGlassShapes.Capsule)
+                .background(tintColor)
+                .clickable(role = Role.Button, onClick = onActionClick)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = actionLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.onProminent,
+                maxLines = 1
+            )
+        }
+
+        IconButton(
+            onClick = onDismiss,
+            modifier = Modifier.size(36.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = dismissContentDescription,
+                tint = colors.labelSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+/**
+ * 22% Color-Tinted Glass surface: a 22% -> 10% diagonal tint of [tintColor] over a frosted glass
+ * base (34% dark / 48% light) + 14% top white sheen + 1.dp 315° tinted Fresnel specular rim,
+ * with accessible Reduce Transparency and High Contrast fallbacks (zero dark-mode `.shadow()`).
+ */
+@Composable
+internal fun Modifier.homeColorTintedGlass(
+    tintColor: Color,
+    shape: Shape
+): Modifier {
+    val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
+    val borderWidth = if (accessibility.highContrast) {
+        LiquidGlassMetrics.RimWidthHighContrast
+    } else {
+        1.dp
+    }
+
+    if (accessibility.reduceTransparency) {
+        val solidRim = if (accessibility.highContrast) tintColor else tintColor.copy(alpha = 0.55f)
+        return this
+            .clip(shape)
+            .background(colors.standardCardElevatedFill)
+            .background(tintColor.copy(alpha = if (colors.isDark) 0.24f else 0.16f))
+            .border(width = borderWidth, color = solidRim, shape = shape)
+    }
+
+    val frostedBase = if (colors.isDark) Color(0x57141720) else Color(0x7AFFFFFF)
+    val diagonalTint = remember(tintColor) {
+        Brush.linearGradient(
+            colors = listOf(
+                tintColor.copy(alpha = 0.22f),
+                tintColor.copy(alpha = 0.10f)
+            ),
+            start = Offset.Zero,
+            end = Offset.Infinite
+        )
+    }
+    val topSheen = remember(colors.isDark) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.22f),
+                0.45f to Color.Transparent
+            )
+        )
+    }
+    val fresnelRim = remember(tintColor, colors.isDark, accessibility.highContrast) {
+        if (accessibility.highContrast) {
+            Brush.linearGradient(listOf(tintColor, tintColor))
+        } else {
+            Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = if (colors.isDark) 0.42f else 0.68f),
+                    0.35f to tintColor.copy(alpha = if (colors.isDark) 0.52f else 0.46f),
+                    0.72f to tintColor.copy(alpha = if (colors.isDark) 0.20f else 0.18f),
+                    1.0f to tintColor.copy(alpha = if (colors.isDark) 0.42f else 0.36f)
+                ),
+                start = Offset.Zero,
+                end = Offset.Infinite
+            )
+        }
+    }
+
+    return this
+        .clip(shape)
+        .background(frostedBase)
+        .background(diagonalTint)
+        .background(topSheen)
+        .border(width = borderWidth, brush = fresnelRim, shape = shape)
+}
+
+/**
+ * Apple Frosted Glass + Lifted Nested Glass surface for Home bento tiles and album cards:
+ * +12% lifted translucent frosted glass + 14% top white sheen + 1.dp 315° Fresnel specular rim
+ * (zero dark-mode `.shadow()`).
+ */
+@Composable
+internal fun Modifier.homeLiftedNestedGlass(
+    shape: Shape
+): Modifier {
+    val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
+    val borderWidth = if (accessibility.highContrast) {
+        LiquidGlassMetrics.RimWidthHighContrast
+    } else {
+        1.dp
+    }
+
+    if (accessibility.reduceTransparency) {
+        val solidBorder = if (accessibility.highContrast) {
+            colors.standardCardBorderHighContrast
+        } else {
+            colors.standardCardBorder
+        }
+        return this
+            .clip(shape)
+            .background(colors.standardCardElevatedFill)
+            .border(width = borderWidth, color = solidBorder, shape = shape)
+    }
+
+    val liftedBase = if (colors.isDark) Color(0x40181C27) else Color(0x66FFFFFF)
+    val liftOverlay = Color.White.copy(alpha = if (colors.isDark) 0.12f else 0.20f)
+    val topSheen = remember(colors.isDark) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.26f),
+                0.45f to Color.Transparent
+            )
+        )
+    }
+    val fresnelRim = remember(colors.isDark, accessibility.highContrast, colors.standardCardBorderHighContrast) {
+        if (accessibility.highContrast) {
+            Brush.linearGradient(listOf(colors.standardCardBorderHighContrast, colors.standardCardBorderHighContrast))
+        } else {
+            Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = if (colors.isDark) 0.32f else 0.72f),
+                    0.45f to Color.White.copy(alpha = if (colors.isDark) 0.10f else 0.26f),
+                    1.0f to Color.White.copy(alpha = if (colors.isDark) 0.22f else 0.44f)
+                ),
+                start = Offset.Zero,
+                end = Offset.Infinite
+            )
+        }
+    }
+
+    return this
+        .clip(shape)
+        .background(liftedBase)
+        .background(liftOverlay)
+        .background(topSheen)
+        .border(width = borderWidth, brush = fresnelRim, shape = shape)
 }

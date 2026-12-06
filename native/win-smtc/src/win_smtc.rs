@@ -18,7 +18,8 @@ use windows::Media::Control::{
 use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
-const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
+const POLL_INTERVAL: Duration = Duration::from_secs(2);
+const HEARTBEAT_EVERY_TICKS: u32 = 7;
 
 struct ComGuard;
 
@@ -356,8 +357,10 @@ pub fn run(stdout: Arc<Mutex<io::Stdout>>) -> WinResult<()> {
         &stdout,
     );
 
+    let mut poll_ticks: u32 = 0;
+
     loop {
-        match rx.recv_timeout(HEARTBEAT_INTERVAL) {
+        match rx.recv_timeout(POLL_INTERVAL) {
             Ok(WorkerMsg::SessionsChanged) => {
                 sync_sessions(
                     &manager,
@@ -380,12 +383,38 @@ pub fn run(stdout: Arc<Mutex<io::Stdout>>) -> WinResult<()> {
                 }
             }
             Err(RecvTimeoutError::Timeout) => {
-                write_event(
+                // Re-sync & poll active sessions to catch Chromium/Electron apps that swap tracks
+                // without firing WinRT MediaPropertiesChanged events. SessionDeduplicator ensures
+                // stdout stays silent when nothing changed.
+                sync_sessions(
+                    &manager,
+                    &mut tracked_sessions,
+                    &mut thumbnail_cache,
+                    &mut dedup,
+                    &tx,
                     &stdout,
-                    &BridgeEvent::Heartbeat {
-                        timestamp_ms: now_epoch_ms(),
-                    },
                 );
+                let session_ids: Vec<String> = tracked_sessions.keys().cloned().collect();
+                for sid in session_ids {
+                    if let Some(tracked) = tracked_sessions.get(&sid) {
+                        emit_session_snapshot(
+                            &sid,
+                            tracked,
+                            &mut thumbnail_cache,
+                            &mut dedup,
+                            &stdout,
+                        );
+                    }
+                }
+                poll_ticks = poll_ticks.wrapping_add(1);
+                if poll_ticks % HEARTBEAT_EVERY_TICKS == 0 {
+                    write_event(
+                        &stdout,
+                        &BridgeEvent::Heartbeat {
+                            timestamp_ms: now_epoch_ms(),
+                        },
+                    );
+                }
             }
             Err(RecvTimeoutError::Disconnected) => break,
         }

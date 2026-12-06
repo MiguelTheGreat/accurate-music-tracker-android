@@ -26,11 +26,35 @@ object BrowserMediaGuard {
 
     private val NATIVE_PLAYER_PATTERNS: List<Pair<String, String>> = listOf(
         "spotify" to "Spotify",
+        "spicetify" to "Spotify",
         "applemusic" to "Apple Music",
         "appleinc.applemusic" to "Apple Music",
+        "cider" to "Cider",
         "tidal" to "TIDAL",
         "amazonmusic" to "Amazon Music",
         "amazon.music" to "Amazon Music",
+        "youtube-music" to "YouTube Music",
+        "yt-music" to "YouTube Music",
+        "ytmusic" to "YouTube Music",
+        "ytmdesktop" to "YouTube Music Desktop",
+        "ytmd" to "YouTube Music Desktop",
+        "pear-desktop" to "Pear Music",
+        "th-ch" to "YouTube Music",
+        "revanced" to "YouTube Music",
+        "spotube" to "Spotube",
+        "plexamp" to "Plexamp",
+        "feishin" to "Feishin",
+        "finamp" to "Finamp",
+        "sonixd" to "Sonixd",
+        "supersonic" to "Supersonic",
+        "dopamine" to "Dopamine",
+        "harmonoid" to "Harmonoid",
+        "nuclear" to "Nuclear",
+        "mediamonkey" to "MediaMonkey",
+        "winamp" to "Winamp",
+        "strawberry" to "Strawberry",
+        "audacious" to "Audacious",
+        "elisa" to "Elisa",
         "foobar2000" to "foobar2000",
         "musicbee" to "MusicBee",
         "vlc" to "VLC",
@@ -42,6 +66,7 @@ object BrowserMediaGuard {
 
     private val MUSIC_PWA_PATTERNS: List<Pair<String, String>> = listOf(
         "youtubemusic" to "YouTube Music",
+        "youtube-music" to "YouTube Music",
         "youtube music" to "YouTube Music",
         "music.youtube" to "YouTube Music",
         "soundcloud" to "SoundCloud",
@@ -179,15 +204,24 @@ object BrowserMediaGuard {
             )
 
             MediaSourceCategory.BROWSER -> {
-                if (!browserTrackingEnabled && !isExplicitlyAllowed) {
+                val passesStrict = passesStrictBrowserMusicFilter(title, artist, album)
+                val hasMusicAlbumMetadata = album.isNotBlank() && passesStrict
+                if (hasMusicAlbumMetadata) {
+                    GuardDecision(
+                        allowed = true,
+                        category = category,
+                        friendlyName = friendlyName,
+                        reason = "Browser music tab with verified album + artist metadata"
+                    )
+                } else if (!browserTrackingEnabled && !isExplicitlyAllowed) {
                     GuardDecision(
                         allowed = false,
                         category = category,
                         friendlyName = friendlyName,
                         reason = "Browser tracking is opt-in",
-                        suggestAllowlist = passesStrictBrowserMusicFilter(title, artist, album)
+                        suggestAllowlist = passesStrict
                     )
-                } else if (!passesStrictBrowserMusicFilter(title, artist, album)) {
+                } else if (!passesStrict) {
                     GuardDecision(
                         allowed = false,
                         category = category,
@@ -205,12 +239,20 @@ object BrowserMediaGuard {
             }
 
             MediaSourceCategory.OTHER -> {
+                val hasFullMusicMetadata = album.isNotBlank() && artist.isNotBlank() && title.isNotBlank()
                 if (isExplicitlyAllowed) {
                     GuardDecision(
                         allowed = true,
                         category = category,
                         friendlyName = friendlyName,
                         reason = "Explicitly allowlisted app"
+                    )
+                } else if (hasFullMusicMetadata) {
+                    GuardDecision(
+                        allowed = true,
+                        category = category,
+                        friendlyName = friendlyName,
+                        reason = "Music app with verified album + artist metadata"
                     )
                 } else {
                     GuardDecision(

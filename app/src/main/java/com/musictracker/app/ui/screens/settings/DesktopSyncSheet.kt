@@ -46,7 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +61,7 @@ import com.musictracker.app.data.sync.toPeerConfig
 import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.content.StandardMaterialCard
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
+import com.musictracker.app.ui.theme.LiquidGlassMetrics
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -324,8 +328,7 @@ private fun PairedPeerCard(
                 Box(
                     modifier = Modifier
                         .size(36.dp)
-                        .clip(CircleShape)
-                        .background(colors.accentBlue.copy(alpha = 0.14f)),
+                        .syncColorTintedGlass(colors.accentBlue, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -465,9 +468,7 @@ private fun SyncFeedbackCard(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(accentColor.copy(alpha = 0.14f))
-            .border(0.75.dp, accentColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            .syncColorTintedGlass(accentColor, RoundedCornerShape(14.dp))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -487,7 +488,8 @@ private fun SyncFeedbackCard(
 }
 
 /**
- * Solid-tinted capsule button for use inside [LiquidGlassSheet] to strictly avoid glass-on-glass nesting.
+ * Capsule button for use inside [LiquidGlassSheet]: 22% Color-Tinted Glass for prominent CTAs
+ * and Lifted Nested Glass for secondary actions.
  */
 @Composable
 private fun SheetCapsuleButton(
@@ -500,22 +502,22 @@ private fun SheetCapsuleButton(
     loading: Boolean = false
 ) {
     val colors = LiquidGlassTheme.colors
-    val containerColor = when {
-        prominent -> colors.accentBlue.copy(alpha = if (enabled) 1f else 0.45f)
-        else -> colors.standardCardFill
+    val contentAlpha = if (enabled) 1f else 0.45f
+    val contentColor = when {
+        prominent -> (if (colors.isDark) Color.White else colors.accentBlue).copy(alpha = contentAlpha)
+        else -> colors.labelPrimary.copy(alpha = contentAlpha)
     }
-    val contentColor = if (prominent) colors.onProminent else colors.labelPrimary
-    val borderModifier = if (prominent) {
-        Modifier
-    } else {
-        Modifier.border(0.75.dp, colors.standardCardBorder, CircleShape)
+    val surfaceModifier = when {
+        prominent -> Modifier.syncColorTintedGlass(
+            tintColor = colors.accentBlue.copy(alpha = if (enabled) 1f else 0.45f),
+            shape = CircleShape
+        )
+        else -> Modifier.syncLiftedNestedGlass(CircleShape)
     }
 
     Row(
         modifier = modifier
-            .clip(CircleShape)
-            .background(containerColor)
-            .then(borderModifier)
+            .then(surfaceModifier)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -542,4 +544,128 @@ private fun SheetCapsuleButton(
             maxLines = 1
         )
     }
+}
+
+@Composable
+private fun Modifier.syncColorTintedGlass(
+    tintColor: Color,
+    shape: Shape
+): Modifier {
+    val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
+    val borderWidth = if (accessibility.highContrast) {
+        LiquidGlassMetrics.RimWidthHighContrast
+    } else {
+        1.dp
+    }
+
+    if (accessibility.reduceTransparency) {
+        val solidRim = if (accessibility.highContrast) tintColor else tintColor.copy(alpha = 0.55f)
+        return this
+            .clip(shape)
+            .background(colors.standardCardElevatedFill)
+            .background(tintColor.copy(alpha = if (colors.isDark) 0.24f else 0.16f))
+            .border(width = borderWidth, color = solidRim, shape = shape)
+    }
+
+    val frostedBase = if (colors.isDark) Color(0x57141720) else Color(0x7AFFFFFF)
+    val diagonalTint = remember(tintColor) {
+        Brush.linearGradient(
+            colors = listOf(
+                tintColor.copy(alpha = 0.22f),
+                tintColor.copy(alpha = 0.10f)
+            ),
+            start = Offset.Zero,
+            end = Offset.Infinite
+        )
+    }
+    val topSheen = remember(colors.isDark) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.22f),
+                0.45f to Color.Transparent
+            )
+        )
+    }
+    val fresnelRim = remember(tintColor, colors.isDark, accessibility.highContrast) {
+        if (accessibility.highContrast) {
+            Brush.linearGradient(listOf(tintColor, tintColor))
+        } else {
+            Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = if (colors.isDark) 0.42f else 0.68f),
+                    0.35f to tintColor.copy(alpha = if (colors.isDark) 0.52f else 0.46f),
+                    0.72f to tintColor.copy(alpha = if (colors.isDark) 0.20f else 0.18f),
+                    1.0f to tintColor.copy(alpha = if (colors.isDark) 0.42f else 0.36f)
+                ),
+                start = Offset.Zero,
+                end = Offset.Infinite
+            )
+        }
+    }
+
+    return this
+        .clip(shape)
+        .background(frostedBase)
+        .background(diagonalTint)
+        .background(topSheen)
+        .border(width = borderWidth, brush = fresnelRim, shape = shape)
+}
+
+@Composable
+private fun Modifier.syncLiftedNestedGlass(
+    shape: Shape
+): Modifier {
+    val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
+    val borderWidth = if (accessibility.highContrast) {
+        LiquidGlassMetrics.RimWidthHighContrast
+    } else {
+        1.dp
+    }
+
+    if (accessibility.reduceTransparency) {
+        val solidBorder = if (accessibility.highContrast) {
+            colors.standardCardBorderHighContrast
+        } else {
+            colors.standardCardBorder
+        }
+        return this
+            .clip(shape)
+            .background(colors.standardCardElevatedFill)
+            .border(width = borderWidth, color = solidBorder, shape = shape)
+    }
+
+    val liftedBase = if (colors.isDark) Color(0x40181C27) else Color(0x66FFFFFF)
+    val liftOverlay = Color.White.copy(alpha = if (colors.isDark) 0.12f else 0.20f)
+    val topSheen = remember(colors.isDark) {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.26f),
+                0.45f to Color.Transparent
+            )
+        )
+    }
+    val fresnelRim = remember(colors.isDark, accessibility.highContrast, colors.standardCardBorderHighContrast) {
+        if (accessibility.highContrast) {
+            Brush.linearGradient(listOf(colors.standardCardBorderHighContrast, colors.standardCardBorderHighContrast))
+        } else {
+            Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = if (colors.isDark) 0.32f else 0.72f),
+                    0.45f to Color.White.copy(alpha = if (colors.isDark) 0.10f else 0.26f),
+                    1.0f to Color.White.copy(alpha = if (colors.isDark) 0.22f else 0.44f)
+                ),
+                start = Offset.Zero,
+                end = Offset.Infinite
+            )
+        }
+    }
+
+    return this
+        .clip(shape)
+        .background(liftedBase)
+        .background(liftOverlay)
+        .background(topSheen)
+        .border(width = borderWidth, brush = fresnelRim, shape = shape)
 }

@@ -138,154 +138,138 @@ private fun RecentAlbumCard(
         label = "recent_album_progress"
     )
 
-    val earnedRimColor = if (item.completedInOrder) {
-        colors.accentAmber.copy(alpha = if (accessibility.highContrast) 0.85f else 0.42f)
-    } else {
-        Color.Transparent
-    }
-
-    StandardMaterialCard(
+    Column(
         modifier = modifier
             .width(164.dp)
             .height(242.dp)
             .liquidBounce(pressed = isPressed, shape = LiquidGlassShapes.ContentGroup)
-            .clip(LiquidGlassShapes.ContentGroup)
             .then(
                 if (item.completedInOrder) {
-                    Modifier.border(
-                        width = if (accessibility.highContrast) 1.5.dp else 1.dp,
-                        color = earnedRimColor,
-                        shape = LiquidGlassShapes.ContentGroup
-                    )
+                    Modifier.homeColorTintedGlass(colors.accentAmber, LiquidGlassShapes.ContentGroup)
                 } else {
-                    Modifier
+                    Modifier.homeLiftedNestedGlass(LiquidGlassShapes.ContentGroup)
                 }
             )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
-            ),
-        shape = LiquidGlassShapes.ContentGroup,
-        contentPadding = PaddingValues(12.dp)
+            )
+            .padding(12.dp),
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().fillMaxHeight(),
-            verticalArrangement = Arrangement.SpaceBetween
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    ArtworkThumbnail(
-                        artworkUri = item.artworkFile?.absolutePath ?: stat.artworkUri,
-                        fallbackSeed = "${stat.album}|${stat.artist}",
-                        contentDescription = stat.album,
-                        size = 140.dp,
-                        cornerRadius = LiquidGlassShapes.ContentGroupInnerRadius,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                ArtworkThumbnail(
+                    artworkUri = item.artworkFile?.absolutePath ?: stat.artworkUri,
+                    fallbackSeed = "${stat.album}|${stat.artist}",
+                    contentDescription = stat.album,
+                    size = 140.dp,
+                    cornerRadius = LiquidGlassShapes.ContentGroupInnerRadius,
+                    modifier = Modifier.fillMaxSize()
+                )
 
-                    if (item.completedInOrder) {
-                        EarnedFrontToBackSeal(
-                            shimmerFraction = -1f,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(6.dp)
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = stat.album,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.labelPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = stat.artist,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.labelSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                if (item.completedInOrder) {
+                    EarnedFrontToBackSeal(
+                        shimmerFraction = -1f,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
                     )
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(24.dp),
-                contentAlignment = Alignment.BottomStart
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                if (item.completedInOrder) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Full Listen",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.accentAmber,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = formatSummaryDuration(stat.totalListenedMs),
-                            style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
-                            color = colors.labelTertiary,
-                            maxLines = 1
-                        )
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (rawProgress != null) {
+                Text(
+                    text = stat.album,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.labelPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = stat.artist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.labelSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(24.dp),
+            contentAlignment = Alignment.BottomStart
+        ) {
+            if (item.completedInOrder) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Full Listen",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.accentAmber,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = formatSummaryDuration(stat.totalListenedMs),
+                        style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                        color = colors.labelTertiary,
+                        maxLines = 1
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (rawProgress != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(colors.controlTrackFill)
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(4.dp)
+                                    .fillMaxWidth(animatedProgress.coerceIn(0.06f, 1f))
+                                    .fillMaxHeight()
                                     .clip(CircleShape)
-                                    .background(colors.controlTrackFill)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth(animatedProgress.coerceIn(0.06f, 1f))
-                                        .fillMaxHeight()
-                                        .clip(CircleShape)
-                                        .background(colors.accentBlue.copy(alpha = 0.78f))
-                                )
-                            }
+                                    .background(colors.accentBlue.copy(alpha = 0.78f))
+                            )
                         }
-                        val cueText = when {
-                            totalTracks != null -> "${stat.uniqueTrackCount.coerceAtMost(totalTracks)}/$totalTracks tracks"
-                            stat.uniqueTrackCount > 0 -> {
-                                val tLabel = if (stat.uniqueTrackCount == 1) "1 track" else "${stat.uniqueTrackCount} tracks"
-                                "$tLabel · ${formatSummaryDuration(stat.totalListenedMs)}"
-                            }
-                            else -> formatSummaryDuration(stat.totalListenedMs)
-                        }
-                        Text(
-                            text = cueText,
-                            style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
-                            color = colors.labelTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
+                    val cueText = when {
+                        totalTracks != null -> "${stat.uniqueTrackCount.coerceAtMost(totalTracks)}/$totalTracks tracks"
+                        stat.uniqueTrackCount > 0 -> {
+                            val tLabel = if (stat.uniqueTrackCount == 1) "1 track" else "${stat.uniqueTrackCount} tracks"
+                            "$tLabel · ${formatSummaryDuration(stat.totalListenedMs)}"
+                        }
+                        else -> formatSummaryDuration(stat.totalListenedMs)
+                    }
+                    Text(
+                        text = cueText,
+                        style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                        color = colors.labelTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -294,7 +278,8 @@ private fun RecentAlbumCard(
 
 /**
  * Understated earned-reward seal displayed on albums completed front-to-back in track order.
- * Uses no elevation shadow on the dark translucent pill to stay crisp on Android HWUI.
+ * Uses a dark-scrimmed 22% amber-tinted frosted glass capsule with a 315° Fresnel rim and
+ * zero elevation shadow so it remains legible over any album artwork on Android HWUI.
  */
 @Composable
 private fun EarnedFrontToBackSeal(
@@ -306,16 +291,55 @@ private fun EarnedFrontToBackSeal(
     val pillBg = if (accessibility.reduceTransparency) {
         Color(0xEE181B24)
     } else {
-        Color(0xC212151E)
+        Color(0xB812151E)
+    }
+    val amberTintBrush = remember(colors.accentAmber) {
+        Brush.linearGradient(
+            colors = listOf(
+                colors.accentAmber.copy(alpha = 0.22f),
+                colors.accentAmber.copy(alpha = 0.10f)
+            ),
+            start = Offset.Zero,
+            end = Offset.Infinite
+        )
+    }
+    val topSheenBrush = remember {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = 0.14f),
+                0.45f to Color.Transparent
+            )
+        )
+    }
+    val fresnelRimBrush = remember(colors.accentAmber) {
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0.0f to Color.White.copy(alpha = 0.45f),
+                0.35f to colors.accentAmber.copy(alpha = 0.70f),
+                0.75f to colors.accentAmber.copy(alpha = 0.28f),
+                1.0f to colors.accentAmber.copy(alpha = 0.55f)
+            ),
+            start = Offset.Zero,
+            end = Offset.Infinite
+        )
     }
 
     Row(
         modifier = modifier
             .clip(LiquidGlassShapes.Capsule)
             .background(pillBg)
+            .then(
+                if (!accessibility.reduceTransparency) {
+                    Modifier
+                        .background(amberTintBrush)
+                        .background(topSheenBrush)
+                } else {
+                    Modifier
+                }
+            )
             .border(
-                width = 0.8.dp,
-                color = colors.accentAmber.copy(alpha = 0.65f),
+                width = if (accessibility.highContrast) 1.5.dp else 1.dp,
+                brush = fresnelRimBrush,
                 shape = LiquidGlassShapes.Capsule
             )
             .drawWithContent {

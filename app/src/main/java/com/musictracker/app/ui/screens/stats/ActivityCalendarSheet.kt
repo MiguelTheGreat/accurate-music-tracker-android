@@ -469,10 +469,11 @@ fun ActivityCalendarSheet(
                 ) {
                     if (selectedDate == null) {
                         item(key = "calendar_prompt") {
-                            StandardMaterialCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = CALENDAR_CARD_SHAPE,
-                                contentPadding = PaddingValues(16.dp)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .liftedNestedGlass(CALENDAR_CARD_SHAPE)
+                                    .padding(16.dp)
                             ) {
                                 Text(
                                     text = "Tap any day above to inspect what you listened to.",
@@ -493,20 +494,33 @@ fun ActivityCalendarSheet(
                                 label = "selected_day_header_crossfade"
                             ) { targetDate ->
                                 val dayTotal = totalsByDate[targetDate]
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                val hasDayActivity = dayTotal != null && dayTotal.playCount > 0
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (hasDayActivity) {
+                                                Modifier.colorTintedGlass(colors.accentBlue, CALENDAR_CARD_SHAPE)
+                                            } else {
+                                                Modifier.liftedNestedGlass(CALENDAR_CARD_SHAPE)
+                                            }
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
                                     Text(
                                         text = SelectedDayDateFormatter.format(targetDate),
                                         style = MaterialTheme.typography.titleMedium,
                                         color = colors.labelPrimary
                                     )
                                     Text(
-                                        text = if (dayTotal != null && dayTotal.playCount > 0) {
+                                        text = if (hasDayActivity && dayTotal != null) {
                                             "${formatSummaryDuration(dayTotal.totalListenedMs)} · ${dayTotal.playCount} plays"
                                         } else {
                                             "No listening logged on this day"
                                         },
                                         style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                                        color = colors.labelSecondary
+                                        color = if (hasDayActivity) colors.accentBlue else colors.labelSecondary
                                     )
                                 }
                             }
@@ -537,39 +551,45 @@ fun ActivityCalendarSheet(
                                         Instant.ofEpochMilli(event.startedAtEpoch).atZone(zoneId)
                                     )
                                 }
-                                StandardMaterialCard(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = CALENDAR_CARD_SHAPE,
-                                    contentPadding = PaddingValues(12.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .liftedNestedGlass(CALENDAR_CARD_SHAPE)
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                    ) {
-                                        ArtworkThumbnail(
-                                            artworkUri = event.artworkUri,
-                                            fallbackSeed = "${event.artist}-${event.title}",
-                                            contentDescription = event.title,
-                                            size = 42.dp,
-                                            cornerRadius = CALENDAR_ARTWORK_RADIUS
+                                    ArtworkThumbnail(
+                                        artworkUri = event.artworkUri,
+                                        fallbackSeed = "${event.artist}-${event.title}",
+                                        contentDescription = event.title,
+                                        size = 42.dp,
+                                        cornerRadius = CALENDAR_ARTWORK_RADIUS
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = event.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = colors.labelPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = event.title,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = colors.labelPrimary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                        Text(
+                                            text = "${event.artist} · $timeText",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.labelSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .colorTintedGlass(
+                                                colors.accentBlue,
+                                                com.musictracker.app.ui.theme.LiquidGlassShapes.Capsule
                                             )
-                                            Text(
-                                                text = "${event.artist} · $timeText",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = colors.labelSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                                    ) {
                                         Text(
                                             text = formatSummaryDuration(event.actualListenedMs),
                                             style = MaterialTheme.typography.labelMedium.withTabularNumerals(),

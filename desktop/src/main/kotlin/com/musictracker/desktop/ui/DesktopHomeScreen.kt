@@ -1,7 +1,7 @@
 package com.musictracker.desktop.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,14 +26,10 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -169,20 +165,23 @@ fun DesktopHomeScreen(
 
         if (recentListens.isEmpty()) {
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(colors.standardCardFill)
-                        .border(1.dp, colors.standardCardBorder, RoundedCornerShape(16.dp))
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
+                DesktopGlassSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    variant = DesktopGlassVariant.REGULAR
                 ) {
-                    Text(
-                        text = "Start playing music in Spotify, Apple Music, TIDAL, or another player to record listens.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.labelSecondary
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Start playing music in Spotify, Apple Music, TIDAL, or another player to record listens.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.labelSecondary
+                        )
+                    }
                 }
             }
         } else {
@@ -198,7 +197,8 @@ private fun PlayingOnPhoneBadge(presence: LivePresenceSnapshot) {
     val colors = DesktopTheme.colors
     DesktopGlassSurface(
         shape = RoundedCornerShape(50),
-        variant = DesktopGlassVariant.REGULAR
+        variant = DesktopGlassVariant.REGULAR,
+        tintColor = colors.accentGreen
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -214,7 +214,7 @@ private fun PlayingOnPhoneBadge(presence: LivePresenceSnapshot) {
             Icon(
                 imageVector = Icons.Rounded.PhoneAndroid,
                 contentDescription = null,
-                tint = colors.accent,
+                tint = colors.accentGreen,
                 modifier = Modifier.size(16.dp)
             )
             Column {
@@ -248,6 +248,8 @@ private fun NowTrackingHeroCard(
     onTogglePause: () -> Unit
 ) {
     val colors = DesktopTheme.colors
+    val isLive = state?.isPlaying == true && !isPaused
+
     DesktopGlassSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
@@ -274,36 +276,57 @@ private fun NowTrackingHeroCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = null,
-                        tint = if (state?.isPlaying == true && !isPaused) colors.accentGreen else colors.labelTertiary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = when {
-                            isPaused -> "TRACKING PAUSED"
-                            state == null -> "WAITING FOR PLAYBACK"
-                            state.isDebouncing -> "DETECTING TRACK…"
-                            state.isPlaying -> "NOW TRACKING"
-                            else -> "PAUSED"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (state?.isPlaying == true && !isPaused) colors.accentGreen else colors.labelTertiary
-                    )
+                    // Lifted Nested Glass LIVE status pill (22% emerald / amber tint when active or paused)
+                    DesktopGlassSurface(
+                        shape = RoundedCornerShape(50),
+                        tintColor = when {
+                            isLive -> colors.accentGreen
+                            isPaused -> colors.accentAmber
+                            else -> null
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GraphicEq,
+                                contentDescription = null,
+                                tint = when {
+                                    isLive -> colors.accentGreen
+                                    isPaused -> colors.accentAmber
+                                    else -> colors.labelTertiary
+                                },
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = when {
+                                    isPaused -> "TRACKING PAUSED"
+                                    state == null -> "WAITING FOR PLAYBACK"
+                                    state.isDebouncing -> "DETECTING TRACK…"
+                                    state.isPlaying -> "LIVE • NOW TRACKING"
+                                    else -> "PAUSED"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = when {
+                                    isLive -> colors.accentGreen
+                                    isPaused -> colors.accentAmber
+                                    else -> colors.labelSecondary
+                                }
+                            )
+                        }
+                    }
+
                     if (state != null) {
                         val sourceLabel = BrowserMediaGuard.friendlyAppName(state.sourcePackage)
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(colors.controlTrackFill)
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
+                        DesktopGlassSurface(shape = RoundedCornerShape(50)) {
                             Text(
                                 text = sourceLabel,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = colors.labelSecondary
+                                color = colors.labelSecondary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                     }
@@ -365,18 +388,23 @@ private fun NowTrackingHeroCard(
                 }
             }
 
-            IconButton(
-                onClick = onTogglePause,
+            DesktopGlassSurface(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(CircleShape)
-                    .background(colors.controlTrackFill)
+                    .clickable(onClick = onTogglePause),
+                shape = CircleShape,
+                tintColor = if (isPaused) colors.accentAmber else colors.accent
             ) {
-                Icon(
-                    imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                    contentDescription = if (isPaused) "Resume tracking" else "Pause tracking",
-                    tint = colors.labelPrimary
-                )
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                        contentDescription = if (isPaused) "Resume tracking" else "Pause tracking",
+                        tint = colors.labelPrimary
+                    )
+                }
             }
         }
     }
@@ -392,7 +420,8 @@ private fun SmartAllowlistBanner(
     DesktopGlassSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        variant = DesktopGlassVariant.REGULAR
+        variant = DesktopGlassVariant.REGULAR,
+        tintColor = colors.accentAmber
     ) {
         Row(
             modifier = Modifier
@@ -418,21 +447,51 @@ private fun SmartAllowlistBanner(
             }
             Spacer(Modifier.width(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { onDismiss(suggestion) }) {
-                    Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Dismiss")
-                }
-                Button(
-                    onClick = { onApprove(suggestion) },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.accent,
-                        contentColor = colors.onAccent
-                    )
+                DesktopGlassSurface(
+                    modifier = Modifier.clickable { onDismiss(suggestion) },
+                    shape = RoundedCornerShape(50)
                 ) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Allow")
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = null,
+                            tint = colors.labelSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Dismiss",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.labelSecondary
+                        )
+                    }
+                }
+                DesktopGlassSurface(
+                    modifier = Modifier.clickable { onApprove(suggestion) },
+                    shape = RoundedCornerShape(50),
+                    tintColor = colors.accent
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = colors.labelPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Allow",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.labelPrimary
+                        )
+                    }
                 }
             }
         }
@@ -475,90 +534,53 @@ private fun SummaryTile(
     modifier: Modifier = Modifier
 ) {
     val colors = DesktopTheme.colors
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.standardCardFill)
-            .border(1.dp, colors.standardCardBorder, RoundedCornerShape(16.dp))
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+    DesktopGlassSurface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        variant = DesktopGlassVariant.REGULAR
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.labelTertiary
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = colors.labelPrimary
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.labelTertiary
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = colors.labelPrimary
+            )
+        }
     }
 }
 
 @Composable
 private fun RecentAlbumCard(album: RecentAlbumStat) {
     val colors = DesktopTheme.colors
-    Column(
-        modifier = Modifier
-            .width(152.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.standardCardFill)
-            .border(1.dp, colors.standardCardBorder, RoundedCornerShape(16.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    DesktopGlassSurface(
+        modifier = Modifier.width(152.dp),
+        shape = RoundedCornerShape(16.dp),
+        variant = DesktopGlassVariant.REGULAR
     ) {
-        ArtworkThumbnail(
-            artworkPath = album.artworkUri,
-            size = 128.dp,
-            cornerRadius = 12.dp
-        )
-        Text(
-            text = album.album,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.labelPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = album.artist,
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.labelSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = "${album.playCount} plays • ${formatDurationHuman(album.totalListenedMs)}",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.labelTertiary,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun RecentListenRow(item: RecentListenItem) {
-    val colors = DesktopTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.standardCardFill)
-            .border(1.dp, colors.standardCardBorder, RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        ArtworkThumbnail(
-            artworkPath = item.artworkUri,
-            size = 44.dp,
-            cornerRadius = 10.dp
-        )
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ArtworkThumbnail(
+                artworkPath = album.artworkUri,
+                size = 128.dp,
+                cornerRadius = 12.dp
+            )
             Text(
-                text = item.title,
+                text = album.album,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.labelPrimary,
@@ -566,25 +588,85 @@ private fun RecentListenRow(item: RecentListenItem) {
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = if (item.album.isNotBlank()) "${item.artist} • ${item.album}" else item.artist,
+                text = album.artist,
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.labelSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            DesktopGlassSurface(shape = RoundedCornerShape(50)) {
+                Text(
+                    text = "${album.playCount} plays • ${formatDurationHuman(album.totalListenedMs)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.labelSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = formatDurationHuman(item.actualListenedMs),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = if (item.wasSkipped) colors.accentAmber else colors.labelPrimary
+    }
+}
+
+@Composable
+private fun RecentListenRow(item: RecentListenItem) {
+    val colors = DesktopTheme.colors
+    DesktopGlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        variant = DesktopGlassVariant.REGULAR
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            ArtworkThumbnail(
+                artworkPath = item.artworkUri,
+                size = 44.dp,
+                cornerRadius = 10.dp
             )
-            Text(
-                text = "${BrowserMediaGuard.friendlyAppName(item.sourcePackage)} • ${formatShortTimestamp(item.startedAtEpoch)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.labelTertiary
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.labelPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (item.album.isNotBlank()) "${item.artist} • ${item.album}" else item.artist,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.labelSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                DesktopGlassSurface(
+                    shape = RoundedCornerShape(50),
+                    tintColor = if (item.wasSkipped) colors.accentAmber else null
+                ) {
+                    Text(
+                        text = formatDurationHuman(item.actualListenedMs),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = if (item.wasSkipped) colors.accentAmber else colors.labelPrimary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+                Text(
+                    text = "${BrowserMediaGuard.friendlyAppName(item.sourcePackage)} • ${formatShortTimestamp(item.startedAtEpoch)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.labelTertiary
+                )
+            }
         }
     }
 }

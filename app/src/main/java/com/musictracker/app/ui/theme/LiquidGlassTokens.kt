@@ -63,18 +63,18 @@ data class LiquidGlassColorPalette(
 
 val DarkLiquidGlassPalette = LiquidGlassColorPalette(
     isDark = true,
-    regularFill = Color(0x7A161A24),
-    regularFillFallback = Color(0xC7161A24),
+    regularFill = Color(0x57181D28),
+    regularFillFallback = Color(0xA6181D28),
     regularFillReducedTransparency = Color(0xF0181C26),
     clearFill = Color(0x1FFFFFFF),
     clearBrightMediaDimScrim = Color(0x59000000),
     prominentGradientStart = Color(0xC70A84FF),
     prominentGradientEnd = Color(0x940A84FF),
     onProminent = Color(0xFFFFFFFF),
-    rimBorder = Color(0x2EFFFFFF),
+    rimBorder = Color(0x47FFFFFF),
     rimBorderHighContrast = Color(0xD9FFFFFF),
-    specularTopHighlight = Color(0x8CFFFFFF),
-    specularBottomHighlight = Color(0x26FFFFFF),
+    specularTopHighlight = Color(0x5CFFFFFF),
+    specularBottomHighlight = Color(0x29FFFFFF),
     touchBloomCore = Color(0x52FFFFFF),
     touchBloomMid = Color(0x0FFFFFFF),
     scrollEdgeTint = Color(0x8C0A0C12),
@@ -95,8 +95,8 @@ val DarkLiquidGlassPalette = LiquidGlassColorPalette(
 )
 
 val AmoledLiquidGlassPalette = DarkLiquidGlassPalette.copy(
-    regularFill = Color(0x8A060608),
-    regularFillFallback = Color(0xD9060608),
+    regularFill = Color(0x570A0B0F),
+    regularFillFallback = Color(0xBD0A0B0F),
     regularFillReducedTransparency = Color(0xF508080B),
     scrollEdgeTint = Color(0xA6000000),
     contentBackground = Color(0xFF000000),
@@ -108,17 +108,17 @@ val AmoledLiquidGlassPalette = DarkLiquidGlassPalette.copy(
 
 val LightLiquidGlassPalette = LiquidGlassColorPalette(
     isDark = false,
-    regularFill = Color(0x78FFFFFF),
-    regularFillFallback = Color(0xDBFFFFFF),
+    regularFill = Color(0x7AFFFFFF),
+    regularFillFallback = Color(0xD6FFFFFF),
     regularFillReducedTransparency = Color(0xF0F5F7FA),
     clearFill = Color(0x1FFFFFFF),
     clearBrightMediaDimScrim = Color(0x59000000),
     prominentGradientStart = Color(0xC7007AFF),
     prominentGradientEnd = Color(0x94007AFF),
     onProminent = Color(0xFFFFFFFF),
-    rimBorder = Color(0x2E0F172A),
+    rimBorder = Color(0x80FFFFFF),
     rimBorderHighContrast = Color(0xD9000000),
-    specularTopHighlight = Color(0xE6FFFFFF),
+    specularTopHighlight = Color(0xCCFFFFFF),
     specularBottomHighlight = Color(0x240F172A),
     touchBloomCore = Color(0x38007AFF),
     touchBloomMid = Color(0x12007AFF),
@@ -140,12 +140,19 @@ val LightLiquidGlassPalette = LiquidGlassColorPalette(
 )
 
 object LiquidGlassMetrics {
-    val BlurRadiusRegular: Dp = 20.dp
+    val BlurRadiusRegular: Dp = 18.dp
     val BlurRadiusClear: Dp = 10.dp
     val BlurRadiusThumbLift: Dp = 8.dp
     const val SaturationRegular: Float = 1.85f
-    const val SaturationClear: Float = 1.90f
+    const val SaturationClear: Float = 1.85f
     const val BrightMediaLuminanceThreshold: Float = 0.55f
+    const val NestedGlassLiftAlpha: Float = 0.12f
+    const val ColorTintGlassAlpha: Float = 0.22f
+    const val ColorTintGlassEndAlpha: Float = 0.10f
+    const val ColorTintRimStartAlpha: Float = 0.46f
+    const val ColorTintRimEndAlpha: Float = 0.18f
+    const val TopSheenAlpha: Float = 0.14f
+    const val NestedRimBoostAlpha: Float = 0.06f
     val TouchBloomRadius: Dp = 140.dp
     val RimWidthStandard: Dp = 1.dp
     val RimWidthHighContrast: Dp = 1.5.dp
@@ -159,7 +166,7 @@ object LiquidGlassMetrics {
  * Optical parameters for the true Liquid Glass refraction pipeline:
  * light blur → AGSL lens/refraction shader → saturation color filter.
  *
- * - [blurRadius]: API 33+ pre-refraction blur (kept tiny so the backdrop stays legible).
+ * - [blurRadius]: API 33+ pre-refraction blur (kept balanced so the backdrop stays legible).
  * - [legacyBlurRadius] / [legacySaturation]: API 31–32 blur-only tier.
  * - [refraction]: max inward displacement of backdrop samples at the rim.
  * - [edgeThickness]: width of the curved "thick glass rim" band; the center stays flat.
@@ -186,27 +193,27 @@ data class LiquidGlassOptics(
 
 object LiquidGlassOpticsTokens {
     val Regular = LiquidGlassOptics(
-        blurRadius = 6.dp,
-        legacyBlurRadius = 10.dp,
+        blurRadius = 18.dp,
+        legacyBlurRadius = 18.dp,
         refraction = 9.dp,
         edgeThickness = 14.dp,
         dispersion = 0.45.dp,
-        specularIntensity = 0.24f,
-        saturation = 1.35f,
-        legacySaturation = 1.5f,
-        tintAlphaScale = 0.58f,
+        specularIntensity = 0.28f,
+        saturation = 1.85f,
+        legacySaturation = 1.85f,
+        tintAlphaScale = 1.0f,
         luminanceAdaptation = 0.08f
     )
 
     val Clear = LiquidGlassOptics(
-        blurRadius = 2.5.dp,
-        legacyBlurRadius = 5.dp,
+        blurRadius = 10.dp,
+        legacyBlurRadius = 10.dp,
         refraction = 12.dp,
         edgeThickness = 16.dp,
         dispersion = 0.55.dp,
-        specularIntensity = 0.30f,
-        saturation = 1.28f,
-        legacySaturation = 1.4f,
+        specularIntensity = 0.28f,
+        saturation = 1.85f,
+        legacySaturation = 1.85f,
         tintAlphaScale = 0.35f,
         luminanceAdaptation = 0.03f
     )
@@ -235,14 +242,14 @@ object LiquidGlassOpticsTokens {
         magnification = 1.04f
     )
 
-    /** Floating bottom sheets: matches the bottom dock's crisp Liquid Glass blur & balance. */
+    /** Floating bottom sheets: matches the bottom dock's crisp Apple Frosted Glass blur & balance. */
     val Sheet = Regular.copy(
-        blurRadius = 8.dp,
-        legacyBlurRadius = 11.dp,
+        blurRadius = 18.dp,
+        legacyBlurRadius = 18.dp,
         refraction = 10.dp,
         edgeThickness = 15.dp,
-        specularIntensity = 0.24f,
-        tintAlphaScale = 0.68f,
+        specularIntensity = 0.28f,
+        tintAlphaScale = 1.0f,
         luminanceAdaptation = 0.10f
     )
 

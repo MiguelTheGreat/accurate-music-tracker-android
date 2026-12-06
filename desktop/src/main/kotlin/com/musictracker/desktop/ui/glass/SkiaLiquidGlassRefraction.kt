@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -39,39 +40,52 @@ data class DesktopGlassOptics(
 )
 
 /**
- * Exact calibrated optical tokens mirrored from Android's `LiquidGlassOpticsTokens`.
+ * Exact calibrated Apple Frosted optical tokens for desktop glass surfaces.
  */
 object DesktopGlassOpticsTokens {
     const val MinSafeBlurRadiusPx: Float = 0.5f
 
+    const val BaseOpacityDark: Float = 0.34f
+    const val BaseOpacityLight: Float = 0.48f
+    const val ClearOpacityDark: Float = 0.20f
+    const val ClearOpacityLight: Float = 0.30f
+    const val NestedSurfaceLiftDark: Float = 0.12f
+    const val NestedSurfaceLiftLight: Float = 0.42f
+    const val TopAmbientSheenAlphaDark: Float = 0.14f
+    const val TopAmbientSheenAlphaLight: Float = 0.28f
+    const val SpecularRimAlphaDark: Float = 0.28f
+    const val SpecularRimAlphaLight: Float = 0.50f
+    const val TintGlazeStartAlpha: Float = 0.22f
+    const val TintGlazeEndAlpha: Float = 0.10f
+
     val Regular = DesktopGlassOptics(
-        blurRadius = 6.dp,
+        blurRadius = 18.dp,
         refraction = 9.dp,
         edgeThickness = 14.dp,
         dispersion = 0.45.dp,
-        specularIntensity = 0.24f,
-        saturation = 1.35f,
-        tintAlphaScale = 0.58f,
+        specularIntensity = 0.28f,
+        saturation = 1.85f,
+        tintAlphaScale = 0.72f,
         luminanceAdaptation = 0.08f
     )
 
     val Clear = DesktopGlassOptics(
-        blurRadius = 2.5.dp,
+        blurRadius = 10.dp,
         refraction = 12.dp,
         edgeThickness = 16.dp,
         dispersion = 0.55.dp,
         specularIntensity = 0.30f,
-        saturation = 1.28f,
-        tintAlphaScale = 0.35f,
+        saturation = 1.85f,
+        tintAlphaScale = 0.38f,
         luminanceAdaptation = 0.03f
     )
 
     val Sheet = Regular.copy(
-        blurRadius = 8.dp,
+        blurRadius = 20.dp,
         refraction = 10.dp,
         edgeThickness = 15.dp,
-        specularIntensity = 0.24f,
-        tintAlphaScale = 0.68f,
+        specularIntensity = 0.28f,
+        tintAlphaScale = 0.78f,
         luminanceAdaptation = 0.10f
     )
 
@@ -81,7 +95,7 @@ object DesktopGlassOpticsTokens {
         edgeThickness = 8.dp,
         dispersion = 0.35.dp,
         specularIntensity = 0.28f,
-        saturation = 1.10f,
+        saturation = 1.15f,
         tintAlphaScale = 0.45f,
         luminanceAdaptation = 0f,
         magnification = 1.07f
@@ -252,30 +266,62 @@ internal class SkiaGlassEffectBuilder {
 }
 
 /**
- * Draws the calibrated whisper-soft top ambient sheen and crisp 315° Fresnel hairline rim.
+ * Draws calibrated Apple Frosted optics:
+ * - Optional 22% -> 10% diagonal Color-Tinted Glass glaze when [tintColor] is provided
+ * - 14% top ambient sheen (boosted slightly when nested for crisp glass-on-glass depth)
+ * - 315° Fresnel specular hairline rim (28% dark / 50% light, brighter when nested, tinted when [tintColor] != null)
  */
 internal fun DrawScope.drawDesktopGlassOptics(
     shape: Shape,
-    colors: DesktopColorPalette
+    colors: DesktopColorPalette,
+    isNested: Boolean = false,
+    tintColor: Color? = null
 ) {
     if (size.width < 2f || size.height < 2f) return
 
     val radius = resolveCornerRadiusPx(shape = shape, size = size, density = this)
     val cornerRadius = CornerRadius(radius, radius)
 
+    // 1. Optional Color-Tinted Glass diagonal glaze (22% -> 10%)
+    if (tintColor != null) {
+        val tintGlaze = Brush.linearGradient(
+            colorStops = arrayOf(
+                0.0f to tintColor.copy(alpha = DesktopGlassOpticsTokens.TintGlazeStartAlpha),
+                1.0f to tintColor.copy(alpha = DesktopGlassOpticsTokens.TintGlazeEndAlpha)
+            ),
+            start = Offset.Zero,
+            end = Offset(size.width, size.height)
+        )
+        drawRoundRect(
+            brush = tintGlaze,
+            cornerRadius = cornerRadius
+        )
+    }
+
+    // 2. Top ambient sheen (14% dark base, boosted when nested)
     val sheenBrush = if (colors.isDark) {
+        val topAlpha = if (isNested) {
+            DesktopGlassOpticsTokens.TopAmbientSheenAlphaDark + 0.04f
+        } else {
+            DesktopGlassOpticsTokens.TopAmbientSheenAlphaDark
+        }
         Brush.verticalGradient(
             colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = 0.055f),
-                0.28f to Color.White.copy(alpha = 0.01f),
+                0.0f to Color.White.copy(alpha = topAlpha),
+                0.32f to Color.White.copy(alpha = topAlpha * 0.20f),
                 1.0f to Color.Transparent
             )
         )
     } else {
+        val topAlpha = if (isNested) {
+            DesktopGlassOpticsTokens.TopAmbientSheenAlphaLight + 0.08f
+        } else {
+            DesktopGlassOpticsTokens.TopAmbientSheenAlphaLight
+        }
         Brush.verticalGradient(
             colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = 0.24f),
-                0.32f to Color.White.copy(alpha = 0.05f),
+                0.0f to Color.White.copy(alpha = topAlpha),
+                0.34f to Color.White.copy(alpha = topAlpha * 0.22f),
                 1.0f to Color.Transparent
             )
         )
@@ -285,34 +331,66 @@ internal fun DrawScope.drawDesktopGlassOptics(
         cornerRadius = cornerRadius
     )
 
-    val strokePx = 0.8.dp.toPx()
+    // 3. 315° Fresnel specular hairline rim (28% dark / 50% light, brighter when nested, tinted when tintColor != null)
+    val strokePx = (if (isNested) 0.9.dp else 0.85.dp).toPx()
     val halfStroke = strokePx / 2f
     val outerWidth = (size.width - strokePx).coerceAtLeast(0f)
     val outerHeight = (size.height - strokePx).coerceAtLeast(0f)
     val outerRadius = (radius - halfStroke).coerceAtLeast(0f)
 
-    val outerRimBrush = if (colors.isDark) {
-        Brush.linearGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = 0.34f),
-                0.26f to Color.White.copy(alpha = 0.11f),
-                0.74f to Color.White.copy(alpha = 0.07f),
-                1.0f to Color.White.copy(alpha = 0.18f)
-            ),
-            start = Offset.Zero,
-            end = Offset(size.width, size.height)
-        )
-    } else {
-        Brush.linearGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = 0.80f),
-                0.28f to Color(0xFF0F172A).copy(alpha = 0.10f),
-                0.74f to Color(0xFF0F172A).copy(alpha = 0.07f),
-                1.0f to Color(0xFF0F172A).copy(alpha = 0.14f)
-            ),
-            start = Offset.Zero,
-            end = Offset(size.width, size.height)
-        )
+    val outerRimBrush = when {
+        tintColor != null -> {
+            val highlight = lerp(Color.White, tintColor, 0.35f)
+            val peakAlpha = when {
+                !colors.isDark -> if (isNested) 0.64f else 0.56f
+                isNested -> 0.46f
+                else -> 0.38f
+            }
+            Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.0f to highlight.copy(alpha = peakAlpha),
+                    0.30f to tintColor.copy(alpha = if (isNested) 0.32f else 0.26f),
+                    0.74f to tintColor.copy(alpha = if (isNested) 0.18f else 0.14f),
+                    1.0f to tintColor.copy(alpha = if (isNested) 0.36f else 0.28f)
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height)
+            )
+        }
+        colors.isDark -> {
+            val peakAlpha = if (isNested) {
+                DesktopGlassOpticsTokens.SpecularRimAlphaDark + 0.10f
+            } else {
+                DesktopGlassOpticsTokens.SpecularRimAlphaDark
+            }
+            Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = peakAlpha),
+                    0.28f to Color.White.copy(alpha = peakAlpha * 0.38f),
+                    0.74f to Color.White.copy(alpha = peakAlpha * 0.24f),
+                    1.0f to Color.White.copy(alpha = peakAlpha * 0.60f)
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height)
+            )
+        }
+        else -> {
+            val peakAlpha = if (isNested) {
+                DesktopGlassOpticsTokens.SpecularRimAlphaLight + 0.12f
+            } else {
+                DesktopGlassOpticsTokens.SpecularRimAlphaLight
+            }
+            Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = peakAlpha),
+                    0.28f to Color(0xFF0F172A).copy(alpha = if (isNested) 0.12f else 0.09f),
+                    0.74f to Color(0xFF0F172A).copy(alpha = if (isNested) 0.09f else 0.06f),
+                    1.0f to Color.White.copy(alpha = peakAlpha * 0.55f)
+                ),
+                start = Offset.Zero,
+                end = Offset(size.width, size.height)
+            )
+        }
     }
     drawRoundRect(
         brush = outerRimBrush,

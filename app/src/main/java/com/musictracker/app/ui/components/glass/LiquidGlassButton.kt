@@ -16,14 +16,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 
 /**
- * Capsule Liquid Glass button supporting [LiquidGlassVariant.Prominent] (`glassProminent` CTA)
- * and [LiquidGlassVariant.Regular] styles with gel bounce and touch-point illumination.
+ * Capsule frosted glass button supporting [LiquidGlassVariant.Prominent] (22% Color-Tinted Glass,
+ * solid fallback in Reduced Transparency / High Contrast) and [LiquidGlassVariant.Regular] styles
+ * with Lifted Nested Glass support when placed inside cards or sheets.
  */
 @Composable
 fun LiquidGlassButton(
@@ -32,21 +34,32 @@ fun LiquidGlassButton(
     variant: LiquidGlassVariant = LiquidGlassVariant.Prominent,
     enabled: Boolean = true,
     contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+    tintColor: Color? = null,
     content: @Composable RowScope.() -> Unit
 ) {
     val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    val foregroundColor = when (variant) {
-        LiquidGlassVariant.Prominent -> colors.onProminent
-        LiquidGlassVariant.Regular, LiquidGlassVariant.Clear -> colors.labelPrimary
+    val resolvedTint = tintColor ?: if (variant == LiquidGlassVariant.Prominent) colors.accentBlue else null
+    val isSolidProminent = variant == LiquidGlassVariant.Prominent &&
+        (accessibility.reduceTransparency || accessibility.highContrast)
+
+    val foregroundColor = when {
+        isSolidProminent -> colors.onProminent
+        variant == LiquidGlassVariant.Prominent -> if (colors.isDark) Color.White else colors.labelPrimary
+        else -> colors.labelPrimary
     }
 
     LiquidGlassSurface(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.48f)
-            .liquidBounce(pressed = isPressed && enabled, enabled = enabled)
+            .liquidBounce(
+                pressed = isPressed && enabled,
+                enabled = enabled,
+                shape = LiquidGlassShapes.Capsule
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -57,7 +70,8 @@ fun LiquidGlassButton(
         variant = variant,
         shape = LiquidGlassShapes.Capsule,
         interactive = enabled,
-        contentPadding = contentPadding
+        contentPadding = contentPadding,
+        tintColor = resolvedTint
     ) {
         CompositionLocalProvider(LocalContentColor provides foregroundColor) {
             Row(

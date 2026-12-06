@@ -399,23 +399,10 @@ private fun SectionHeader(
 @Composable
 private fun EmptySectionNote(message: String) {
     val colors = LiquidGlassTheme.colors
-    val accessibility = LiquidGlassTheme.accessibility
-    val borderWidth = if (accessibility.highContrast) {
-        LiquidGlassMetrics.RimWidthHighContrast
-    } else {
-        0.75.dp
-    }
-    val borderColor = if (accessibility.highContrast) {
-        colors.standardCardBorderHighContrast
-    } else {
-        colors.standardCardBorder
-    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RECOMMENDATION_CARD_SHAPE)
-            .background(colors.standardCardFill)
-            .border(borderWidth, borderColor, RECOMMENDATION_CARD_SHAPE)
+            .liftedNestedGlass(RECOMMENDATION_CARD_SHAPE)
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Text(
@@ -434,29 +421,18 @@ private fun RecommendationTrackRow(
     onTogglePreview: (String) -> Unit
 ) {
     val colors = LiquidGlassTheme.colors
-    val accessibility = LiquidGlassTheme.accessibility
-    val cardBorderWidth = if (accessibility.highContrast) {
-        LiquidGlassMetrics.RimWidthHighContrast
-    } else {
-        0.75.dp
-    }
-    val cardBorderColor = if (accessibility.highContrast) {
-        colors.standardCardBorderHighContrast
-    } else {
-        colors.standardCardBorder
-    }
-    val reasonBg = if (accessibility.reduceTransparency) {
-        colors.controlTrackFill
-    } else {
-        colors.accentBlue.copy(alpha = 0.14f)
-    }
+    val isActive = isPlaying || isBuffering
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RECOMMENDATION_CARD_SHAPE)
-            .background(colors.standardCardFill)
-            .border(cardBorderWidth, cardBorderColor, RECOMMENDATION_CARD_SHAPE)
+            .then(
+                if (isActive) {
+                    Modifier.colorTintedGlass(colors.accentBlue, RECOMMENDATION_CARD_SHAPE)
+                } else {
+                    Modifier.liftedNestedGlass(RECOMMENDATION_CARD_SHAPE)
+                }
+            )
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -506,8 +482,7 @@ private fun RecommendationTrackRow(
             )
             Box(
                 modifier = Modifier
-                    .clip(LiquidGlassShapes.Capsule)
-                    .background(reasonBg)
+                    .colorTintedGlass(colors.accentBlue, LiquidGlassShapes.Capsule)
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Text(
@@ -532,8 +507,8 @@ private fun RecommendationTrackRow(
 }
 
 /**
- * Tactile LocalInsideLiquidGlass-safe Play/Stop capsule button for 30s audio previews
- * inside [LiquidGlassSheet] with spring press via [liquidBounce] and hairline rim.
+ * Tactile Play/Stop capsule button for 30s audio previews inside [LiquidGlassSheet],
+ * styled with 22% Color-Tinted Glass when active and Lifted Nested Glass when idle.
  */
 @Composable
 private fun PreviewPlayStopCapsuleButton(
@@ -550,41 +525,26 @@ private fun PreviewPlayStopCapsuleButton(
     val isActive = isPlaying || isBuffering
     val animDuration = if (accessibility.reduceMotion) 0 else 180
 
-    val containerColor by animateColorAsState(
-        targetValue = when {
-            isActive && accessibility.reduceTransparency -> colors.accentBlue
-            isActive -> colors.accentBlue.copy(alpha = 0.18f)
-            else -> colors.standardCardElevatedFill
-        },
-        animationSpec = tween(durationMillis = animDuration),
-        label = "preview_capsule_bg"
-    )
     val contentColor by animateColorAsState(
         targetValue = when {
-            isActive && accessibility.reduceTransparency -> colors.onProminent
+            isActive && colors.isDark -> Color.White
             isActive -> colors.accentBlue
             else -> colors.labelPrimary
         },
         animationSpec = tween(durationMillis = animDuration),
         label = "preview_capsule_fg"
     )
-    val borderWidth = if (accessibility.highContrast) {
-        LiquidGlassMetrics.RimWidthHighContrast
-    } else {
-        0.75.dp
-    }
-    val borderColor = when {
-        accessibility.highContrast -> colors.standardCardBorderHighContrast
-        isActive -> colors.accentBlue.copy(alpha = 0.55f)
-        else -> colors.standardCardBorder
-    }
 
     Row(
         modifier = modifier
             .liquidBounce(pressed = pressed, shape = LiquidGlassShapes.Capsule)
-            .clip(LiquidGlassShapes.Capsule)
-            .background(containerColor)
-            .border(borderWidth, borderColor, LiquidGlassShapes.Capsule)
+            .then(
+                if (isActive) {
+                    Modifier.colorTintedGlass(colors.accentBlue, LiquidGlassShapes.Capsule)
+                } else {
+                    Modifier.liftedNestedGlass(LiquidGlassShapes.Capsule)
+                }
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

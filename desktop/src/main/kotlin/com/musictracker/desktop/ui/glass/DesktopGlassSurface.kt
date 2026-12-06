@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,6 +23,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.musictracker.desktop.ui.DesktopTheme
 
+val LocalInsideDesktopGlass = compositionLocalOf { false }
+
 enum class DesktopGlassVariant {
     REGULAR,
     CLEAR,
@@ -29,9 +33,11 @@ enum class DesktopGlassVariant {
 }
 
 /**
- * Reusable SkSL-backed frosted glass chrome surface for floating panels, navigation rail,
- * hero media cards, and the always-on-top mini-widget.
- * Automatically falls back to a clean translucent surface if SkSL is unavailable.
+ * Reusable SkSL-backed frosted glass surface for floating panels, navigation rail,
+ * content cards, nested pills, and the always-on-top mini-widget.
+ * Automatically renders Lifted Nested Glass-on-Glass (zero recursive double-blur) when
+ * nested inside another [DesktopGlassSurface], and layers a 22%->10% diagonal tint glaze
+ * with a tinted Fresnel specular border when [tintColor] is provided.
  */
 @Composable
 fun DesktopGlassSurface(
@@ -43,6 +49,7 @@ fun DesktopGlassSurface(
 ) {
     val colors = DesktopTheme.colors
     val density = LocalDensity.current
+    val isNested = LocalInsideDesktopGlass.current
     val optics = when (variant) {
         DesktopGlassVariant.REGULAR -> DesktopGlassOpticsTokens.Regular
         DesktopGlassVariant.CLEAR -> DesktopGlassOpticsTokens.Clear
@@ -53,13 +60,8 @@ fun DesktopGlassSurface(
     val effectBuilder = remember { SkiaGlassEffectBuilder() }
     var surfaceSize by remember { mutableStateOf(IntSize.Zero) }
 
-    val baseFill = tintColor ?: when (variant) {
-        DesktopGlassVariant.CLEAR -> colors.clearFill
-        else -> colors.regularFill
-    }
-
-    val renderedEffect = remember(surfaceSize, optics, shape, colors.isDark, density) {
-        if (surfaceSize.width < 4 || surfaceSize.height < 4) {
+    val renderedEffect = remember(isNested, surfaceSize, optics, shape, colors.isDark, density) {
+        if (isNested || surfaceSize.width < 4 || surfaceSize.height < 4) {
             null
         } else {
             val sizeF = androidx.compose.ui.geometry.Size(
@@ -89,10 +91,43 @@ fun DesktopGlassSurface(
         }
     }
 
-    val fillColor = if (renderedEffect != null) {
-        baseFill.copy(alpha = (baseFill.alpha * optics.tintAlphaScale).coerceIn(0.08f, 0.92f))
-    } else {
-        if (variant == DesktopGlassVariant.CLEAR) colors.clearFill else colors.regularFillFallback
+    val fillColor = when {
+        isNested -> {
+            if (colors.isDark) {
+                val lift = if (variant == DesktopGlassVariant.CLEAR) {
+                    DesktopGlassOpticsTokens.NestedSurfaceLiftDark * 0.75f
+                } else {
+                    DesktopGlassOpticsTokens.NestedSurfaceLiftDark
+                }
+                Color.White.copy(alpha = lift)
+            } else {
+                val lift = if (variant == DesktopGlassVariant.CLEAR) {
+                    DesktopGlassOpticsTokens.NestedSurfaceLiftLight * 0.75f
+                } else {
+                    DesktopGlassOpticsTokens.NestedSurfaceLiftLight
+                }
+                Color.White.copy(alpha = lift)
+            }
+        }
+        renderedEffect != null -> {
+            val baseColor = if (variant == DesktopGlassVariant.CLEAR) colors.clearFill else colors.regularFill
+            val targetAlpha = when (variant) {
+                DesktopGlassVariant.CLEAR -> if (colors.isDark) {
+                    DesktopGlassOpticsTokens.ClearOpacityDark
+                } else {
+                    DesktopGlassOpticsTokens.ClearOpacityLight
+                }
+                else -> if (colors.isDark) {
+                    DesktopGlassOpticsTokens.BaseOpacityDark
+                } else {
+                    DesktopGlassOpticsTokens.BaseOpacityLight
+                }
+            }
+            baseColor.copy(alpha = targetAlpha)
+        }
+        else -> {
+            if (variant == DesktopGlassVariant.CLEAR) colors.clearFill else colors.regularFillFallback
+        }
     }
 
     Box(
@@ -113,10 +148,17 @@ fun DesktopGlassSurface(
                 }
                 .background(fillColor, shape)
                 .drawBehind {
-                    drawDesktopGlassOptics(shape = shape, colors = colors)
+                    drawDesktopGlassOptics(
+                        shape = shape,
+                        colors = colors,
+                        isNested = isNested,
+                        tintColor = tintColor
+                    )
                 }
         )
-        // Foreground content remains crisp and unblurred
-        content()
+        // Foreground content remains crisp and unblurred; nested glass surfaces lift automatically
+        CompositionLocalProvider(LocalInsideDesktopGlass provides true) {
+            content()
+        }
     }
 }

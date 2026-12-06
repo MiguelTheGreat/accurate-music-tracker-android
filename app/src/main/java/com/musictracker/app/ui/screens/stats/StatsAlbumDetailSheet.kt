@@ -103,21 +103,6 @@ fun StatsAlbumDetailSheet(
         else -> "Shuffled / In Progress"
     }
     val statusColor = if (completedInOrder) colors.accentAmber else colors.labelSecondary
-    val statusBg = when {
-        accessibility.reduceTransparency -> colors.standardCardElevatedFill
-        completedInOrder -> colors.accentAmber.copy(alpha = 0.16f)
-        else -> colors.controlTrackFill
-    }
-    val tileBorderWidth = if (accessibility.highContrast) {
-        LiquidGlassMetrics.RimWidthHighContrast
-    } else {
-        0.75.dp
-    }
-    val tileBorderColor = if (accessibility.highContrast) {
-        colors.standardCardBorderHighContrast
-    } else {
-        colors.standardCardBorder
-    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -178,7 +163,7 @@ fun StatsAlbumDetailSheet(
                     )
                 }
 
-                // Playtime & completion metrics (concentric inner radii)
+                // Playtime & completion metrics (Lifted Nested Glass with concentric inner radii)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -186,9 +171,7 @@ fun StatsAlbumDetailSheet(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(ALBUM_DETAIL_TILE_SHAPE)
-                            .background(colors.standardCardFill)
-                            .border(tileBorderWidth, tileBorderColor, ALBUM_DETAIL_TILE_SHAPE)
+                            .liftedNestedGlass(ALBUM_DETAIL_TILE_SHAPE)
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
@@ -206,9 +189,7 @@ fun StatsAlbumDetailSheet(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(ALBUM_DETAIL_TILE_SHAPE)
-                            .background(colors.standardCardFill)
-                            .border(tileBorderWidth, tileBorderColor, ALBUM_DETAIL_TILE_SHAPE)
+                            .liftedNestedGlass(ALBUM_DETAIL_TILE_SHAPE)
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
@@ -250,21 +231,11 @@ fun StatsAlbumDetailSheet(
 
                     Row(
                         modifier = Modifier
-                            .clip(LiquidGlassShapes.Capsule)
-                            .background(statusBg)
                             .then(
-                                if (accessibility.highContrast || accessibility.reduceTransparency) {
-                                    Modifier.border(
-                                        width = tileBorderWidth,
-                                        color = if (accessibility.highContrast) {
-                                            colors.standardCardBorderHighContrast
-                                        } else {
-                                            colors.standardCardBorder
-                                        },
-                                        shape = LiquidGlassShapes.Capsule
-                                    )
+                                if (completedInOrder) {
+                                    Modifier.colorTintedGlass(colors.accentAmber, LiquidGlassShapes.Capsule)
                                 } else {
-                                    Modifier
+                                    Modifier.liftedNestedGlass(LiquidGlassShapes.Capsule)
                                 }
                             )
                             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -285,21 +256,15 @@ fun StatsAlbumDetailSheet(
                     }
                 }
 
-                // Solid-tinted capsule CTA inside sheet (no glass-on-glass nesting)
+                // 22% Color-Tinted Glass primary CTA capsule
                 val shareInteraction = remember { MutableInteractionSource() }
                 val sharePressed by shareInteraction.collectIsPressedAsState()
-                val shareBorderColor = if (accessibility.highContrast) {
-                    colors.rimBorderHighContrast
-                } else {
-                    colors.standardCardBorder
-                }
+                val shareForeground = if (colors.isDark) Color.White else colors.accentBlue
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .liquidBounce(pressed = sharePressed, shape = LiquidGlassShapes.Capsule)
-                        .clip(LiquidGlassShapes.Capsule)
-                        .background(colors.controlTrackFill)
-                        .border(tileBorderWidth, shareBorderColor, LiquidGlassShapes.Capsule)
+                        .colorTintedGlass(colors.accentBlue, LiquidGlassShapes.Capsule)
                         .clickable(
                             interactionSource = shareInteraction,
                             indication = null,
@@ -327,13 +292,13 @@ fun StatsAlbumDetailSheet(
                     Icon(
                         imageVector = Icons.Rounded.Share,
                         contentDescription = null,
-                        tint = colors.labelPrimary,
+                        tint = shareForeground,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = "Share Album Stats",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.labelPrimary
+                        color = shareForeground
                     )
                 }
             }

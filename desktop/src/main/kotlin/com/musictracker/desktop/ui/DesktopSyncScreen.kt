@@ -2,7 +2,7 @@ package com.musictracker.desktop.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,12 +23,9 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -105,17 +101,32 @@ fun DesktopSyncScreen(
                     )
                 }
 
-                Button(
-                    onClick = { controller.syncNow() },
-                    enabled = !syncStatus.isSyncing,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.accent,
-                        contentColor = colors.onAccent
-                    )
+                DesktopGlassSurface(
+                    modifier = Modifier.clickable(enabled = !syncStatus.isSyncing) {
+                        controller.syncNow()
+                    },
+                    shape = RoundedCornerShape(50),
+                    variant = DesktopGlassVariant.REGULAR,
+                    tintColor = if (syncStatus.isSyncing) colors.accentAmber else colors.accent
                 ) {
-                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (syncStatus.isSyncing) "Syncing…" else "Sync Now")
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = null,
+                            tint = colors.labelPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (syncStatus.isSyncing) "Syncing…" else "Sync Now",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.labelPrimary
+                        )
+                    }
                 }
             }
         }
@@ -158,55 +169,84 @@ fun DesktopSyncScreen(
                             color = colors.labelSecondary
                         )
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        DesktopGlassSurface(
+                            shape = RoundedCornerShape(50),
+                            tintColor = if (syncStatus.serverRunning) colors.accentGreen else colors.accentAmber
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(if (syncStatus.serverRunning) colors.accentGreen else colors.accentAmber)
-                            )
-                            Text(
-                                text = "Local Address: ${syncStatus.localIp}:${syncStatus.boundPort}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontFamily = FontFamily.Monospace,
-                                color = colors.labelPrimary
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (syncStatus.serverRunning) colors.accentGreen else colors.accentAmber)
+                                )
+                                Text(
+                                    text = if (syncStatus.serverRunning) {
+                                        "LIVE • ${syncStatus.localIp}:${syncStatus.boundPort}"
+                                    } else {
+                                        "Offline • ${syncStatus.localIp}:${syncStatus.boundPort}"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = colors.labelPrimary
+                                )
+                            }
                         }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.standardCardFill)
-                                .border(1.dp, colors.standardCardBorder, RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        DesktopGlassSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text(
-                                text = pasteableCode,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = colors.labelSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    runCatching {
-                                        Toolkit.getDefaultToolkit().systemClipboard
-                                            .setContents(StringSelection(pasteableCode), null)
-                                        copiedFeedback = true
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = pasteableCode,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = colors.labelSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                DesktopGlassSurface(
+                                    modifier = Modifier.clickable {
+                                        runCatching {
+                                            Toolkit.getDefaultToolkit().systemClipboard
+                                                .setContents(StringSelection(pasteableCode), null)
+                                            copiedFeedback = true
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    tintColor = if (copiedFeedback) colors.accentGreen else colors.accent
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = null,
+                                            tint = colors.labelPrimary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = if (copiedFeedback) "Copied" else "Copy Code",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.labelPrimary
+                                        )
                                     }
                                 }
-                            ) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (copiedFeedback) "Copied" else "Copy Code")
                             }
                         }
                     }
@@ -215,65 +255,76 @@ fun DesktopSyncScreen(
         }
 
         item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(colors.standardCardFill)
-                    .border(1.dp, colors.standardCardBorder, RoundedCornerShape(18.dp))
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            DesktopGlassSurface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                variant = DesktopGlassVariant.REGULAR
             ) {
-                Text(
-                    text = "Add Device Manually",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.labelPrimary
-                )
-                OutlinedTextField(
-                    value = manualCodeInput,
-                    onValueChange = { manualCodeInput = it },
-                    label = { Text("Pairing Code (COLLECTO-CODE1:… or COLLECTO-SYNC1:…)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedTextField(
-                        value = manualHostOverride,
-                        onValueChange = { manualHostOverride = it },
-                        label = { Text("Optional Manual IP:Port (e.g. 192.168.1.42:8765)") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = {
-                            val res = controller.pairFromInput(
-                                rawCode = manualCodeInput,
-                                manualHostPort = manualHostOverride.takeIf { it.isNotBlank() }
-                            )
-                            res.onSuccess { peer ->
-                                pairingMessage = "Paired with ${peer.deviceName} (${peer.host}:${peer.port})"
-                                manualCodeInput = ""
-                                manualHostOverride = ""
-                            }.onFailure { err ->
-                                pairingMessage = "Pairing failed: ${err.message}"
-                            }
-                        },
-                        enabled = manualCodeInput.isNotBlank()
-                    ) {
-                        Text("Pair Device")
-                    }
-                }
-                if (pairingMessage != null) {
                     Text(
-                        text = pairingMessage!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.labelSecondary
+                        text = "Add Device Manually",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.labelPrimary
                     )
+                    OutlinedTextField(
+                        value = manualCodeInput,
+                        onValueChange = { manualCodeInput = it },
+                        label = { Text("Pairing Code (COLLECTO-CODE1:… or COLLECTO-SYNC1:…)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = manualHostOverride,
+                            onValueChange = { manualHostOverride = it },
+                            label = { Text("Optional Manual IP:Port (e.g. 192.168.1.42:8765)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        val canPair = manualCodeInput.isNotBlank()
+                        DesktopGlassSurface(
+                            modifier = Modifier.clickable(enabled = canPair) {
+                                val res = controller.pairFromInput(
+                                    rawCode = manualCodeInput,
+                                    manualHostPort = manualHostOverride.takeIf { it.isNotBlank() }
+                                )
+                                res.onSuccess { peer ->
+                                    pairingMessage = "Paired with ${peer.deviceName} (${peer.host}:${peer.port})"
+                                    manualCodeInput = ""
+                                    manualHostOverride = ""
+                                }.onFailure { err ->
+                                    pairingMessage = "Pairing failed: ${err.message}"
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            tintColor = if (canPair) colors.accent else null
+                        ) {
+                            Text(
+                                text = "Pair Device",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (canPair) colors.labelPrimary else colors.labelTertiary,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                            )
+                        }
+                    }
+                    if (pairingMessage != null) {
+                        Text(
+                            text = pairingMessage!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.labelSecondary
+                        )
+                    }
                 }
             }
         }
@@ -289,20 +340,23 @@ fun DesktopSyncScreen(
 
         if (peers.isEmpty()) {
             item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(colors.standardCardFill)
-                        .border(1.dp, colors.standardCardBorder, RoundedCornerShape(16.dp))
-                        .padding(22.dp),
-                    contentAlignment = Alignment.Center
+                DesktopGlassSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    variant = DesktopGlassVariant.REGULAR
                 ) {
-                    Text(
-                        text = "No paired devices yet. Scan the QR code above on Collecto Android to start syncing.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.labelSecondary
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(22.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No paired devices yet. Scan the QR code above on Collecto Android to start syncing.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.labelSecondary
+                        )
+                    }
                 }
             }
         } else {
@@ -355,41 +409,58 @@ private fun PairedPeerRow(
     onRemove: () -> Unit
 ) {
     val colors = DesktopTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.standardCardFill)
-            .border(1.dp, colors.standardCardBorder, RoundedCornerShape(14.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    DesktopGlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        variant = DesktopGlassVariant.REGULAR
     ) {
-        Icon(
-            imageVector = Icons.Rounded.Devices,
-            contentDescription = null,
-            tint = colors.accent
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = peer.deviceName,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.labelPrimary
-            )
-            val endpoint = "${peer.manualHostOverride ?: peer.host}:${peer.manualPortOverride ?: peer.port}"
-            Text(
-                text = "$endpoint • Last synced: ${formatShortTimestamp(peer.lastSyncedAtEpoch)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.labelSecondary
-            )
-        }
-        IconButton(onClick = onRemove) {
-            Icon(
-                imageVector = Icons.Rounded.Delete,
-                contentDescription = "Remove device",
-                tint = colors.accentRed
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            DesktopGlassSurface(
+                modifier = Modifier.size(36.dp),
+                shape = RoundedCornerShape(10.dp),
+                tintColor = colors.accent
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Devices,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = peer.deviceName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.labelPrimary
+                )
+                val endpoint = "${peer.manualHostOverride ?: peer.host}:${peer.manualPortOverride ?: peer.port}"
+                Text(
+                    text = "$endpoint • Last synced: ${formatShortTimestamp(peer.lastSyncedAtEpoch)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.labelSecondary
+                )
+            }
+            DesktopGlassSurface(shape = CircleShape) {
+                IconButton(onClick = onRemove) {
+                    Icon(
+                        imageVector = Icons.Rounded.Delete,
+                        contentDescription = "Remove device",
+                        tint = colors.accentRed
+                    )
+                }
+            }
         }
     }
 }

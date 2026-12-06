@@ -139,31 +139,46 @@ fun MiniWidgetWindow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        val isLive = nowTracking?.isPlaying == true && !isPaused
+                        val statusTint = when {
+                            syncStatus.isSyncing -> colors.accentAmber
+                            isLive -> colors.accentGreen
+                            else -> null
+                        }
+                        DesktopGlassSurface(
+                            shape = RoundedCornerShape(50),
+                            tintColor = statusTint
                         ) {
-                            val sourceName = nowTracking?.let {
-                                BrowserMediaGuard.friendlyAppName(it.sourcePackage)
-                            } ?: "Collecto"
-                            Text(
-                                text = sourceName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.labelTertiary,
-                                maxLines = 1
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            syncStatus.isSyncing -> colors.accentAmber
-                                            syncStatus.serverRunning -> colors.accentGreen
-                                            else -> colors.labelTertiary
-                                        }
-                                    )
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                syncStatus.isSyncing -> colors.accentAmber
+                                                isLive -> colors.accentGreen
+                                                syncStatus.serverRunning -> colors.accentGreen
+                                                else -> colors.labelTertiary
+                                            }
+                                        )
+                                )
+                                val sourceName = nowTracking?.let {
+                                    BrowserMediaGuard.friendlyAppName(it.sourcePackage)
+                                } ?: "Collecto"
+                                Text(
+                                    text = if (isLive) "LIVE • $sourceName" else sourceName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isLive) colors.accentGreen else colors.labelSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
@@ -174,12 +189,15 @@ fun MiniWidgetWindow(
                         st.accumulatedMs + delta
                     } ?: 0L
 
-                    Text(
-                        text = formatClockMs(liveElapsed),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.labelPrimary
-                    )
+                    DesktopGlassSurface(shape = RoundedCornerShape(10.dp)) {
+                        Text(
+                            text = formatClockMs(liveElapsed),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.labelPrimary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
         }

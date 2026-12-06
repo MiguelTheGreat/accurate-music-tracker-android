@@ -148,7 +148,7 @@ class WindowsSmtcBridge(
 ) : DesktopMediaBridge {
 
     private val parser = WindowsSmtcParser(artworkCacheDir)
-    private val _events = MutableSharedFlow<DesktopMediaEvent>(extraBufferCapacity = 128)
+    private val _events = MutableSharedFlow<DesktopMediaEvent>(replay = 8, extraBufferCapacity = 128)
     override val events: Flow<DesktopMediaEvent> = _events.asSharedFlow()
 
     private val isWindows: Boolean =
@@ -169,9 +169,23 @@ class WindowsSmtcBridge(
         val candidates = buildList {
             System.getProperty("compose.application.resources.dir")?.let { resDir ->
                 add(File(resDir, HELPER_EXE_NAME))
+                add(File(resDir, "windows-x64/$HELPER_EXE_NAME"))
+                add(File(resDir, "windows/$HELPER_EXE_NAME"))
+            }
+            System.getProperty("jpackage.app-path")?.let { appPath ->
+                val appDir = File(appPath).parentFile
+                if (appDir != null) {
+                    add(File(appDir, "app/resources/$HELPER_EXE_NAME"))
+                    add(File(appDir, "resources/$HELPER_EXE_NAME"))
+                    add(File(appDir, HELPER_EXE_NAME))
+                }
             }
             val cwd = File(System.getProperty("user.dir").orEmpty())
+            add(File(cwd, "app/resources/$HELPER_EXE_NAME"))
+            add(File(cwd, "resources/$HELPER_EXE_NAME"))
+            add(File(cwd, "desktop/appResources/windows-x64/$HELPER_EXE_NAME"))
             add(File(cwd, "desktop/appResources/windows/$HELPER_EXE_NAME"))
+            add(File(cwd, "appResources/windows-x64/$HELPER_EXE_NAME"))
             add(File(cwd, "appResources/windows/$HELPER_EXE_NAME"))
             add(File(cwd, "native/win-smtc/target/release/$HELPER_EXE_NAME"))
             add(File(cwd, "native/win-smtc/target/debug/$HELPER_EXE_NAME"))

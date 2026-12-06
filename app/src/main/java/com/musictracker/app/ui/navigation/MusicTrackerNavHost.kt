@@ -6,6 +6,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -17,6 +18,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -231,6 +237,7 @@ fun MusicTrackerNavHost(
     navController: NavHostController = rememberNavController(),
     modifier: Modifier = Modifier
 ) {
+    val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: AppDestination.HOME.route
@@ -327,6 +334,59 @@ fun MusicTrackerNavHost(
             },
             modifier = Modifier
                 .fillMaxSize()
+                .background(colors.contentBackground)
+                .drawWithCache {
+                    if (accessibility.reduceTransparency || size.width < 1f || size.height < 1f) {
+                        onDrawBehind {}
+                    } else {
+                        val isAmoled = colors.isDark &&
+                            colors.contentBackground.red == 0f &&
+                            colors.contentBackground.green == 0f &&
+                            colors.contentBackground.blue == 0f
+                        val primaryAlpha = when {
+                            isAmoled -> 0.12f
+                            colors.isDark -> 0.18f
+                            else -> 0.14f
+                        }
+                        val secondaryAlpha = when {
+                            isAmoled -> 0.08f
+                            colors.isDark -> 0.12f
+                            else -> 0.10f
+                        }
+                        val tertiaryAlpha = when {
+                            isAmoled -> 0.07f
+                            colors.isDark -> 0.10f
+                            else -> 0.08f
+                        }
+
+                        val primaryColor = colors.accentBlue
+                        val violetColor = lerp(colors.accentBlue, Color(0xFF8B5CF6), 0.55f)
+                        val tealColor = lerp(colors.accentBlue, Color(0xFF14B8A6), 0.55f)
+                        val maxDim = maxOf(size.width, size.height)
+
+                        val primaryAura = Brush.radialGradient(
+                            colors = listOf(primaryColor.copy(alpha = primaryAlpha), Color.Transparent),
+                            center = Offset(size.width * 0.18f, size.height * 0.14f),
+                            radius = maxDim * 0.62f
+                        )
+                        val violetAura = Brush.radialGradient(
+                            colors = listOf(violetColor.copy(alpha = secondaryAlpha), Color.Transparent),
+                            center = Offset(size.width * 0.88f, size.height * 0.44f),
+                            radius = maxDim * 0.58f
+                        )
+                        val tealAura = Brush.radialGradient(
+                            colors = listOf(tealColor.copy(alpha = tertiaryAlpha), Color.Transparent),
+                            center = Offset(size.width * 0.22f, size.height * 0.84f),
+                            radius = maxDim * 0.56f
+                        )
+
+                        onDrawBehind {
+                            drawRect(brush = primaryAura)
+                            drawRect(brush = violetAura)
+                            drawRect(brush = tealAura)
+                        }
+                    }
+                }
                 .nestedScroll(navScrollConnection)
         ) {
             composable(AppDestination.HOME.route) { homeContent() }

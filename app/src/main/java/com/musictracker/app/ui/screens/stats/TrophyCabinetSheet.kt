@@ -179,7 +179,7 @@ fun TrophyCabinetSheet(
                     )
                 }
 
-                // Category filter pills (solid-tinted inside sheet — never glass-on-glass)
+                // Category filter pills (22% Color-Tinted Glass when selected, Lifted Nested Glass when idle)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -238,33 +238,23 @@ private fun TrophyCategoryPill(
     val pressed by interactionSource.collectIsPressedAsState()
 
     val animDuration = if (accessibility.reduceMotion) 0 else 200
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) colors.accentBlue else colors.controlTrackFill,
-        animationSpec = tween(durationMillis = animDuration),
-        label = "trophy_pill_bg_$label"
-    )
+    val selectedTextTarget = if (colors.isDark) Color.White else colors.accentBlue
     val textColor by animateColorAsState(
-        targetValue = if (selected) colors.onProminent else colors.labelSecondary,
+        targetValue = if (selected) selectedTextTarget else colors.labelSecondary,
         animationSpec = tween(durationMillis = animDuration),
         label = "trophy_pill_text_$label"
     )
-    val borderWidth = if (accessibility.highContrast) {
-        LiquidGlassMetrics.RimWidthHighContrast
-    } else {
-        0.75.dp
-    }
-    val borderColor = when {
-        accessibility.highContrast -> colors.rimBorderHighContrast
-        selected -> colors.accentBlue
-        else -> colors.standardCardBorder
-    }
 
     Box(
         modifier = modifier
             .liquidBounce(pressed = pressed, shape = LiquidGlassShapes.Capsule)
-            .clip(LiquidGlassShapes.Capsule)
-            .background(bgColor)
-            .border(borderWidth, borderColor, LiquidGlassShapes.Capsule)
+            .then(
+                if (selected) {
+                    Modifier.colorTintedGlass(colors.accentBlue, LiquidGlassShapes.Capsule)
+                } else {
+                    Modifier.liftedNestedGlass(LiquidGlassShapes.Capsule)
+                }
+            )
             .touchPointIllumination()
             .clickable(
                 interactionSource = interactionSource,
@@ -304,26 +294,6 @@ private fun TrophyBadgeRow(
     var shimmerTrigger by remember { mutableIntStateOf(0) }
 
     val ringProgress = milestone.progressFraction.coerceIn(0f, 1f)
-    val borderWidth = if (accessibility.highContrast) {
-        LiquidGlassMetrics.RimWidthHighContrast
-    } else {
-        1.dp
-    }
-    val borderColor = when {
-        accessibility.highContrast -> {
-            if (milestone.unlocked) accentColor else colors.standardCardBorderHighContrast
-        }
-        milestone.unlocked -> accentColor.copy(alpha = if (colors.isDark) 0.34f else 0.28f)
-        else -> colors.standardCardBorder
-    }
-    val unlockedFillBrush = remember(accentColor, colors.isDark) {
-        Brush.verticalGradient(
-            colors = listOf(
-                accentColor.copy(alpha = if (colors.isDark) 0.20f else 0.14f),
-                accentColor.copy(alpha = if (colors.isDark) 0.11f else 0.07f)
-            )
-        )
-    }
     val unlockedGlowBrush = remember(accentColor) {
         Brush.radialGradient(
             colors = listOf(
@@ -338,16 +308,13 @@ private fun TrophyBadgeRow(
             .fillMaxWidth()
             .liquidBounce(pressed = pressed, shape = TROPHY_CARD_SHAPE)
             .tactileShimmerFlash(shimmerTrigger, accentColor, TROPHY_CARD_SHAPE)
-            .clip(TROPHY_CARD_SHAPE)
-            .background(colors.standardCardFill)
             .then(
-                if (milestone.unlocked && !accessibility.reduceTransparency) {
-                    Modifier.background(unlockedFillBrush)
+                if (milestone.unlocked) {
+                    Modifier.colorTintedGlass(accentColor, TROPHY_CARD_SHAPE)
                 } else {
-                    Modifier
+                    Modifier.liftedNestedGlass(TROPHY_CARD_SHAPE)
                 }
             )
-            .border(width = borderWidth, color = borderColor, shape = TROPHY_CARD_SHAPE)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
