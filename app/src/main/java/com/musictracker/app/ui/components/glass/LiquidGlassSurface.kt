@@ -31,7 +31,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -54,27 +54,64 @@ enum class LiquidGlassVariant {
     Prominent
 }
 
+enum class GlassRenderTier {
+    Refraction,
+    LegacyBlur,
+    ContentMaterial,
+    NestedVibrant,
+    NestedProminent,
+    Fallback
+}
+
+internal fun resolveGlassTier(
+    sdkInt: Int,
+    reduceTransparency: Boolean,
+    highContrast: Boolean,
+    isNested: Boolean,
+    hasBackdrop: Boolean,
+    hasMaterialBackdrop: Boolean,
+    variant: LiquidGlassVariant,
+    hasSafeLegacyBlur: Boolean = true
+): GlassRenderTier {
+    if (reduceTransparency || (variant == LiquidGlassVariant.Prominent && highContrast)) {
+        return GlassRenderTier.Fallback
+    }
+    if (isNested) {
+        return if (variant == LiquidGlassVariant.Prominent) {
+            GlassRenderTier.NestedProminent
+        } else {
+            GlassRenderTier.NestedVibrant
+        }
+    }
+    if (hasBackdrop && sdkInt >= Build.VERSION_CODES.TIRAMISU) {
+        return GlassRenderTier.Refraction
+    }
+    if (hasBackdrop && sdkInt >= Build.VERSION_CODES.S && hasSafeLegacyBlur) {
+        return GlassRenderTier.LegacyBlur
+    }
+    if (hasMaterialBackdrop && sdkInt >= Build.VERSION_CODES.S) {
+        return GlassRenderTier.ContentMaterial
+    }
+    return GlassRenderTier.Fallback
+}
+
 /**
- * Tracks whether the current composition is already inside a frosted glass surface so nested
- * glass elements render as Lifted Nested Glass (+12% surface lift + dual-corner Fresnel bevel rim)
- * without recursive backdrop capture.
+ * Tracks whether the current composition is already inside a glass or material surface so nested
+ * controls render as clean vibrancy fills without recursive backdrop capture.
  */
 internal val LocalInsideLiquidGlass = compositionLocalOf { false }
 
 /**
  * Core Apple Frosted Glass chrome primitive.
  *
- * - API 33+: Samples the sibling [LiquidGlassBackdropState] through blur → AGSL lens
- *   refraction (`RenderEffect.createRuntimeShaderEffect`) → saturation boost.
- * - API 31–32: Samples the sibling [LiquidGlassBackdropState] blurred with `RenderEffect`
- *   (guarded by `blurRadiusPx > 0.5f` to avoid Android's `BlurEffect(0f, 0f)` runtime crash).
- * - Nested glass (`LocalInsideLiquidGlass.current == true`): Renders Lifted Nested Glass
- *   (+12% surface lift, +6% brighter 315° dual-corner Fresnel bevel rim, clean interior) with zero
- *   recursive backdrop capture so 60fps stays rock-solid.
- * - Color-Tinted Glass (`tintColor != null` or [LiquidGlassVariant.Prominent]): Layers a
- *   22% → 10% diagonal translucent color glaze and razor-thin 0.6.dp tinted 315° Fresnel bevel rim.
- * - Accessibility: Honors Reduced Transparency (solid opaque fill, no blur),
- *   High Contrast (1.5dp high-contrast border, solid prominent fill), and Reduced Motion.
+ * Explicitly selects a [GlassRenderTier] via [resolveGlassTier]:
+ * - [GlassRenderTier.Refraction] (API 33+ with backdrop): blur → AGSL lens refraction → saturation.
+ * - [GlassRenderTier.LegacyBlur] (API 31–32 with backdrop): `RenderEffect` blur + saturation.
+ * - [GlassRenderTier.ContentMaterial] (content layer, not nested): delegates to
+ *   [ContentMaterialSurface] sampling the pre-blurred background layer.
+ * - [GlassRenderTier.NestedVibrant] (nested Regular/Clear): clean vibrancy fill + rim, no white lift.
+ * - [GlassRenderTier.NestedProminent] (nested Prominent): ~85% accent-tinted capsule + rim.
+ * - [GlassRenderTier.Fallback]: opaque or frosted fallback for Reduced Transparency / API < 31.
  */
 @Composable
 fun LiquidGlassSurface(
@@ -92,32 +129,49 @@ fun LiquidGlassSurface(
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
     val backdrop = LocalLiquidGlassBackdrop.current
+    val materialBackdrop = LocalContentMaterialBackdrop.current
     val isNestedGlass = LocalInsideLiquidGlass.current
     val density = LocalDensity.current
 
-    val surfacePositionInRoot = remember { mutableStateOf(Offset.Zero) }
-    var surfaceSizePx by remember { mutableStateOf(IntSize.Zero) }
-
     val resolvedOptics = optics ?: LiquidGlassOpticsTokens.forVariant(variant == LiquidGlassVariant.Clear)
-    val isRefractionTier = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
     val blurRadiusPx = with(density) { (blurRadiusOverride ?: resolvedOptics.blurRadius).toPx() }
     val legacyBlurRadiusPx = with(density) { (blurRadiusOverride ?: resolvedOptics.legacyBlurRadius).toPx() }
-
     val effectiveTintColor = tintColor ?: if (variant == LiquidGlassVariant.Prominent) colors.accentBlue else null
-    val useSolidProminentFallback = variant == LiquidGlassVariant.Prominent &&
+
+    val renderTier = resolveGlassTier(
+        sdkInt = Build.VERSION.SDK_INT,
+        reduceTransparency = accessibility.reduceTransparency,
+        highContrast = accessibility.highContrast,
+        isNested = isNestedGlass,
+        hasBackdrop = backdrop != null,
+        hasMaterialBackdrop = materialBackdrop != null,
+        variant = variant,
+        hasSafeLegacyBlur = legacyBlurRadiusPx > LiquidGlassMetrics.MinSafeBlurRadiusPx
+    )
+
+    if (renderTier == GlassRenderTier.ContentMaterial) {
+        ContentMaterialSurface(
+            modifier = modifier.touchPointIllumination(enabled = interactive),
+            thickness = ContentMaterialThickness.Regular,
+            shape = shape,
+            contentPadding = contentPadding,
+            tintColor = effectiveTintColor,
+            content = content
+        )
+        return
+    }
+
+    val surfacePositionOnScreen = remember { mutableStateOf(Offset.Zero) }
+    var surfaceSizePx by remember { mutableStateOf(IntSize.Zero) }
+
+    val canUseBackdropBlur = renderTier == GlassRenderTier.Refraction || renderTier == GlassRenderTier.LegacyBlur
+    val isRefractionTier = renderTier == GlassRenderTier.Refraction
+    val useSolidProminentFallback = renderTier == GlassRenderTier.Fallback &&
+        variant == LiquidGlassVariant.Prominent &&
         (accessibility.reduceTransparency || accessibility.highContrast)
 
-    // Tiers: API 33+ refraction shader | API 31–32 blur | Nested Lifted Glass | API 26–30 fallback.
-    // Never capture backdrop recursively inside nested glass to preserve 60fps.
-    val canUseBackdropBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-        !accessibility.reduceTransparency &&
-        !useSolidProminentFallback &&
-        !isNestedGlass &&
-        backdrop != null &&
-        (isRefractionTier || legacyBlurRadiusPx > LiquidGlassMetrics.MinSafeBlurRadiusPx)
-
     val lightDirection = rememberLiquidGlassLightDirection(
-        enabled = canUseBackdropBlur && isRefractionTier && !accessibility.reduceMotion
+        enabled = isRefractionTier && !accessibility.reduceMotion
     )
     val effectBuilder = remember { LiquidGlassEffectBuilder() }
     val legacyEffect = remember(canUseBackdropBlur, legacyBlurRadiusPx, resolvedOptics.legacySaturation) {
@@ -160,64 +214,67 @@ fun LiquidGlassSurface(
     }
 
     val fillBrush: Brush = remember(
+        renderTier,
         accessibility.reduceTransparency,
         useSolidProminentFallback,
-        isNestedGlass,
         variant,
         effectiveTintColor,
-        canUseBackdropBlur,
         resolvedOptics.tintAlphaScale,
         colors
     ) {
-        when {
-            accessibility.reduceTransparency || useSolidProminentFallback -> {
-                val solid = when (variant) {
-                    LiquidGlassVariant.Prominent -> effectiveTintColor ?: colors.accentBlue
-                    LiquidGlassVariant.Regular, LiquidGlassVariant.Clear -> colors.regularFillReducedTransparency
+        when (renderTier) {
+            GlassRenderTier.Fallback -> {
+                if (accessibility.reduceTransparency || useSolidProminentFallback) {
+                    val solid = when (variant) {
+                        LiquidGlassVariant.Prominent -> effectiveTintColor ?: colors.accentBlue
+                        LiquidGlassVariant.Regular, LiquidGlassVariant.Clear -> colors.regularFillReducedTransparency
+                    }
+                    Brush.verticalGradient(listOf(solid, solid))
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            colors.regularFillFallback,
+                            colors.regularFillFallback.copy(
+                                alpha = (colors.regularFillFallback.alpha * 0.94f).coerceAtLeast(0f)
+                            )
+                        )
+                    )
                 }
-                Brush.verticalGradient(listOf(solid, solid))
             }
 
-            variant == LiquidGlassVariant.Clear -> {
-                Brush.verticalGradient(
-                    colors = listOf(
-                        colors.clearFill.copy(alpha = (colors.clearFill.alpha * 1.15f).coerceAtMost(1f)),
-                        colors.clearFill
-                    )
-                )
+            GlassRenderTier.NestedVibrant -> {
+                val base = colors.vibrantFillSecondary
+                Brush.verticalGradient(listOf(base, base))
             }
 
-            isNestedGlass -> {
-                // Lifted Nested Glass base: translucent frosted base (lifted +12% in optical overlay)
-                val base = colors.regularFill
-                Brush.verticalGradient(
-                    colors = listOf(
-                        base,
-                        base.copy(alpha = (base.alpha * 0.90f).coerceAtLeast(0f))
-                    )
-                )
+            GlassRenderTier.NestedProminent -> {
+                val accent = (effectiveTintColor ?: colors.accentBlue).copy(alpha = 0.85f)
+                Brush.verticalGradient(listOf(accent, accent))
             }
 
-            canUseBackdropBlur || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                val baseFill = colors.regularFill.copy(
-                    alpha = (colors.regularFill.alpha * resolvedOptics.tintAlphaScale).coerceIn(0f, 1f)
-                )
-                Brush.verticalGradient(
-                    colors = listOf(
-                        baseFill,
-                        baseFill.copy(alpha = (baseFill.alpha * 0.90f).coerceAtLeast(0f))
+            GlassRenderTier.Refraction, GlassRenderTier.LegacyBlur -> {
+                if (variant == LiquidGlassVariant.Clear) {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            colors.clearFill.copy(alpha = (colors.clearFill.alpha * 1.15f).coerceAtMost(1f)),
+                            colors.clearFill
+                        )
                     )
-                )
+                } else {
+                    val baseFill = colors.regularFill.copy(
+                        alpha = (colors.regularFill.alpha * resolvedOptics.tintAlphaScale).coerceIn(0f, 1f)
+                    )
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            baseFill,
+                            baseFill.copy(alpha = (baseFill.alpha * 0.90f).coerceAtLeast(0f))
+                        )
+                    )
+                }
             }
 
-            else -> {
-                // API 26-30 frosted translucent fallback
-                Brush.verticalGradient(
-                    colors = listOf(
-                        colors.regularFillFallback,
-                        colors.regularFillFallback.copy(alpha = (colors.regularFillFallback.alpha * 0.94f).coerceAtLeast(0f))
-                    )
-                )
+            GlassRenderTier.ContentMaterial -> {
+                Brush.verticalGradient(listOf(colors.materialRegularFill, colors.materialRegularFill))
             }
         }
     }
@@ -257,7 +314,7 @@ fun LiquidGlassSurface(
                             }
                         }
                         .onGloballyPositioned { coordinates ->
-                            surfacePositionInRoot.value = coordinates.positionInRoot()
+                            surfacePositionOnScreen.value = coordinates.positionOnScreen()
                         }
                 } else {
                     Modifier
@@ -266,7 +323,7 @@ fun LiquidGlassSurface(
             .touchPointIllumination(enabled = interactive)
     ) {
         // Layer 1: backdrop → blur → AGSL lens refraction → saturation (background only, never nested)
-        if (canUseBackdropBlur) {
+        if (canUseBackdropBlur && backdrop != null) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -275,28 +332,32 @@ fun LiquidGlassSurface(
                         this.shape = shape
                         val minSide = minOf(size.width, size.height)
                         val light = lightDirection.value
-                        renderEffect = effectBuilder.buildRefraction(
-                            LiquidGlassShaderParams(
-                                widthPx = size.width,
-                                heightPx = size.height,
-                                cornerRadiusPx = cornerRadiusPx,
-                                blurPx = blurRadiusPx,
-                                refractionPx = refractionPx.coerceAtMost(minSide * 0.3f),
-                                edgePx = edgePx.coerceAtMost(minSide * 0.5f),
-                                dispersionPx = dispersionPx,
-                                magnification = resolvedOptics.magnification,
-                                specular = resolvedOptics.specularIntensity,
-                                lightX = light.x,
-                                lightY = light.y,
-                                luminanceAdaptation = resolvedOptics.luminanceAdaptation,
-                                saturation = resolvedOptics.saturation,
-                                isDark = colors.isDark
-                            )
-                        ) ?: legacyEffect
+                        renderEffect = if (isRefractionTier) {
+                            effectBuilder.buildRefraction(
+                                LiquidGlassShaderParams(
+                                    widthPx = size.width,
+                                    heightPx = size.height,
+                                    cornerRadiusPx = cornerRadiusPx,
+                                    blurPx = blurRadiusPx,
+                                    refractionPx = refractionPx.coerceAtMost(minSide * 0.3f),
+                                    edgePx = edgePx.coerceAtMost(minSide * 0.5f),
+                                    dispersionPx = dispersionPx,
+                                    magnification = resolvedOptics.magnification,
+                                    specular = resolvedOptics.specularIntensity,
+                                    lightX = light.x,
+                                    lightY = light.y,
+                                    luminanceAdaptation = resolvedOptics.luminanceAdaptation,
+                                    saturation = resolvedOptics.saturation,
+                                    isDark = colors.isDark
+                                )
+                            ) ?: legacyEffect
+                        } else {
+                            legacyEffect
+                        }
                     }
                     .drawBehind {
                         if (backdrop.hasRecordedContent) {
-                            val offset = surfacePositionInRoot.value - backdrop.hostPositionInRoot
+                            val offset = surfacePositionOnScreen.value - backdrop.hostPositionOnScreen
                             translate(left = -offset.x, top = -offset.y) {
                                 drawLayer(backdrop.graphicsLayer)
                             }
@@ -314,7 +375,11 @@ fun LiquidGlassSurface(
             )
         }
 
-        // Optical frosted glass base + nested lift + color tint glaze + top sheen + 315° Fresnel rim
+        // Optical frosted glass base + optional color tint glaze + 315° Fresnel rim
+        val overlayTintColor = when {
+            useSolidProminentFallback || renderTier == GlassRenderTier.NestedProminent -> null
+            else -> effectiveTintColor
+        }
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -327,7 +392,7 @@ fun LiquidGlassSurface(
                                 colors = colors,
                                 highContrast = accessibility.highContrast,
                                 isNestedGlass = isNestedGlass,
-                                tintColor = if (useSolidProminentFallback) null else effectiveTintColor
+                                tintColor = overlayTintColor
                             )
                         }
                     } else {
@@ -349,16 +414,15 @@ fun LiquidGlassSurface(
 
 /**
  * Shared single-pass Apple Frosted Glass optical overlay drawn behind foreground content:
- * 1. Optional Lifted Nested Glass surface lift (+12% brightness when nested inside glass).
- * 2. Optional 22% → 10% diagonal Color-Tinted Glass glaze.
- * 3. Clean, evenly frosted interior (zero top-half gloss wash) framed by a razor-thin 0.6.dp
- *    315° dual-corner Specular Fresnel bevel rim (1.5.dp high-contrast solid border when enabled).
+ * 1. Optional 22% → 10% diagonal Color-Tinted Glass glaze.
+ * 2. Clean, evenly frosted interior framed by a razor-thin 0.75.dp 315° dual-corner Specular
+ *    Fresnel bevel rim (1.5.dp high-contrast solid border when enabled).
  */
 internal fun DrawScope.drawAppleFrostedGlassOverlay(
     shape: Shape,
     colors: LiquidGlassColorPalette,
     highContrast: Boolean,
-    isNestedGlass: Boolean,
+    @Suppress("UNUSED_PARAMETER") isNestedGlass: Boolean,
     tintColor: Color? = null
 ) {
     if (size.width < 2f || size.height < 2f) return
@@ -366,22 +430,7 @@ internal fun DrawScope.drawAppleFrostedGlassOverlay(
     val radius = resolveCornerRadiusPx(shape = shape, size = size, density = this)
     val cornerRadius = CornerRadius(radius, radius)
 
-    // 1. Lifted Nested Glass-on-Glass (+12% surface brightness lift)
-    if (isNestedGlass) {
-        val liftTop = LiquidGlassMetrics.NestedGlassLiftAlpha
-        val liftBottom = if (colors.isDark) liftTop * 0.45f else liftTop * 0.65f
-        drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = liftTop),
-                    Color.White.copy(alpha = liftBottom)
-                )
-            ),
-            cornerRadius = cornerRadius
-        )
-    }
-
-    // 2. Color-Tinted Glass glaze (22% -> 10% diagonal gradient)
+    // 1. Color-Tinted Glass glaze (22% -> 10% diagonal gradient)
     if (tintColor != null) {
         drawRoundRect(
             brush = Brush.linearGradient(
@@ -396,7 +445,7 @@ internal fun DrawScope.drawAppleFrostedGlassOverlay(
         )
     }
 
-    // 3. 3D Curved-Bezel Rim: outer 0.8.dp dark contact hairline + inner-inset 0.75.dp dual-corner specular catchlight
+    // 2. 3D Curved-Bezel Rim: outer 0.8.dp dark contact hairline + inner-inset 0.75.dp dual-corner specular catchlight
     if (highContrast) {
         val strokePx = LiquidGlassMetrics.RimWidthHighContrast.toPx()
         val halfStroke = strokePx / 2f
@@ -411,7 +460,7 @@ internal fun DrawScope.drawAppleFrostedGlassOverlay(
             style = Stroke(width = strokePx)
         )
     } else {
-        // 3a. Outer dark contact hairline (recessed physical separation from backdrop)
+        // 2a. Outer dark contact hairline (recessed physical separation from backdrop)
         val contactStrokePx = 0.8.dp.toPx()
         val halfContact = contactStrokePx / 2f
         val contactRadius = (radius - halfContact).coerceAtLeast(0f)
@@ -426,7 +475,7 @@ internal fun DrawScope.drawAppleFrostedGlassOverlay(
             style = Stroke(width = contactStrokePx)
         )
 
-        // 3b. Inner-inset (0.75.dp) razor-thin 0.75.dp opposing dual-corner specular catchlight
+        // 2b. Inner-inset (0.75.dp) razor-thin 0.75.dp opposing dual-corner specular catchlight
         val strokePx = LiquidGlassMetrics.RimWidthStandard.toPx()
         val insetPx = 0.75.dp.toPx()
         val innerOffset = insetPx + strokePx / 2f
@@ -434,15 +483,14 @@ internal fun DrawScope.drawAppleFrostedGlassOverlay(
         val innerHeight = (size.height - innerOffset * 2f).coerceAtLeast(0f)
         val innerRadius = (radius - innerOffset).coerceAtLeast(0f)
 
-        val nestedBoost = if (isNestedGlass) LiquidGlassMetrics.NestedRimBoostAlpha else 0f
         val rimBrush = when {
             tintColor != null -> {
                 Brush.linearGradient(
                     colorStops = arrayOf(
-                        0.0f to tintColor.copy(alpha = (0.48f + nestedBoost).coerceAtMost(1f)),
+                        0.0f to tintColor.copy(alpha = 0.48f),
                         0.30f to tintColor.copy(alpha = 0.08f),
                         0.70f to tintColor.copy(alpha = 0.06f),
-                        1.0f to tintColor.copy(alpha = (0.24f + nestedBoost * 0.5f).coerceAtMost(1f))
+                        1.0f to tintColor.copy(alpha = 0.24f)
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height)
@@ -452,10 +500,10 @@ internal fun DrawScope.drawAppleFrostedGlassOverlay(
             colors.isDark -> {
                 Brush.linearGradient(
                     colorStops = arrayOf(
-                        0.0f to Color.White.copy(alpha = (0.42f + nestedBoost).coerceAtMost(1f)),
+                        0.0f to Color.White.copy(alpha = 0.42f),
                         0.30f to Color.White.copy(alpha = 0.04f),
                         0.70f to Color.White.copy(alpha = 0.04f),
-                        1.0f to Color.White.copy(alpha = (0.18f + nestedBoost * 0.5f).coerceAtMost(1f))
+                        1.0f to Color.White.copy(alpha = 0.18f)
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height)

@@ -397,8 +397,7 @@ fun StatsScreenContent(
 
     LazyColumn(
         modifier = modifier
-            .fillMaxSize()
-            .background(colors.contentBackground),
+            .fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,

@@ -5,32 +5,29 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import com.musictracker.app.data.preferences.CardSurfaceStyle
 import com.musictracker.app.data.preferences.CornerRoundness
-import com.musictracker.app.ui.components.glass.LocalInsideLiquidGlass
-import com.musictracker.app.ui.components.glass.drawAppleFrostedGlassOverlay
+import com.musictracker.app.ui.components.glass.ContentMaterialSurface
+import com.musictracker.app.ui.components.glass.ContentMaterialThickness
 import com.musictracker.app.ui.theme.LiquidGlassMetrics
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 
 /**
  * Content-layer card that respects the user's chosen [CardSurfaceStyle] and [CornerRoundness].
  *
- * When [CardSurfaceStyle.FROSTED] is active (and Reduced Transparency is off), renders as
- * clean-interior Apple Frosted Glass (34% dark/AMOLED or 48% light base opacity, razor-thin
- * 0.6.dp 315° dual-corner Fresnel bevel rim, zero top gloss wash), automatically lifts by +12%
- * when nested inside glass containers, supports optional 22% Color-Tinted Glass via [tintColor],
- * and marks its interior via [LocalInsideLiquidGlass] so nested controls render as Lifted Nested Glass.
+ * When [CardSurfaceStyle.FROSTED] is active (and Reduced Transparency is off), delegates to
+ * [ContentMaterialSurface] so it samples the pre-blurred ambient background and marks its interior
+ * via `LocalInsideLiquidGlass` for vibrancy controls.
  */
 @Composable
 fun StandardMaterialCard(
@@ -43,7 +40,6 @@ fun StandardMaterialCard(
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
     val appearance = LiquidGlassTheme.appearance
-    val isNestedGlass = LocalInsideLiquidGlass.current
 
     val resolvedShape = shape ?: RoundedCornerShape(appearance.cornerRoundness.cardRadiusDp.dp)
     val extraCornerPadding = if (appearance.cornerRoundness == CornerRoundness.PILLOWY) {
@@ -56,25 +52,19 @@ fun StandardMaterialCard(
         !accessibility.reduceTransparency
 
     if (isFrostedGlass) {
-        Column(
-            modifier = modifier
-                .clip(resolvedShape)
-                .background(colors.frostedCardFill)
-                .drawBehind {
-                    drawAppleFrostedGlassOverlay(
-                        shape = resolvedShape,
-                        colors = colors,
-                        highContrast = accessibility.highContrast,
-                        isNestedGlass = isNestedGlass,
-                        tintColor = tintColor
-                    )
-                }
-                .padding(contentPadding)
-                .padding(horizontal = extraCornerPadding)
+        ContentMaterialSurface(
+            modifier = modifier,
+            thickness = ContentMaterialThickness.Regular,
+            shape = resolvedShape,
+            contentPadding = contentPadding,
+            tintColor = tintColor
         ) {
-            CompositionLocalProvider(LocalInsideLiquidGlass provides true) {
-                content()
-            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = extraCornerPadding),
+                content = content
+            )
         }
         return
     }

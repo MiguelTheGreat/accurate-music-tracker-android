@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
@@ -16,22 +17,28 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalDensity
+import com.musictracker.app.ui.theme.LiquidGlassMetrics
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 
 /**
- * Holds the recorded content-layer [GraphicsLayer] so floating Liquid Glass chrome overlays
- * can sample and blur pixels behind them without blurring their own foreground text/icons.
+ * Holds the recorded content-layer [graphicsLayer] and pre-blurred [backgroundLayer] so floating
+ * Liquid Glass chrome overlays and content-layer Standard Materials can sample pixels behind them
+ * without blurring their own foreground text/icons.
  *
- * Fields [hostPositionInRoot] and [hasRecordedContent] are intentionally plain mutable fields
- * (not Compose snapshot state) because they are updated during layout/draw phases.
+ * Fields [hostPositionOnScreen], [hasRecordedContent], and [hasRecordedBackground] are
+ * intentionally plain mutable fields (not Compose snapshot state) because they are updated during
+ * layout/draw phases.
  */
 @Stable
 class LiquidGlassBackdropState(
-    val graphicsLayer: GraphicsLayer
+    val graphicsLayer: GraphicsLayer,
+    val backgroundLayer: GraphicsLayer
 ) {
-    var hostPositionInRoot: Offset = Offset.Zero
+    var hostPositionOnScreen: Offset = Offset.Zero
     var hasRecordedContent: Boolean = false
+    var hasRecordedBackground: Boolean = false
 }
 
 val LocalLiquidGlassBackdrop = compositionLocalOf<LiquidGlassBackdropState?> { null }
@@ -44,28 +51,58 @@ val LocalLiquidGlassBackdrop = compositionLocalOf<LiquidGlassBackdropState?> { n
 internal val LocalLiquidGlassSheetBackdrop = compositionLocalOf<LiquidGlassBackdropState?> { null }
 
 /**
- * Two-layer backdrop host for Apple HIG-faithful Liquid Glass in Jetpack Compose:
- * - [content] is the scrollable content layer recorded into a [GraphicsLayer] on API 31+
- *   (when Reduced Transparency is off).
+ * Provides the pre-blurred [LiquidGlassBackdropState.backgroundLayer] to content-layer
+ * [ContentMaterialSurface] cards and controls so they sample real blurred ambient background
+ * without per-card RenderEffect overhead or self-capture.
+ */
+val LocalContentMaterialBackdrop = compositionLocalOf<LiquidGlassBackdropState?> { null }
+
+/**
+ * Three-layer backdrop host for Apple HIG-faithful Liquid Glass in Jetpack Compose:
+ * - [background] is the shared ambient background (e.g. auras + base surface) recorded into a
+ *   pre-blurred [GraphicsLayer] on API 31+ (when Reduced Transparency is off) for cheap sampling
+ *   by [ContentMaterialSurface].
+ * - [content] is the scrollable content layer recorded (together with [background]) into a
+ *   [GraphicsLayer] on API 31+ so floating chrome can refract it.
  * - [overlay] hosts floating chrome (navigation bar, scroll edge effects, banners) as a sibling
  *   above [content], guaranteeing zero self-blur recursion.
  */
 @Composable
 fun LiquidGlassBackdropHost(
     modifier: Modifier = Modifier,
+    background: @Composable BoxScope.() -> Unit = {},
     overlay: @Composable BoxScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit
 ) {
     val accessibility = LiquidGlassTheme.accessibility
+    val density = LocalDensity.current
     val graphicsLayer = rememberGraphicsLayer()
-    val backdropState = remember(graphicsLayer) { LiquidGlassBackdropState(graphicsLayer) }
+    val backgroundLayer = rememberGraphicsLayer()
+    val backdropState = remember(graphicsLayer, backgroundLayer) {
+        LiquidGlassBackdropState(
+            graphicsLayer = graphicsLayer,
+            backgroundLayer = backgroundLayer
+        )
+    }
     val shouldRecord = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !accessibility.reduceTransparency
+    val materialBlurPx = with(density) { LiquidGlassMetrics.BlurRadiusMaterial.toPx() }
+    val backgroundBlurEffect = remember(shouldRecord, materialBlurPx) {
+        if (shouldRecord && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            createLegacyBlurEffect(materialBlurPx, LiquidGlassMetrics.SaturationMaterial)
+        } else {
+            null
+        }
+    }
+
+    SideEffect {
+        backgroundLayer.renderEffect = backgroundBlurEffect
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { coordinates ->
-                backdropState.hostPositionInRoot = coordinates.positionInRoot()
+                backdropState.hostPositionOnScreen = coordinates.positionOnScreen()
             }
     ) {
         Box(
@@ -85,9 +122,32 @@ fun LiquidGlassBackdropHost(
                     }
                 }
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        if (shouldRecord && size.width >= 1f && size.height >= 1f) {
+                            backdropState.hasRecordedBackground = false
+                            backdropState.backgroundLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                            backdropState.hasRecordedBackground = true
+                            // Draw the unblurred background into the screen/content layer,
+                            // while backgroundLayer itself carries the pre-blurred RenderEffect
+                            // for ContentMaterialSurface to sample.
+                            drawContent()
+                        } else {
+                            backdropState.hasRecordedBackground = false
+                            drawContent()
+                        }
+                    },
+                content = background
+            )
+
             CompositionLocalProvider(
                 LocalLiquidGlassBackdrop provides null,
-                LocalLiquidGlassSheetBackdrop provides backdropState
+                LocalLiquidGlassSheetBackdrop provides backdropState,
+                LocalContentMaterialBackdrop provides backdropState
             ) {
                 content()
             }
@@ -95,7 +155,8 @@ fun LiquidGlassBackdropHost(
 
         CompositionLocalProvider(
             LocalLiquidGlassBackdrop provides backdropState,
-            LocalLiquidGlassSheetBackdrop provides backdropState
+            LocalLiquidGlassSheetBackdrop provides backdropState,
+            LocalContentMaterialBackdrop provides backdropState
         ) {
             overlay()
         }

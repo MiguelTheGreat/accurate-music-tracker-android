@@ -291,6 +291,36 @@ private fun RecapStoryContent(
 
     LiquidGlassBackdropHost(
         modifier = Modifier.fillMaxSize(),
+        background = {
+            // Animated Multi-Stop Ambient Background
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(topColor, midColor, bottomColor),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height)
+                    )
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(accentColor.copy(alpha = 0.42f), Color.Transparent),
+                        center = Offset(size.width * 0.24f, size.height * 0.20f),
+                        radius = size.width * 0.85f
+                    ),
+                    radius = size.width * 0.85f,
+                    center = Offset(size.width * 0.24f, size.height * 0.20f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(topColor.copy(alpha = 0.55f), Color.Transparent),
+                        center = Offset(size.width * 0.82f, size.height * 0.82f),
+                        radius = size.width * 0.72f
+                    ),
+                    radius = size.width * 0.72f,
+                    center = Offset(size.width * 0.82f, size.height * 0.82f)
+                )
+            }
+        },
         overlay = {
             // Top Floating Story Progress + Period Switcher + Close
             Column(
@@ -468,37 +498,8 @@ private fun RecapStoryContent(
             }
         }
     ) {
-        // Content Layer: Animated Ambient Gradient + Swipeable Story Pager
+        // Content Layer: Swipeable Story Pager
         Box(modifier = Modifier.fillMaxSize()) {
-            // Animated Multi-Stop Ambient Background
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(topColor, midColor, bottomColor),
-                        start = Offset.Zero,
-                        end = Offset(size.width, size.height)
-                    )
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(accentColor.copy(alpha = 0.42f), Color.Transparent),
-                        center = Offset(size.width * 0.24f, size.height * 0.20f),
-                        radius = size.width * 0.85f
-                    ),
-                    radius = size.width * 0.85f,
-                    center = Offset(size.width * 0.24f, size.height * 0.20f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(topColor.copy(alpha = 0.55f), Color.Transparent),
-                        center = Offset(size.width * 0.82f, size.height * 0.82f),
-                        radius = size.width * 0.72f
-                    ),
-                    radius = size.width * 0.72f,
-                    center = Offset(size.width * 0.82f, size.height * 0.82f)
-                )
-            }
-
             when {
                 isLoading -> {
                     Box(

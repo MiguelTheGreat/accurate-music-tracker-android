@@ -102,7 +102,6 @@ fun AppearanceStudioScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.contentBackground)
             .padding(top = statusBarTop + 12.dp)
     ) {
         // Top App Bar with unified circular Back & Reset buttons

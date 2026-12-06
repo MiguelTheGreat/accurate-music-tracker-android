@@ -31,9 +31,11 @@ import androidx.compose.ui.unit.dp
 import com.musictracker.app.domain.model.NowTrackingState
 import com.musictracker.app.ui.components.glass.LiquidGlassBackdropHost
 import com.musictracker.app.ui.components.glass.LiquidGlassBackdropState
+import com.musictracker.app.ui.components.glass.LiquidGlassMediaBackdrop
 import com.musictracker.app.ui.components.glass.LiquidGlassSegmentedControl
 import com.musictracker.app.ui.components.glass.LiquidGlassSlider
 import com.musictracker.app.ui.components.glass.LiquidGlassSurface
+import com.musictracker.app.ui.components.glass.LocalContentMaterialBackdrop
 import com.musictracker.app.ui.components.glass.LocalLiquidGlassBackdrop
 import com.musictracker.app.ui.navigation.TestTags
 import com.musictracker.app.ui.screens.home.HomeScreenContent
@@ -110,6 +112,90 @@ class LiquidGlassPrimitivesRegressionTest {
         composeTestRule.onNodeWithTag("overlay_glass").assertIsDisplayed()
         assertNull("content() must still see null backdrop on subsequent frames", contentBackdrop)
         assertNotNull("overlay() must still see non-null backdrop on subsequent frames", overlayBackdrop)
+    }
+
+    @Test
+    fun backdropHostProvidesContentMaterialBackdropInsideContent() {
+        var contentLiquidBackdrop: LiquidGlassBackdropState? = null
+        var contentMaterialBackdrop: LiquidGlassBackdropState? = null
+        var contentObserved = false
+
+        composeTestRule.setContent {
+            MusicTrackerTheme(
+                accessibilityOverride = LiquidGlassAccessibilityState(
+                    reduceTransparency = false,
+                    highContrast = false,
+                    reduceMotion = false
+                )
+            ) {
+                LiquidGlassBackdropHost(
+                    overlay = {
+                        Box(modifier = Modifier.testTag("overlay_slot"))
+                    }
+                ) {
+                    contentLiquidBackdrop = LocalLiquidGlassBackdrop.current
+                    contentMaterialBackdrop = LocalContentMaterialBackdrop.current
+                    contentObserved = true
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        LiquidGlassSurface(
+                            modifier = Modifier.testTag("content_material_glass")
+                        ) {
+                            Text("Content Material")
+                        }
+                    }
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        assertTrue("Expected content() to compose", contentObserved)
+        assertNull("content() must keep LocalLiquidGlassBackdrop null", contentLiquidBackdrop)
+        assertNotNull("content() must receive a non-null LocalContentMaterialBackdrop", contentMaterialBackdrop)
+        composeTestRule.onNodeWithTag("content_material_glass").assertIsDisplayed()
+    }
+
+    @Test
+    fun mediaBackdropProvidesBackdropToOverlayAndNullToMedia() {
+        var mediaBackdrop: LiquidGlassBackdropState? = null
+        var mediaObserved = false
+        var overlayBackdrop: LiquidGlassBackdropState? = null
+        var overlayObserved = false
+
+        composeTestRule.setContent {
+            MusicTrackerTheme(
+                accessibilityOverride = LiquidGlassAccessibilityState(
+                    reduceTransparency = false,
+                    highContrast = false,
+                    reduceMotion = false
+                )
+            ) {
+                LiquidGlassMediaBackdrop(
+                    media = {
+                        mediaBackdrop = LocalLiquidGlassBackdrop.current
+                        mediaObserved = true
+                        Box(modifier = Modifier.testTag("media_slot")) {
+                            Text("Media")
+                        }
+                    },
+                    overlay = {
+                        overlayBackdrop = LocalLiquidGlassBackdrop.current
+                        overlayObserved = true
+                        LiquidGlassSurface(
+                            modifier = Modifier.testTag("media_overlay_glass")
+                        ) {
+                            Text("Media Overlay")
+                        }
+                    }
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        assertTrue("Expected media() to compose", mediaObserved)
+        assertTrue("Expected overlay() to compose", overlayObserved)
+        assertNull("media() slot must receive null LocalLiquidGlassBackdrop", mediaBackdrop)
+        assertNotNull("overlay() slot must receive non-null LocalLiquidGlassBackdrop", overlayBackdrop)
+        composeTestRule.onNodeWithTag("media_overlay_glass").assertIsDisplayed()
     }
 
     @Test

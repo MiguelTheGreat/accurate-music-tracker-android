@@ -113,6 +113,7 @@ import com.musictracker.app.ui.components.content.StandardMaterialCard
 import com.musictracker.app.ui.components.content.deterministicArtworkColors
 import com.musictracker.app.ui.components.glass.LiquidGlassBanner
 import com.musictracker.app.ui.components.glass.LiquidGlassChip
+import com.musictracker.app.ui.components.glass.LiquidGlassMediaBackdrop
 import com.musictracker.app.ui.components.glass.LiquidGlassSurface
 import com.musictracker.app.ui.components.glass.LiquidGlassVariant
 import com.musictracker.app.ui.components.glass.estimateColorLuminance
@@ -316,7 +317,6 @@ fun HomeScreenContent(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.contentBackground)
             .nestedScroll(unlockScrollConnection)
             .testTag(TestTags.HOME_RECENT_LIST),
         contentPadding = PaddingValues(
@@ -885,161 +885,163 @@ private fun NowTrackingGlassCard(
             val foregroundPrimary = Color.White
             val foregroundSecondary = Color.White.copy(alpha = 0.88f)
 
-            Box(
+            LiquidGlassMediaBackdrop(
                 modifier = modifier
                     .fillMaxWidth()
                     .height(248.dp)
                     .clip(LiquidGlassShapes.HeroCard)
                     .background(ambientBackdropBrush)
-                    .border(borderWidth, borderColor, LiquidGlassShapes.HeroCard)
-            ) {
-                if (fullBleedRequest != null) {
-                    AsyncImage(
-                        model = fullBleedRequest,
-                        contentDescription = nowTracking.normalizedTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-
-                // Official 35% dark dimming scrim behind Clear Liquid Glass when artwork is bright
-                if (accessibility.reduceTransparency) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.50f))
-                    )
-                } else if (isArtworkBright) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.35f))
-                    )
-                }
-
-                // Soft vertical vignette for crisp edge contrast on top/bottom floating chrome
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(vignetteBrush)
-                )
-
-                // Top-start floating Clear Liquid Glass live status badge
-                LiquidGlassSurface(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(overlayInset),
-                    variant = LiquidGlassVariant.Clear,
-                    shape = LiquidGlassShapes.Capsule,
-                    isBrightMediaBehind = isArtworkBright,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (nowTracking.isPlaying) {
-                            LiveEqualizerBars(
-                                isPlaying = true,
-                                color = statusColor
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Pause,
-                                contentDescription = null,
-                                tint = statusColor,
-                                modifier = Modifier.size(12.dp)
-                            )
-                        }
-                        Text(
-                            text = if (nowTracking.isPlaying) "LIVE" else "PAUSED",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = foregroundPrimary,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = "·",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = foregroundSecondary,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = sourceAppName,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = foregroundPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    .border(borderWidth, borderColor, LiquidGlassShapes.HeroCard),
+                media = {
+                    if (fullBleedRequest != null) {
+                        AsyncImage(
+                            model = fullBleedRequest,
+                            contentDescription = nowTracking.normalizedTitle,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
                         )
                     }
-                }
 
-                // Bottom floating Clear Liquid Glass control deck (concentric inner radius)
-                LiquidGlassSurface(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(overlayInset),
-                    variant = LiquidGlassVariant.Clear,
-                    shape = overlayShape,
-                    isBrightMediaBehind = isArtworkBright,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    // Official 35% dark dimming scrim behind Clear Liquid Glass when artwork is bright
+                    if (accessibility.reduceTransparency) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.50f))
+                        )
+                    } else if (isArtworkBright) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.35f))
+                        )
+                    }
+
+                    // Soft vertical vignette for crisp edge contrast on top/bottom floating chrome
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(vignetteBrush)
+                    )
+                },
+                overlay = {
+                    // Top-start floating Clear Liquid Glass live status badge
+                    LiquidGlassSurface(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(overlayInset),
+                        variant = LiquidGlassVariant.Clear,
+                        shape = LiquidGlassShapes.Capsule,
+                        isBrightMediaBehind = isArtworkBright,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = nowTracking.normalizedTitle,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = foregroundPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            if (nowTracking.isPlaying) {
+                                LiveEqualizerBars(
+                                    isPlaying = true,
+                                    color = statusColor
                                 )
-                                Text(
-                                    text = nowTracking.normalizedArtist,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = foregroundSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Pause,
+                                    contentDescription = null,
+                                    tint = statusColor,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                            Text(
+                                text = if (nowTracking.isPlaying) "LIVE" else "PAUSED",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = foregroundPrimary,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "·",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = foregroundSecondary,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = sourceAppName,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = foregroundPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    // Bottom floating Clear Liquid Glass control deck (concentric inner radius)
+                    LiquidGlassSurface(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(overlayInset),
+                        variant = LiquidGlassVariant.Clear,
+                        shape = overlayShape,
+                        isBrightMediaBehind = isArtworkBright,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = nowTracking.normalizedTitle,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = foregroundPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = nowTracking.normalizedArtist,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                        color = foregroundSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                NowTrackingLiveCounter(
+                                    liveListenedMsState = liveListenedMsState,
+                                    primaryColor = foregroundPrimary,
+                                    secondaryColor = foregroundSecondary
+                                )
+
+                                NowTrackingPlayPauseButton(
+                                    isPlaying = nowTracking.isPlaying,
+                                    size = 38.dp,
+                                    onClick = onTogglePlayPause,
+                                    insideGlassOverlay = true,
+                                    iconTint = foregroundPrimary,
+                                    containerFill = Color.White.copy(alpha = 0.20f),
+                                    borderColor = Color.White.copy(alpha = if (accessibility.highContrast) 0.85f else 0.34f)
                                 )
                             }
 
-                            NowTrackingLiveCounter(
-                                liveListenedMsState = liveListenedMsState,
-                                primaryColor = foregroundPrimary,
-                                secondaryColor = foregroundSecondary
-                            )
-
-                            NowTrackingPlayPauseButton(
-                                isPlaying = nowTracking.isPlaying,
-                                size = 38.dp,
-                                onClick = onTogglePlayPause,
-                                insideGlassOverlay = true,
-                                iconTint = foregroundPrimary,
-                                containerFill = Color.White.copy(alpha = 0.20f),
-                                borderColor = Color.White.copy(alpha = if (accessibility.highContrast) 0.85f else 0.34f)
-                            )
-                        }
-
-                        if (nowTracking.durationMs > 0L) {
-                            NowTrackingProgressBar(
-                                liveListenedMsState = liveListenedMsState,
-                                durationMs = nowTracking.durationMs,
-                                color = foregroundPrimary
-                            )
+                            if (nowTracking.durationMs > 0L) {
+                                NowTrackingProgressBar(
+                                    liveListenedMsState = liveListenedMsState,
+                                    durationMs = nowTracking.durationMs,
+                                    color = foregroundPrimary
+                                )
+                            }
                         }
                     }
                 }
-            }
+            )
         }
 
         NowTrackingStyle.MINIMAL_PILL -> {

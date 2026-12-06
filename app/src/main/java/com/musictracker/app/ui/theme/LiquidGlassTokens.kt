@@ -60,7 +60,14 @@ data class LiquidGlassColorPalette(
     val accentAmber: Color,
     val accentRed: Color,
     // Calibrated text-bearing frosted card backing
-    val frostedCardFill: Color = standardCardFill
+    val frostedCardFill: Color = standardCardFill,
+    // Standard Material translucent fills (thin / regular / thick)
+    val materialThinFill: Color = standardCardFill,
+    val materialRegularFill: Color = standardCardFill,
+    val materialThickFill: Color = standardCardFill,
+    // Vibrancy fills for controls nested inside glass/material (no milky white lift)
+    val vibrantFillSecondary: Color = controlTrackFill,
+    val vibrantFillTertiary: Color = controlTrackFill
 )
 
 val DarkLiquidGlassPalette = LiquidGlassColorPalette(
@@ -94,7 +101,12 @@ val DarkLiquidGlassPalette = LiquidGlassColorPalette(
     accentGreen = Color(0xFF30D158),
     accentAmber = Color(0xFFFF9F0A),
     accentRed = Color(0xFFFF453A),
-    frostedCardFill = Color(0x8F151924)
+    frostedCardFill = Color(0x8F151924),
+    materialThinFill = Color(0x73151924),
+    materialRegularFill = Color(0x99151924),
+    materialThickFill = Color(0xBF151924),
+    vibrantFillSecondary = Color(0x26FFFFFF),
+    vibrantFillTertiary = Color(0x14FFFFFF)
 )
 
 val AmoledLiquidGlassPalette = DarkLiquidGlassPalette.copy(
@@ -107,7 +119,12 @@ val AmoledLiquidGlassPalette = DarkLiquidGlassPalette.copy(
     standardCardElevatedFill = Color(0xFF141419),
     standardCardBorder = Color(0x24FFFFFF),
     controlTrackFill = Color(0xFF121216),
-    frostedCardFill = Color(0xA30A0A0D)
+    frostedCardFill = Color(0xA30A0A0D),
+    materialThinFill = Color(0x730A0A0D),
+    materialRegularFill = Color(0x990A0A0D),
+    materialThickFill = Color(0xBF0A0A0D),
+    vibrantFillSecondary = Color(0x24FFFFFF),
+    vibrantFillTertiary = Color(0x12FFFFFF)
 )
 
 val LightLiquidGlassPalette = LiquidGlassColorPalette(
@@ -141,23 +158,28 @@ val LightLiquidGlassPalette = LiquidGlassColorPalette(
     accentGreen = Color(0xFF1A8F34),
     accentAmber = Color(0xFFC26400),
     accentRed = Color(0xFFFF3B30),
-    frostedCardFill = Color(0xBDFFFFFF)
+    frostedCardFill = Color(0xBDFFFFFF),
+    materialThinFill = Color(0x73FFFFFF),
+    materialRegularFill = Color(0x99FFFFFF),
+    materialThickFill = Color(0xBFFFFFFF),
+    vibrantFillSecondary = Color(0x1A0F172A),
+    vibrantFillTertiary = Color(0x0F0F172A)
 )
 
 object LiquidGlassMetrics {
     val BlurRadiusRegular: Dp = 6.dp
     val BlurRadiusClear: Dp = 2.5.dp
     val BlurRadiusThumbLift: Dp = 8.dp
+    val BlurRadiusMaterial: Dp = 20.dp
     const val SaturationRegular: Float = 1.85f
     const val SaturationClear: Float = 1.85f
+    const val SaturationMaterial: Float = 1.4f
     const val BrightMediaLuminanceThreshold: Float = 0.55f
-    const val NestedGlassLiftAlpha: Float = 0.12f
     const val ColorTintGlassAlpha: Float = 0.22f
     const val ColorTintGlassEndAlpha: Float = 0.10f
     const val ColorTintRimStartAlpha: Float = 0.46f
     const val ColorTintRimEndAlpha: Float = 0.18f
     const val TopSheenAlpha: Float = 0f
-    const val NestedRimBoostAlpha: Float = 0.06f
     val TouchBloomRadius: Dp = 140.dp
     val RimWidthStandard: Dp = 0.75.dp
     val RimWidthHighContrast: Dp = 1.5.dp
