@@ -5,6 +5,7 @@ import com.musictracker.app.domain.model.ListeningSummary
 import com.musictracker.app.domain.model.NowTrackingState
 import com.musictracker.app.domain.model.RecentListenItem
 import com.musictracker.app.domain.model.SuggestedPlayer
+import com.musictracker.app.sync.LivePresenceSnapshot
 
 @Immutable
 data class QuickLaunchApp(
@@ -26,7 +27,8 @@ data class HomeUiState(
     val hasMoreHistory: Boolean = false,
     val nowTrackingArtworkPath: String? = null,
     val recentArtworkPaths: Map<Long, String> = emptyMap(),
-    val isLoading: Boolean = true
+    val isLoading: Boolean = true,
+    val remoteLivePresence: LivePresenceSnapshot? = null
 ) {
     val showPermissionBanner: Boolean
         get() = !isNotificationAccessGranted && !isPermissionBannerDismissed

@@ -78,4 +78,7 @@ interface ListeningRepository {
     }
     suspend fun renormalizeAllTracks(): Int
     suspend fun cleanAndRenormalizeLibrary(): LibraryCleanupResult = LibraryCleanupResult()
+    suspend fun getSyncEventsSince(sinceEpoch: Long): List<com.musictracker.app.sync.SyncListenEventPayload> =
+        emptyList()
+    suspend fun mergeSyncedEvents(incoming: List<com.musictracker.app.sync.SyncListenEventPayload>): Int = 0
 }

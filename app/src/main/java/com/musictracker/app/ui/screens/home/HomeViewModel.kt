@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.musictracker.app.data.artwork.ArtworkRepository
 import com.musictracker.app.data.preferences.AllowlistRepository
 import com.musictracker.app.data.repository.ListeningRepository
+import com.musictracker.app.data.sync.AndroidDesktopSyncManager
 import com.musictracker.app.di.AppContainer
 import com.musictracker.app.domain.clock.TrackerClock
 import com.musictracker.app.domain.model.NowTrackingState
@@ -14,6 +15,7 @@ import com.musictracker.app.domain.model.SuggestedPlayer
 import com.musictracker.app.domain.normalization.MusicMetadataNormalizer
 import com.musictracker.app.domain.stats.ListeningInsightsCalculator
 import com.musictracker.app.domain.tracking.PlaySessionEngine
+import com.musictracker.app.sync.LivePresenceSnapshot
 import com.musictracker.app.tracking.MusicNotificationListenerService
 import com.musictracker.app.tracking.SystemPermissionHelper
 import com.musictracker.app.ui.common.startOfTodayEpochMs
@@ -44,7 +46,8 @@ class HomeViewModel(
     private val artworkRepository: ArtworkRepository? = null,
     private val suggestedPlayerFlow: StateFlow<SuggestedPlayer?> = MutableStateFlow(null),
     private val allowlistRepository: AllowlistRepository? = null,
-    private val onTogglePlayPauseAction: () -> Boolean = { false }
+    private val onTogglePlayPauseAction: () -> Boolean = { false },
+    private val desktopSyncManager: AndroidDesktopSyncManager? = null
 ) : ViewModel() {
 
     private val isNotificationAccessGrantedFlow = MutableStateFlow(
@@ -144,7 +147,10 @@ class HomeViewModel(
         }
     }
 
-    val uiState: StateFlow<HomeUiState> = combine(
+    private val remoteLivePresenceFlow: Flow<LivePresenceSnapshot?> =
+        desktopSyncManager?.remoteLivePresence ?: flowOf(null)
+
+    private val coreUiStateFlow: Flow<HomeUiState> = combine(
         baseUiStateFlow,
         recentAlbumsFlow,
         artworkRevisionFlow,
@@ -201,6 +207,13 @@ class HomeViewModel(
                 recentArtworkPaths = recentPaths
             )
         }
+    }
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        coreUiStateFlow,
+        remoteLivePresenceFlow
+    ) { state, remotePresence ->
+        state.copy(remoteLivePresence = remotePresence)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
@@ -344,7 +357,8 @@ class HomeViewModel(
                         artworkRepository = appContainer.artworkRepository,
                         suggestedPlayerFlow = appContainer.mediaSessionCoordinator.suggestedPlayer,
                         allowlistRepository = appContainer.allowlistRepository,
-                        onTogglePlayPauseAction = { appContainer.mediaSessionCoordinator.togglePlayPause() }
+                        onTogglePlayPauseAction = { appContainer.mediaSessionCoordinator.togglePlayPause() },
+                        desktopSyncManager = appContainer.desktopSyncManager
                     ) as T
                 }
             }

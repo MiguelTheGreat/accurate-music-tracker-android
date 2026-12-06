@@ -1,0 +1,132 @@
+name: Release Collecto PC (Windows x64)
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional git ref / release tag for manual test builds'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-desktop:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.event.release.tag_name || '' }}
+          fetch-depth: 0
+
+      - name: Resolve release tag
+        id: tag
+        shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $tag = if ($env:EVENT_TAG) {
+            $env:EVENT_TAG
+          } elseif ($env:INPUT_TAG) {
+            $env:INPUT_TAG
+          } else {
+            ($env:REF_NAME -replace '[^a-zA-Z0-9._-]', '-')
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Resolved release tag: $tag"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/win-smtc
+
+      - name: Test and build Rust WinRT GSMTC sidecar
+        shell: pwsh
+        run: |
+          cargo test --manifest-path native/win-smtc/Cargo.toml
+          cargo build --release --manifest-path native/win-smtc/Cargo.toml
+
+      - name: Stage collecto-win-smtc.exe into Compose Desktop appResources
+        shell: pwsh
+        run: |
+          $sidecarSrc = "native/win-smtc/target/release/collecto-win-smtc.exe"
+          if (-not (Test-Path -Path $sidecarSrc -PathType Leaf)) {
+            throw "Expected Rust sidecar binary not found at $sidecarSrc"
+          }
+          $destDir = "desktop/appResources/windows-x64"
+          New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+          Copy-Item -Path $sidecarSrc -Destination "$destDir/collecto-win-smtc.exe" -Force
+          Get-Item -Path "$destDir/collecto-win-smtc.exe" | Format-Table FullName, Length
+
+      - name: Run Gradle unit tests
+        shell: pwsh
+        run: |
+          .\gradlew.bat :shared:domain:test :shared:sync:test :desktop:test --no-daemon
+
+      - name: Build Windows MSI installer and portable bundle
+        shell: pwsh
+        run: |
+          .\gradlew.bat :desktop:packageMsi :desktop:createDistributable --no-daemon
+
+      - name: Package release artifacts
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          $tag = $env:RELEASE_TAG
+
+          $msiFile = Get-ChildItem -Path "desktop/build/compose/binaries/main/msi" -Filter "*.msi" | Select-Object -First 1
+          if (-not $msiFile) {
+            throw "No .msi installer found under desktop/build/compose/binaries/main/msi/"
+          }
+          $msiDest = "collecto-pc-${tag}-windows-x64.msi"
+          Copy-Item -Path $msiFile.FullName -Destination $msiDest -Force
+
+          $appDir = "desktop/build/compose/binaries/main/app/Collecto"
+          if (-not (Test-Path -Path $appDir -PathType Container)) {
+            throw "Portable distributable directory not found at $appDir"
+          }
+          $zipDest = "collecto-pc-${tag}-windows-x64-portable.zip"
+          if (Test-Path -Path $zipDest) {
+            Remove-Item -Path $zipDest -Force
+          }
+          Compress-Archive -Path $appDir -DestinationPath $zipDest -Force
+
+          Get-Item -Path $msiDest, $zipDest | Format-Table Name, Length
+
+      - name: Upload Windows desktop artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: collecto-pc-${{ steps.tag.outputs.tag }}-windows-x64
+          path: |
+            collecto-pc-${{ steps.tag.outputs.tag }}-windows-x64.msi
+            collecto-pc-${{ steps.tag.outputs.tag }}-windows-x64-portable.zip
+          if-no-files-found: error
+
+      - name: Attach Windows installers to GitHub Release
+        if: github.event_name == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" `
+            "collecto-pc-${env:RELEASE_TAG}-windows-x64.msi" `
+            "collecto-pc-${env:RELEASE_TAG}-windows-x64-portable.zip" `
+            --clobber

@@ -26,3 +26,4 @@ rootProject.name = "AccurateMusicTracker"
 include(":app")
 include(":shared:domain")
 include(":shared:sync")
+include(":desktop")

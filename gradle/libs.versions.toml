@@ -23,6 +23,8 @@ robolectric = "4.16.1"
 androidxTestCore = "1.6.1"
 androidxTestExtJunit = "1.2.1"
 turbine = "1.2.0"
+composeMultiplatform = "1.8.0"
+sqliteJdbc = "3.49.1.0"
 
 [libraries]
 # AndroidX Core & Lifecycle
@@ -79,6 +81,7 @@ androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidge
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 androidx-work-testing = { group = "androidx.work", name = "work-testing", version.ref = "work" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
+sqlite-jdbc = { group = "org.xerial", name = "sqlite-jdbc", version.ref = "sqliteJdbc" }
 
 # Testing (JVM + Robolectric + Compose UI)
 junit = { group = "junit", name = "junit", version.ref = "junit" }
@@ -93,4 +96,5 @@ kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }

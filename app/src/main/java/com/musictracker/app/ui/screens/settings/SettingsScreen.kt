@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -127,6 +128,12 @@ fun SettingsRoute(
 
     var pendingImportFormat by remember { mutableStateOf<ImportFormat?>(null) }
     var showImportFormatSheet by remember { mutableStateOf(false) }
+    var showDesktopSyncSheet by remember { mutableStateOf(false) }
+    val desktopSyncManager = remember(context) {
+        (context.applicationContext as? com.musictracker.app.MusicTrackerApplication)
+            ?.appContainer
+            ?.desktopSyncManager
+    }
 
     val importDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -150,6 +157,7 @@ fun SettingsRoute(
             systemPermissionHelper.openXiaomiAutostartSettings(context)
         },
         onOpenAppearanceStudio = onOpenAppearanceStudio,
+        onOpenDesktopSync = { showDesktopSyncSheet = true },
         onBatteryOptimizationClick = {
             if (uiState.isIgnoringBatteryOptimizations) {
                 systemPermissionHelper.openBatteryOptimizationSettings(context)
@@ -235,6 +243,13 @@ fun SettingsRoute(
             }
         )
     }
+
+    if (showDesktopSyncSheet && desktopSyncManager != null) {
+        DesktopSyncSheet(
+            syncManager = desktopSyncManager,
+            onDismiss = { showDesktopSyncSheet = false }
+        )
+    }
 }
 
 @Composable
@@ -258,7 +273,8 @@ fun SettingsScreenContent(
     onImportClick: () -> Unit = {},
     onDismissImportFeedback: () -> Unit = {},
     onToggleWeeklyDigest: (Boolean) -> Unit = {},
-    onDismissWeeklyDigestPermissionBanner: () -> Unit = {}
+    onDismissWeeklyDigestPermissionBanner: () -> Unit = {},
+    onOpenDesktopSync: () -> Unit = {}
 ) {
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
@@ -500,6 +516,42 @@ fun SettingsScreenContent(
                         buttonTestTag = "settings_hyperos_btn",
                         onButtonClick = onOpenXiaomiAutostart
                     )
+                }
+            }
+        }
+
+        // Section: Sync with PC
+        item(key = "settings_desktop_sync_section") {
+            SettingsSectionTitle(text = "Sync with PC")
+            Spacer(modifier = Modifier.height(8.dp))
+            StandardMaterialCard(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Pair with Collecto on your PC over local Wi-Fi to merge listening history and view live PC playback.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.labelSecondary
+                    )
+                    LiquidGlassButton(
+                        onClick = onOpenDesktopSync,
+                        variant = LiquidGlassVariant.Regular,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_desktop_sync_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Computer,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Sync with PC",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

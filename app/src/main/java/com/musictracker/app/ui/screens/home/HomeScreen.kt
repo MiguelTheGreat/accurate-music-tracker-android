@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.rounded.Pause
@@ -92,6 +93,7 @@ import com.musictracker.app.domain.clock.TrackerClock
 import com.musictracker.app.domain.model.ListeningSummary
 import com.musictracker.app.domain.model.NowTrackingState
 import com.musictracker.app.domain.model.RecentListenItem
+import com.musictracker.app.sync.LivePresenceSnapshot
 import com.musictracker.app.tracking.SystemPermissionHelper
 import com.musictracker.app.ui.common.computeLiveListenedMs
 import com.musictracker.app.ui.common.formatEventDuration
@@ -386,6 +388,15 @@ fun HomeScreenContent(
                     actionTestTag = TestTags.HOME_SUGGESTED_PLAYER_TRACK_BTN,
                     dismissContentDescription = "Dismiss suggested player banner",
                     modifier = Modifier.testTag(TestTags.HOME_SUGGESTED_PLAYER_BANNER)
+                )
+            }
+        }
+
+        uiState.remoteLivePresence?.takeIf { it.isPlaying }?.let { presence ->
+            item(key = "home_remote_live_presence") {
+                RemotePcPlayingPill(
+                    presence = presence,
+                    modifier = Modifier.testTag("home_remote_live_presence_pill")
                 )
             }
         }
@@ -1641,4 +1652,64 @@ private fun SectionTitle(
         color = LiquidGlassTheme.colors.labelPrimary,
         modifier = modifier
     )
+}
+
+@Composable
+private fun RemotePcPlayingPill(
+    presence: LivePresenceSnapshot,
+    modifier: Modifier = Modifier
+) {
+    val colors = LiquidGlassTheme.colors
+    val trackSummary = remember(presence.trackTitle, presence.artist) {
+        val title = presence.trackTitle?.trim().orEmpty()
+        val artist = presence.artist?.trim().orEmpty()
+        when {
+            title.isNotEmpty() && artist.isNotEmpty() -> "$title • $artist"
+            title.isNotEmpty() -> title
+            artist.isNotEmpty() -> artist
+            else -> ""
+        }
+    }
+
+    LiquidGlassSurface(
+        modifier = modifier.fillMaxWidth(),
+        variant = LiquidGlassVariant.Regular,
+        shape = CircleShape,
+        interactive = false,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Computer,
+                contentDescription = null,
+                tint = colors.accentBlue,
+                modifier = Modifier.size(18.dp)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = "Playing on ${presence.deviceName}",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.accentBlue,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (trackSummary.isNotEmpty()) {
+                    Text(
+                        text = trackSummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.labelPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
 }

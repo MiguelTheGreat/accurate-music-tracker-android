@@ -75,7 +75,8 @@ class AppContainer(
         )
             .addMigrations(
                 MusicTrackerDatabase.MIGRATION_1_2,
-                MusicTrackerDatabase.MIGRATION_2_3
+                MusicTrackerDatabase.MIGRATION_2_3,
+                MusicTrackerDatabase.MIGRATION_3_4
             )
             .build()
     }
@@ -84,6 +85,17 @@ class AppContainer(
         ListeningRepositoryImpl(
             database = database,
             normalizer = metadataNormalizer
+        )
+    }
+
+    val desktopSyncManager: com.musictracker.app.data.sync.AndroidDesktopSyncManager by lazy {
+        com.musictracker.app.data.sync.AndroidDesktopSyncManager(
+            context = appContext,
+            syncPeerDao = database.syncPeerDao(),
+            listeningRepository = listeningRepository,
+            scope = applicationScope,
+            ioDispatcher = ioDispatcher,
+            clockEpochMs = { clock.currentTimeMillis() }
         )
     }
 

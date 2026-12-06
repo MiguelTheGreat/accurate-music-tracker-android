@@ -22,6 +22,10 @@ import com.musictracker.app.domain.model.TrackDetailStats
 import com.musictracker.app.domain.model.WeeklyDigestSummary
 import com.musictracker.app.domain.normalization.AdAndPlaceholderFilter
 import com.musictracker.app.domain.normalization.MetadataNormalizer
+import com.musictracker.app.domain.sync.OverlapDeduplicator
+import com.musictracker.app.domain.sync.SyncableListenEvent
+import com.musictracker.app.sync.SyncListenEventPayload
+import com.musictracker.app.sync.SyncTrackPayload
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -274,6 +278,194 @@ class ListeningRepositoryImpl(
             mergedDuplicateTracks = mergedDuplicates,
             updatedTracks = updatedTracks
         )
+    }
+
+    override suspend fun getSyncEventsSince(sinceEpoch: Long): List<SyncListenEventPayload> {
+        return listenEventDao.getEventsUpdatedSince(sinceEpoch).map { row ->
+            SyncListenEventPayload(
+                eventUuid = row.eventUuid,
+                dedupKey = row.dedupKey,
+                originDeviceId = row.originDeviceId,
+                startedAtEpoch = row.startedAtEpoch,
+                endedAtEpoch = row.endedAtEpoch.coerceAtLeast(row.startedAtEpoch),
+                actualListenedMs = row.actualListenedMs.coerceAtLeast(0L),
+                updatedAtEpoch = row.updatedAtEpoch,
+                isActiveOutputDevice = true,
+                sourceApp = row.sourcePackage,
+                track = SyncTrackPayload(
+                    dedupKey = row.dedupKey,
+                    title = row.title,
+                    artist = row.artist,
+                    album = row.album.takeIf { it.isNotBlank() },
+                    durationMs = row.durationMs.takeIf { it > 0L },
+                    genre = row.genre?.takeIf { it.isNotBlank() },
+                    artworkUrl = row.artworkUri?.takeIf { it.isNotBlank() }
+                )
+            )
+        }
+    }
+
+    override suspend fun mergeSyncedEvents(incoming: List<SyncListenEventPayload>): Int {
+        if (incoming.isEmpty()) return 0
+
+        val validIncoming = incoming.filter { payload ->
+            payload.eventUuid.isNotBlank() &&
+                payload.dedupKey.isNotBlank() &&
+                payload.originDeviceId.isNotBlank() &&
+                payload.actualListenedMs > 0L &&
+                payload.endedAtEpoch >= payload.startedAtEpoch &&
+                (payload.track == null || !AdAndPlaceholderFilter.isAdOrPlaceholder(
+                    payload.track!!.title,
+                    payload.track!!.artist,
+                    payload.track!!.album.orEmpty()
+                ))
+        }
+        if (validIncoming.isEmpty()) return 0
+
+        val incomingByUuid = validIncoming.associateBy { it.eventUuid }
+
+        return database.withTransaction {
+            val existingRows = listenEventDao.getAllWithTracksForSync()
+            val existingSyncable = existingRows.mapNotNull { row ->
+                if (row.eventUuid.isBlank() || row.dedupKey.isBlank() || row.originDeviceId.isBlank()) {
+                    null
+                } else {
+                    SyncableListenEvent(
+                        eventUuid = row.eventUuid,
+                        dedupKey = row.dedupKey,
+                        originDeviceId = row.originDeviceId,
+                        startedAtEpoch = row.startedAtEpoch,
+                        endedAtEpoch = row.endedAtEpoch.coerceAtLeast(row.startedAtEpoch),
+                        actualListenedMs = row.actualListenedMs.coerceAtLeast(0L),
+                        updatedAtEpoch = row.updatedAtEpoch,
+                        isActiveOutputDevice = true
+                    )
+                }
+            }
+            val existingUuids = existingRows.mapTo(HashSet(existingRows.size)) { it.eventUuid }
+
+            val incomingSyncable = validIncoming.map { it.toSyncableListenEvent() }
+            val mergeResult = OverlapDeduplicator.merge(
+                existing = existingSyncable,
+                incoming = incomingSyncable
+            )
+
+            // Remove any existing local rows superseded by a higher-authority cross-device duplicate.
+            val uuidsToDelete = mergeResult.droppedDuplicateUuids.filter { it in existingUuids }
+            if (uuidsToDelete.isNotEmpty()) {
+                for (chunk in uuidsToDelete.chunked(500)) {
+                    listenEventDao.deleteByEventUuids(chunk)
+                }
+            }
+
+            var appliedCount = 0
+            for (mergedEvent in mergeResult.addedOrUpdated) {
+                val payload = incomingByUuid[mergedEvent.eventUuid] ?: continue
+                val trackId = upsertTrackForSync(mergedEvent.dedupKey, payload.track)
+                val durationMs = payload.track?.durationMs?.coerceAtLeast(0L) ?: 0L
+                val completedRatio = if (durationMs > 0L) {
+                    (mergedEvent.actualListenedMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                } else {
+                    1f
+                }
+                val sourcePackage = payload.sourceApp?.takeIf { it.isNotBlank() } ?: "pc.sync"
+
+                val existingEntity = listenEventDao.findByEventUuid(mergedEvent.eventUuid)
+                if (existingEntity != null) {
+                    listenEventDao.update(
+                        existingEntity.copy(
+                            trackId = trackId,
+                            sourcePackage = sourcePackage,
+                            startedAtEpoch = mergedEvent.startedAtEpoch,
+                            endedAtEpoch = mergedEvent.endedAtEpoch,
+                            actualListenedMs = mergedEvent.actualListenedMs,
+                            completedRatio = completedRatio,
+                            originDeviceId = mergedEvent.originDeviceId,
+                            updatedAtEpoch = mergedEvent.updatedAtEpoch
+                        )
+                    )
+                } else {
+                    listenEventDao.insert(
+                        ListenEventEntity(
+                            trackId = trackId,
+                            sourcePackage = sourcePackage,
+                            startedAtEpoch = mergedEvent.startedAtEpoch,
+                            endedAtEpoch = mergedEvent.endedAtEpoch,
+                            actualListenedMs = mergedEvent.actualListenedMs,
+                            completedRatio = completedRatio,
+                            wasSkipped = false,
+                            eventUuid = mergedEvent.eventUuid,
+                            originDeviceId = mergedEvent.originDeviceId,
+                            updatedAtEpoch = mergedEvent.updatedAtEpoch
+                        )
+                    )
+                }
+                appliedCount++
+            }
+
+            appliedCount
+        }
+    }
+
+    private suspend fun upsertTrackForSync(
+        dedupKey: String,
+        trackPayload: SyncTrackPayload?
+    ): Long {
+        val existing = trackDao.findByDedupKey(dedupKey)
+        val cleanAlbum = trackPayload?.album?.trim().orEmpty()
+        val cleanDuration = trackPayload?.durationMs?.coerceAtLeast(0L) ?: 0L
+        val cleanArtwork = trackPayload?.artworkUrl?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanGenre = trackPayload?.genre?.trim()?.takeIf { it.isNotEmpty() }
+
+        if (existing != null) {
+            if (cleanAlbum.isNotEmpty() || cleanDuration > 0L || cleanArtwork != null) {
+                trackDao.patchMissingMetadata(
+                    id = existing.id,
+                    album = cleanAlbum,
+                    durationMs = cleanDuration,
+                    artworkUriOrHash = cleanArtwork
+                )
+            }
+            if (cleanGenre != null) {
+                trackDao.patchTrackMetadata(
+                    dedupKey = existing.dedupKey,
+                    genre = cleanGenre,
+                    albumTrackCount = null,
+                    trackNumber = null
+                )
+            }
+            return existing.id
+        }
+
+        val fallbackParts = dedupKey.split("::", limit = 2)
+        val rawArtist = trackPayload?.artist?.takeIf { it.isNotBlank() }
+            ?: fallbackParts.getOrNull(0)?.takeIf { it.isNotBlank() }
+            ?: "Unknown Artist"
+        val rawTitle = trackPayload?.title?.takeIf { it.isNotBlank() }
+            ?: fallbackParts.getOrNull(1)?.takeIf { it.isNotBlank() }
+            ?: dedupKey
+        val normalized = normalizer.normalize(rawTitle, rawArtist)
+
+        val candidate = TrackEntity(
+            dedupKey = dedupKey,
+            normalizedTitle = trackPayload?.title?.takeIf { it.isNotBlank() } ?: normalized.normalizedTitle,
+            normalizedArtist = trackPayload?.artist?.takeIf { it.isNotBlank() } ?: normalized.normalizedArtist,
+            album = cleanAlbum,
+            durationMs = cleanDuration,
+            rawTitle = rawTitle,
+            rawArtist = rawArtist,
+            artworkUriOrHash = cleanArtwork,
+            genre = cleanGenre
+        )
+
+        val insertedId = trackDao.insertIgnore(candidate)
+        return if (insertedId != -1L) {
+            insertedId
+        } else {
+            checkNotNull(trackDao.findByDedupKey(dedupKey)) {
+                "Expected existing track for dedupKey=$dedupKey"
+            }.id
+        }
     }
 
     private suspend fun renormalizeTracksInTransaction(): Pair<Int, Int> {

@@ -253,5 +253,10 @@ class RecommendationRepositoryTest {
         override fun observeRecentAlbums(limit: Int): Flow<List<RecentAlbumStat>> = error("Unused")
         override suspend fun getEventsInRange(startEpochMs: Long, endEpochMs: Long): List<RecentListenItem> = emptyList()
         override fun observeListenTimestampsInRange(sinceEpochMs: Long): Flow<List<com.musictracker.app.data.db.ListenDayProjection>> = flowOf(emptyList())
+        override suspend fun getEventsUpdatedSince(sinceEpoch: Long): List<com.musictracker.app.data.db.SyncListenEventRow> = emptyList()
+        override suspend fun getAllWithTracksForSync(): List<com.musictracker.app.data.db.SyncListenEventRow> = emptyList()
+        override suspend fun findByEventUuid(eventUuid: String): ListenEventEntity? = null
+        override suspend fun update(event: ListenEventEntity) = Unit
+        override suspend fun deleteByEventUuids(uuids: List<String>): Int = 0
     }
 }

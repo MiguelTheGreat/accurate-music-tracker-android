@@ -3,6 +3,7 @@ package com.musictracker.app.data.db
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Update
 import com.musictracker.app.domain.model.ArtistDetailStats
 import com.musictracker.app.domain.model.GenreStat
 import com.musictracker.app.domain.model.ListenEventInsightSample
@@ -23,6 +24,27 @@ data class ListeningSummaryRow(
 data class ListenDayProjection(
     val startedAtEpoch: Long,
     val actualListenedMs: Long
+)
+
+data class SyncListenEventRow(
+    val id: Long,
+    val trackId: Long,
+    val eventUuid: String,
+    val originDeviceId: String,
+    val sourcePackage: String,
+    val startedAtEpoch: Long,
+    val endedAtEpoch: Long,
+    val actualListenedMs: Long,
+    val completedRatio: Float,
+    val wasSkipped: Boolean,
+    val updatedAtEpoch: Long,
+    val dedupKey: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    val genre: String?,
+    val artworkUri: String?
 )
 
 @Dao
@@ -491,4 +513,70 @@ interface ListenEventDao {
         """
     )
     fun observeListenTimestampsInRange(sinceEpochMs: Long): Flow<List<ListenDayProjection>>
+
+    @Query(
+        """
+        SELECT
+            e.id AS id,
+            e.track_id AS trackId,
+            e.event_uuid AS eventUuid,
+            e.origin_device_id AS originDeviceId,
+            e.source_package AS sourcePackage,
+            e.started_at_epoch AS startedAtEpoch,
+            e.ended_at_epoch AS endedAtEpoch,
+            e.actual_listened_ms AS actualListenedMs,
+            e.completed_ratio AS completedRatio,
+            e.was_skipped AS wasSkipped,
+            e.updated_at_epoch AS updatedAtEpoch,
+            t.dedup_key AS dedupKey,
+            t.normalized_title AS title,
+            t.normalized_artist AS artist,
+            t.album AS album,
+            t.duration_ms AS durationMs,
+            t.genre AS genre,
+            t.artwork_uri_or_hash AS artworkUri
+        FROM listen_events e
+        INNER JOIN tracks t ON e.track_id = t.id
+        WHERE e.updated_at_epoch > :sinceEpoch
+        ORDER BY e.updated_at_epoch ASC, e.id ASC
+        """
+    )
+    suspend fun getEventsUpdatedSince(sinceEpoch: Long): List<SyncListenEventRow>
+
+    @Query(
+        """
+        SELECT
+            e.id AS id,
+            e.track_id AS trackId,
+            e.event_uuid AS eventUuid,
+            e.origin_device_id AS originDeviceId,
+            e.source_package AS sourcePackage,
+            e.started_at_epoch AS startedAtEpoch,
+            e.ended_at_epoch AS endedAtEpoch,
+            e.actual_listened_ms AS actualListenedMs,
+            e.completed_ratio AS completedRatio,
+            e.was_skipped AS wasSkipped,
+            e.updated_at_epoch AS updatedAtEpoch,
+            t.dedup_key AS dedupKey,
+            t.normalized_title AS title,
+            t.normalized_artist AS artist,
+            t.album AS album,
+            t.duration_ms AS durationMs,
+            t.genre AS genre,
+            t.artwork_uri_or_hash AS artworkUri
+        FROM listen_events e
+        INNER JOIN tracks t ON e.track_id = t.id
+        ORDER BY e.started_at_epoch ASC, e.id ASC
+        """
+    )
+    suspend fun getAllWithTracksForSync(): List<SyncListenEventRow>
+
+    @Query("SELECT * FROM listen_events WHERE event_uuid = :eventUuid LIMIT 1")
+    suspend fun findByEventUuid(eventUuid: String): ListenEventEntity?
+
+    @Update
+    suspend fun update(event: ListenEventEntity)
+
+    @Query("DELETE FROM listen_events WHERE event_uuid IN (:uuids)")
+    suspend fun deleteByEventUuids(uuids: List<String>): Int
 }

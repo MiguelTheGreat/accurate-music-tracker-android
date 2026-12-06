@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.util.UUID
 
 @Entity(
     tableName = "listen_events",
@@ -18,7 +19,8 @@ import androidx.room.PrimaryKey
     ],
     indices = [
         Index(value = ["track_id"], name = "index_listen_events_track_id"),
-        Index(value = ["started_at_epoch"], name = "index_listen_events_started_at_epoch")
+        Index(value = ["started_at_epoch"], name = "index_listen_events_started_at_epoch"),
+        Index(value = ["event_uuid"], name = "index_listen_events_event_uuid", unique = true)
     ]
 )
 data class ListenEventEntity(
@@ -45,5 +47,14 @@ data class ListenEventEntity(
     val completedRatio: Float,
 
     @ColumnInfo(name = "was_skipped")
-    val wasSkipped: Boolean
+    val wasSkipped: Boolean,
+
+    @ColumnInfo(name = "event_uuid")
+    val eventUuid: String = UUID.randomUUID().toString(),
+
+    @ColumnInfo(name = "origin_device_id")
+    val originDeviceId: String = "local",
+
+    @ColumnInfo(name = "updated_at_epoch")
+    val updatedAtEpoch: Long = endedAtEpoch
 )
