@@ -1,10 +1,10 @@
 # Collecto — Conversation Handoff
 
-> **Last updated:** 2026-12-02  
+> **Last updated:** 2026-12-05  
 > **Repository:** `MiguelTheGreat/accurate-music-tracker-android` (`main`)  
-> **Latest Stable Release:** [`v3.5.0`](https://github.com/MiguelTheGreat/accurate-music-tracker-android/releases/tag/v3.5.0) — *"Collecto — Now, More You."* (Preview: `v3.5.1-preview.2`)  
+> **Latest Stable Release:** [`v4.0.0`](https://github.com/MiguelTheGreat/accurate-music-tracker-android/releases/tag/v4.0.0) — *"Collecto 4.0.0 — Fidget and Widget"*  
 > **Room Schema Version:** `3` (`MIGRATION_1_2` + `MIGRATION_2_3` verified, `3.json` exported)  
-> **Next Milestone:** `v4.0.0` (Widget Experience Overhaul & Expressive-Yet-Calm Motion) — see [`implementation.md`](./implementation.md)
+> **Next Milestone:** `v4.1.0` (TBD — run `/plan` & `/grill-me` at next kickoff) — see [`implementation.md`](./implementation.md)
 
 ---
 

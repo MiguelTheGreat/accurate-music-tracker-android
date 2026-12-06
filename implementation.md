@@ -1,14 +1,7 @@
-# Collecto v4.0 — Next-Session Implementation Plan (Widget Experience Overhaul & Expressive-Yet-Calm Motion)
+# Collecto v4.0.0 — Fidget and Widget (SHIPPED)
 
-> **Start here in your new conversation:** Read [`handoff.md`](./handoff.md) first for full repo context, standing user rules (interview/plan → parallel workstreams → **mandatory Pre-Push Performance Checker** → pre-release first → parallel Challenger hardening → stable, targeted tests only, zero `"Liquid Glass"` user-facing copy, unified `SheetCircleIconButton`, never commit `.agents/`/`.kotlin/`/`PROJECT.md`).
->
-> **Performance Is Key:** Collecto is an always-on lightweight music tracker. Every PR/push must pass the **Pre-Push Performance Checker** in [`handoff.md`](./handoff.md) (zero Room-invalidation/Flow feedback loops, zero main-thread I/O, serialized background enrichment, zero recomposition storms, 60fps scrolling, minimal memory/battery footprint).
-
----
-
-## Kickoff Checklist
-1. Check on-device feedback from **`v3.5.1`** (Album Complete Keepsake fix + Samsung & HyperOS tracking reliability).
-2. Run a quick `/grill-me` alignment with the user on **Widget sizes/styles** and **Animation intensity/preferences** before coding.
+> **Status:** Shipped as [`v4.0.0`](https://github.com/MiguelTheGreat/accurate-music-tracker-android/releases/tag/v4.0.0) (passed 5-Challenger audit wave, Pre-Push Performance Checker, and targeted unit/UI regression tests).  
+> **Start here in your next conversation:** Read [`handoff.md`](./handoff.md) first for full repo context and standing rules, then run `/plan` and `/grill-me` to scope `v4.1.0`.
 
 ---
 

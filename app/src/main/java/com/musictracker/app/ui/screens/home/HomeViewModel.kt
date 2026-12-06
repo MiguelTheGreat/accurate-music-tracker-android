@@ -96,7 +96,7 @@ class HomeViewModel(
     private val artworkRevisionFlow: Flow<Int> =
         artworkRepository?.artworkRevision ?: flowOf(0)
 
-    private val installedAllowedAppsFlow: Flow<List<QuickLaunchApp>> =
+    private val installedAllowedAppsFlow: StateFlow<List<QuickLaunchApp>> =
         (allowlistRepository?.allowedPackages ?: flowOf(emptySet()))
             .mapLatest { allowed ->
                 if (allowed.isEmpty()) {
@@ -111,6 +111,11 @@ class HomeViewModel(
                     }
                 }
             }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Lazily,
+                initialValue = emptyList()
+            )
 
     private val baseUiStateFlow: Flow<HomeUiState> = combine(
         playSessionEngine.nowTracking,
@@ -201,6 +206,7 @@ class HomeViewModel(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = HomeUiState(
             isNotificationAccessGranted = isNotificationAccessGrantedFlow.value,
+            nowTracking = playSessionEngine.nowTracking.value,
             isLoading = true
         )
     )

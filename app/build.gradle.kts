@@ -16,8 +16,8 @@ android {
         applicationId = "com.musictracker.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 49
-        versionName = (project.findProperty("appVersionName") as String?) ?: "4.0.0-preview.3"
+        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 50
+        versionName = (project.findProperty("appVersionName") as String?) ?: "4.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
