@@ -43,8 +43,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -72,7 +71,11 @@ import com.musictracker.app.data.preferences.NowTrackingStyle
 import com.musictracker.app.data.preferences.VibePreset
 import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.content.StandardMaterialCard
+import com.musictracker.app.ui.components.glass.LiquidGlassSegmentedControl
+import com.musictracker.app.ui.components.glass.LiquidGlassSlider
 import com.musictracker.app.ui.components.glass.LiquidGlassSwitch
+import com.musictracker.app.ui.components.glass.ScrollEdgeContainer
+import com.musictracker.app.ui.components.glass.ScrollEdgeStyle
 import com.musictracker.app.ui.components.motion.FidgetSpinArtwork
 import com.musictracker.app.ui.components.motion.LiveEqualizerBars
 import com.musictracker.app.ui.components.motion.RollingNumberText
@@ -141,85 +144,92 @@ fun AppearanceStudioScreen(
             StudioLivePreviewCard(config = config)
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
-        HorizontalDivider(
-            color = colors.standardCardBorder,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
+        Spacer(modifier = Modifier.height(6.dp))
 
-        // Grouped Settings-style cards with zero clipped options
-        LazyColumn(
+        // Grouped Settings-style cards with soft top & bottom scroll edge effects
+        ScrollEdgeContainer(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            contentPadding = PaddingValues(top = 18.dp, bottom = navBarBottom + 32.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            topEdgeHeight = 28.dp,
+            bottomEdgeHeight = navBarBottom + 36.dp,
+            style = ScrollEdgeStyle.Soft,
+            showTopEdge = true,
+            showBottomEdge = true
         ) {
-            // 1. Vibe Presets (full-bleed edge-to-edge carousel)
-            item(key = "studio_presets") {
-                StudioGroupTitle(text = "Vibe Presets")
-                Spacer(modifier = Modifier.height(10.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(VibePreset.entries, key = { it.name }) { preset ->
-                        val isSelected = config.accentSource == preset.config.accentSource &&
-                            config.accentPreset == preset.config.accentPreset &&
-                            config.cardSurfaceStyle == preset.config.cardSurfaceStyle &&
-                            config.fontPersonality == preset.config.fontPersonality &&
-                            config.nowTrackingStyle == preset.config.nowTrackingStyle
-                        val accentColor = Color(
-                            if (colors.isDark) preset.config.accentPreset.darkArgb
-                            else preset.config.accentPreset.lightArgb
-                        )
-                        val shape = RoundedCornerShape(18.dp)
-                        Column(
-                            modifier = Modifier
-                                .width(158.dp)
-                                .clip(shape)
-                                .background(
-                                    if (isSelected) accentColor.copy(alpha = 0.16f)
-                                    else colors.standardCardFill
-                                )
-                                .border(
-                                    width = if (isSelected) 1.5.dp else 1.dp,
-                                    color = if (isSelected) accentColor else colors.standardCardBorder,
-                                    shape = shape
-                                )
-                                .clickable { onApplyPreset(preset) }
-                                .padding(14.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 16.dp, bottom = navBarBottom + 32.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                // 1. Vibe Presets (full-bleed edge-to-edge carousel)
+                item(key = "studio_presets") {
+                    StudioGroupTitle(text = "Vibe Presets")
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(VibePreset.entries, key = { it.name }) { preset ->
+                            val isSelected = config.accentSource == preset.config.accentSource &&
+                                config.accentPreset == preset.config.accentPreset &&
+                                config.cardSurfaceStyle == preset.config.cardSurfaceStyle &&
+                                config.fontPersonality == preset.config.fontPersonality &&
+                                config.nowTrackingStyle == preset.config.nowTrackingStyle
+                            val accentColor = Color(
+                                if (colors.isDark) preset.config.accentPreset.darkArgb
+                                else preset.config.accentPreset.lightArgb
+                            )
+                            val presetPadding = 14.dp
+                            val presetInnerRadius = 6.dp
+                            val presetOuterRadius = presetInnerRadius + presetPadding // 20.dp exact concentric
+                            val shape = RoundedCornerShape(presetOuterRadius)
+                            Column(
+                                modifier = Modifier
+                                    .width(158.dp)
+                                    .clip(shape)
+                                    .background(
+                                        if (isSelected) accentColor.copy(alpha = 0.16f)
+                                        else colors.standardCardFill
+                                    )
+                                    .border(
+                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                        color = if (isSelected) accentColor else colors.standardCardBorder,
+                                        shape = shape
+                                    )
+                                    .clickable { onApplyPreset(preset) }
+                                    .padding(presetPadding)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(accentColor)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(presetInnerRadius * 2)
+                                            .clip(CircleShape)
+                                            .background(accentColor)
+                                    )
+                                    Text(
+                                        text = preset.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = colors.labelPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = preset.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colors.labelPrimary,
-                                    maxLines = 1,
+                                    text = preset.subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.labelSecondary,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = preset.subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.labelSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
                 }
-            }
 
             // 2. Color & Atmosphere (2x2 grid + centered swatch row / hue slider)
             item(key = "studio_color") {
@@ -300,6 +310,19 @@ fun AppearanceStudioScreen(
 
                         if (config.accentSource == AccentSource.CUSTOM_HUE) {
                             Spacer(modifier = Modifier.height(12.dp))
+                            val hueSpectrumBrush = remember(colors.isDark) {
+                                val saturation = if (colors.isDark) 0.78f else 0.85f
+                                val brightness = if (colors.isDark) 0.96f else 0.88f
+                                Brush.horizontalGradient(
+                                    colors = List(13) { step ->
+                                        Color.hsv(
+                                            hue = (step * 30f).coerceAtMost(360f),
+                                            saturation = saturation,
+                                            value = brightness
+                                        )
+                                    }
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -311,7 +334,7 @@ fun AppearanceStudioScreen(
                                         .clip(CircleShape)
                                         .background(colors.accentBlue)
                                 )
-                                Slider(
+                                LiquidGlassSlider(
                                     value = config.customHueDegrees,
                                     onValueChange = { hue ->
                                         onUpdateConfig {
@@ -322,10 +345,8 @@ fun AppearanceStudioScreen(
                                         }
                                     },
                                     valueRange = 0f..360f,
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = colors.accentBlue,
-                                        activeTrackColor = colors.accentBlue
-                                    ),
+                                    trackBrush = hueSpectrumBrush,
+                                    activeTrackColor = colors.accentBlue,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -334,7 +355,7 @@ fun AppearanceStudioScreen(
                 }
             }
 
-            // 3. Card Surface & Corner Roundness (2x2 + 3-col)
+            // 3. Card Surface & Corner Roundness (2x2 + 3-segment control)
             item(key = "studio_surface") {
                 StudioGroupTitle(text = "Card Surface & Roundness")
                 Spacer(modifier = Modifier.height(10.dp))
@@ -351,12 +372,11 @@ fun AppearanceStudioScreen(
                             onSelect = { style -> onUpdateConfig { it.copy(cardSurfaceStyle = style) } }
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        StudioOptionGrid(
-                            columns = 3,
+                        LiquidGlassSegmentedControl(
                             options = CornerRoundness.entries,
-                            selected = config.cornerRoundness,
-                            labelFor = { it.label },
-                            onSelect = { r -> onUpdateConfig { it.copy(cornerRoundness = r) } }
+                            selectedOption = config.cornerRoundness,
+                            onOptionSelected = { r -> onUpdateConfig { it.copy(cornerRoundness = r) } },
+                            labelProvider = { it.label }
                         )
                     }
                 }
@@ -429,7 +449,7 @@ fun AppearanceStudioScreen(
                 }
             }
 
-            // 5. Now Tracking Style (3-column equal-width row)
+            // 5. Now Tracking Style (3-segment control)
             item(key = "studio_now_tracking") {
                 StudioGroupTitle(text = "Now Tracking Style")
                 Spacer(modifier = Modifier.height(10.dp))
@@ -438,12 +458,11 @@ fun AppearanceStudioScreen(
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(14.dp)
                     ) {
-                        StudioOptionGrid(
-                            columns = 3,
+                        LiquidGlassSegmentedControl(
                             options = NowTrackingStyle.entries,
-                            selected = config.nowTrackingStyle,
-                            labelFor = { it.label },
-                            onSelect = { style -> onUpdateConfig { it.copy(nowTrackingStyle = style) } }
+                            selectedOption = config.nowTrackingStyle,
+                            onOptionSelected = { style -> onUpdateConfig { it.copy(nowTrackingStyle = style) } },
+                            labelProvider = { it.label }
                         )
                     }
                 }
@@ -651,6 +670,7 @@ fun AppearanceStudioScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -709,9 +729,14 @@ private fun <T> StudioOptionGrid(
 private fun StudioLivePreviewCard(config: AppearanceConfig) {
     val colors = LiquidGlassTheme.colors
     val feel = rememberEffectiveMotionFeel()
+    val previewPadding = 12.dp
+    val previewInnerRadius = (config.cornerRoundness.cardRadiusDp.dp - previewPadding).coerceAtLeast(8.dp)
+    val previewOuterRadius = previewInnerRadius + previewPadding // exact concentric: outerRadius = innerRadius + padding
+
     StandardMaterialCard(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(14.dp)
+        shape = RoundedCornerShape(previewOuterRadius),
+        contentPadding = PaddingValues(previewPadding)
     ) {
         AnimatedContent(
             targetState = config.nowTrackingStyle,
@@ -731,7 +756,7 @@ private fun StudioLivePreviewCard(config: AppearanceConfig) {
                         Box(
                             modifier = Modifier
                                 .size(56.dp)
-                                .clip(RoundedCornerShape((config.cornerRoundness.cardRadiusDp * 0.55f).dp))
+                                .clip(RoundedCornerShape(previewInnerRadius))
                                 .background(colors.accentBlue.copy(alpha = 0.22f)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -776,7 +801,7 @@ private fun StudioLivePreviewCard(config: AppearanceConfig) {
                         Box(
                             modifier = Modifier
                                 .size(if (style == NowTrackingStyle.MINIMAL_PILL) 34.dp else 42.dp)
-                                .clip(RoundedCornerShape((config.cornerRoundness.cardRadiusDp * 0.55f).dp))
+                                .clip(RoundedCornerShape(previewInnerRadius))
                                 .background(colors.accentBlue.copy(alpha = 0.20f)),
                             contentAlignment = Alignment.Center
                         ) {
@@ -829,8 +854,9 @@ private fun StudioLivePreviewCard(config: AppearanceConfig) {
 private fun StudioGroupTitle(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = LiquidGlassTheme.colors.labelSecondary,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = LiquidGlassTheme.colors.labelPrimary,
         modifier = Modifier.padding(horizontal = 20.dp)
     )
 }

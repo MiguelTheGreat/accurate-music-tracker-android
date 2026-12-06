@@ -111,6 +111,7 @@ class CollectoStreakWidget : GlanceAppWidget() {
             runCatching {
                 val appearance = appContainer.appearancePreferencesStore.appearanceConfig.first()
                 val themeMode = appContainer.themePreferencesStore.themeMode.first()
+                val reduceTransparency = appContainer.accessibilityPreferencesStore.reduceTransparencyEnabled.first()
                 val resolvedDark = when (themeMode) {
                     ThemeMode.LIGHT -> false
                     ThemeMode.DARK, ThemeMode.AMOLED -> true
@@ -171,7 +172,8 @@ class CollectoStreakWidget : GlanceAppWidget() {
                     themeMode = themeMode,
                     systemIsDark = systemIsDark,
                     dynamicArtworkColor = dynamicArtworkColor,
-                    materialYouAccent = materialYouAccent
+                    materialYouAccent = materialYouAccent,
+                    reduceTransparency = reduceTransparency
                 )
 
                 StreakSnapshot(state = state, palette = palette)
@@ -195,7 +197,7 @@ private fun CollectoStreakWidgetContent(
 
     Box(
         modifier = GlanceModifier
-            .collectoWidgetContainer(palette.backgroundColor)
+            .liquidGlassWidgetBackground(palette = palette, cornerRadius = 24.dp)
             .padding(14.dp)
             .clickable(openCalendarAction)
     ) {
@@ -279,8 +281,7 @@ private fun StreakHeader(
         if (tier != StreakWidgetTier.COMPACT_7D) {
             Box(
                 modifier = GlanceModifier
-                    .background(ColorProvider(palette.surfaceElevatedColor))
-                    .cornerRadius(100.dp)
+                    .liquidGlassPillBackground(palette)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 contentAlignment = Alignment.Center
             ) {

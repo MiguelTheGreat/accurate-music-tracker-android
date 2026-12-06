@@ -2,7 +2,6 @@ package com.musictracker.app.ui.screens.stats
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -28,9 +27,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -44,7 +41,6 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,17 +63,18 @@ import com.musictracker.app.domain.model.MilestoneType
 import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
 import com.musictracker.app.ui.components.glass.liquidBounce
-import com.musictracker.app.ui.components.glass.liquidMaterialize
 import com.musictracker.app.ui.components.glass.touchPointIllumination
 import com.musictracker.app.ui.components.motion.tactileShimmerFlash
 import com.musictracker.app.ui.theme.CollectoHapticKind
-import com.musictracker.app.ui.theme.LiquidGlassMotion
+import com.musictracker.app.ui.theme.LiquidGlassMetrics
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
+import com.musictracker.app.ui.theme.concentricRoundedShape
 import com.musictracker.app.ui.theme.rememberCollectoHaptic
-import com.musictracker.app.ui.theme.rememberEffectiveMotionFeel
 import com.musictracker.app.ui.theme.withTabularNumerals
-import kotlinx.coroutines.delay
+
+private val TROPHY_SHEET_PADDING = 16.dp
+private val TROPHY_CARD_SHAPE = concentricRoundedShape(28.dp, TROPHY_SHEET_PADDING)
 
 private enum class TrophyCategory(val label: String) {
     ALL("All"),
@@ -141,6 +138,10 @@ fun TrophyCabinetSheet(
     ) {
         LiquidGlassSheet(
             isExpanded = sheetState.currentValue == SheetValue.Expanded,
+            contentPadding = PaddingValues(
+                horizontal = TROPHY_SHEET_PADDING,
+                vertical = TROPHY_SHEET_PADDING
+            ),
             modifier = modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
@@ -201,13 +202,12 @@ fun TrophyCabinetSheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(bottom = 8.dp)
                 ) {
-                    itemsIndexed(
+                    items(
                         items = filteredMilestones,
-                        key = { _, item -> item.type.name }
-                    ) { index, milestone ->
+                        key = { it.type.name }
+                    ) { milestone ->
                         TrophyBadgeRow(
                             milestone = milestone,
-                            index = index,
                             expanded = expandedType == milestone.type,
                             onToggleExpand = {
                                 expandedType = if (expandedType == milestone.type) {
@@ -237,26 +237,34 @@ private fun TrophyCategoryPill(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
+    val animDuration = if (accessibility.reduceMotion) 0 else 200
     val bgColor by animateColorAsState(
         targetValue = if (selected) colors.accentBlue else colors.controlTrackFill,
-        animationSpec = if (accessibility.reduceMotion) {
-            tween(durationMillis = 120)
-        } else {
-            tween(durationMillis = 200)
-        },
+        animationSpec = tween(durationMillis = animDuration),
         label = "trophy_pill_bg_$label"
     )
     val textColor by animateColorAsState(
         targetValue = if (selected) colors.onProminent else colors.labelSecondary,
-        animationSpec = tween(durationMillis = 180),
+        animationSpec = tween(durationMillis = animDuration),
         label = "trophy_pill_text_$label"
     )
+    val borderWidth = if (accessibility.highContrast) {
+        LiquidGlassMetrics.RimWidthHighContrast
+    } else {
+        0.75.dp
+    }
+    val borderColor = when {
+        accessibility.highContrast -> colors.rimBorderHighContrast
+        selected -> colors.accentBlue
+        else -> colors.standardCardBorder
+    }
 
     Box(
         modifier = modifier
-            .liquidBounce(pressed = pressed)
+            .liquidBounce(pressed = pressed, shape = LiquidGlassShapes.Capsule)
             .clip(LiquidGlassShapes.Capsule)
             .background(bgColor)
+            .border(borderWidth, borderColor, LiquidGlassShapes.Capsule)
             .touchPointIllumination()
             .clickable(
                 interactionSource = interactionSource,
@@ -284,12 +292,11 @@ private fun TrophyCategoryPill(
 @Composable
 private fun TrophyBadgeRow(
     milestone: CollectorMilestone,
-    index: Int,
     expanded: Boolean,
     onToggleExpand: () -> Unit
 ) {
     val colors = LiquidGlassTheme.colors
-    val feel = rememberEffectiveMotionFeel()
+    val accessibility = LiquidGlassTheme.accessibility
     val haptic = rememberCollectoHaptic()
     val accentColor = milestoneAccentColor(milestone.type)
     val interactionSource = remember { MutableInteractionSource() }
@@ -297,42 +304,58 @@ private fun TrophyBadgeRow(
     var shimmerTrigger by remember { mutableIntStateOf(0) }
 
     val ringProgress = milestone.progressFraction.coerceIn(0f, 1f)
-
-    val cardShape = RoundedCornerShape(18.dp)
-    val borderColor = if (milestone.unlocked) {
-        accentColor.copy(alpha = if (colors.isDark) 0.34f else 0.28f)
+    val borderWidth = if (accessibility.highContrast) {
+        LiquidGlassMetrics.RimWidthHighContrast
     } else {
-        colors.standardCardBorder
+        1.dp
+    }
+    val borderColor = when {
+        accessibility.highContrast -> {
+            if (milestone.unlocked) accentColor else colors.standardCardBorderHighContrast
+        }
+        milestone.unlocked -> accentColor.copy(alpha = if (colors.isDark) 0.34f else 0.28f)
+        else -> colors.standardCardBorder
+    }
+    val unlockedFillBrush = remember(accentColor, colors.isDark) {
+        Brush.verticalGradient(
+            colors = listOf(
+                accentColor.copy(alpha = if (colors.isDark) 0.20f else 0.14f),
+                accentColor.copy(alpha = if (colors.isDark) 0.11f else 0.07f)
+            )
+        )
+    }
+    val unlockedGlowBrush = remember(accentColor) {
+        Brush.radialGradient(
+            colors = listOf(
+                accentColor.copy(alpha = 0.22f),
+                Color.Transparent
+            )
+        )
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .liquidBounce(pressed = pressed, shape = cardShape)
-            .tactileShimmerFlash(shimmerTrigger, accentColor, cardShape)
-            .clip(cardShape)
+            .liquidBounce(pressed = pressed, shape = TROPHY_CARD_SHAPE)
+            .tactileShimmerFlash(shimmerTrigger, accentColor, TROPHY_CARD_SHAPE)
+            .clip(TROPHY_CARD_SHAPE)
             .background(colors.standardCardFill)
             .then(
-                if (milestone.unlocked) {
-                    Modifier.background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                accentColor.copy(alpha = if (colors.isDark) 0.20f else 0.14f),
-                                accentColor.copy(alpha = if (colors.isDark) 0.11f else 0.07f)
-                            )
-                        )
-                    )
+                if (milestone.unlocked && !accessibility.reduceTransparency) {
+                    Modifier.background(unlockedFillBrush)
                 } else {
                     Modifier
                 }
             )
-            .border(width = 1.dp, color = borderColor, shape = cardShape)
+            .border(width = borderWidth, color = borderColor, shape = TROPHY_CARD_SHAPE)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = {
                     haptic(CollectoHapticKind.POP)
-                    shimmerTrigger++
+                    if (!accessibility.reduceMotion) {
+                        shimmerTrigger++
+                    }
                     onToggleExpand()
                 }
             )
@@ -343,7 +366,7 @@ private fun TrophyBadgeRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Animated circular progress ring + badge icon
+            // Circular progress ring + badge icon
             Box(
                 modifier = Modifier.size(50.dp),
                 contentAlignment = Alignment.Center
@@ -361,14 +384,9 @@ private fun TrophyBadgeRow(
                     val arcSize = Size(size.width - strokePx, size.height - strokePx)
                     val topLeft = Offset(inset, inset)
 
-                    if (milestone.unlocked) {
+                    if (milestone.unlocked && !accessibility.reduceTransparency) {
                         drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    accentColor.copy(alpha = 0.22f),
-                                    Color.Transparent
-                                )
-                            ),
+                            brush = unlockedGlowBrush,
                             radius = size.minDimension / 2f
                         )
                     }
@@ -445,18 +463,19 @@ private fun TrophyBadgeRow(
             )
         }
 
-        val accessibility = LiquidGlassTheme.accessibility
+        val expandDuration = if (accessibility.reduceMotion) 0 else 220
+        val collapseDuration = if (accessibility.reduceMotion) 0 else 180
         AnimatedVisibility(
             visible = expanded,
             enter = expandVertically(
-                animationSpec = tween(durationMillis = if (accessibility.reduceMotion) 120 else 220)
+                animationSpec = tween(durationMillis = expandDuration)
             ) + fadeIn(
-                animationSpec = tween(durationMillis = if (accessibility.reduceMotion) 120 else 200)
+                animationSpec = tween(durationMillis = expandDuration)
             ),
             exit = shrinkVertically(
-                animationSpec = tween(durationMillis = if (accessibility.reduceMotion) 100 else 180)
+                animationSpec = tween(durationMillis = collapseDuration)
             ) + fadeOut(
-                animationSpec = tween(durationMillis = if (accessibility.reduceMotion) 100 else 160)
+                animationSpec = tween(durationMillis = collapseDuration)
             )
         ) {
             Column(
@@ -468,8 +487,14 @@ private fun TrophyBadgeRow(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(1.dp)
-                        .background(colors.standardCardBorder)
+                        .height(if (accessibility.highContrast) 1.5.dp else 1.dp)
+                        .background(
+                            if (accessibility.highContrast) {
+                                colors.standardCardBorderHighContrast
+                            } else {
+                                colors.standardCardBorder
+                            }
+                        )
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 val detailCopy = if (milestone.type == MilestoneType.ALBUM_COMPLETION && !milestone.unlocked) {

@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
+import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -13,12 +14,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.glance.GlanceModifier
+import androidx.glance.ImageProvider
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.unit.ColorProvider
 import androidx.palette.graphics.Palette
+import com.musictracker.app.R
 import com.musictracker.app.data.preferences.AccentSource
 import com.musictracker.app.data.preferences.AppearanceConfig
 import com.musictracker.app.data.preferences.ThemeMode
@@ -27,7 +30,7 @@ import java.io.File
 
 /**
  * Immutable resolved color palette for Collecto Glance widgets, synchronized with
- * the user's [AppearanceConfig] and [ThemeMode].
+ * the user's [AppearanceConfig], [ThemeMode], and accessibility preferences.
  */
 @Immutable
 data class CollectoWidgetPalette(
@@ -39,12 +42,15 @@ data class CollectoWidgetPalette(
     val primaryTextColor: Color,
     val secondaryTextColor: Color,
     val tertiaryTextColor: Color,
-    val heatmapRamp: List<Color>
+    val heatmapRamp: List<Color>,
+    @DrawableRes val backgroundDrawableRes: Int = R.drawable.widget_liquid_glass_bg_light,
+    @DrawableRes val pillDrawableRes: Int = R.drawable.widget_liquid_glass_pill_light,
+    val useGlassSurface: Boolean = true
 )
 
 /**
  * Resolves [CollectoWidgetPalette] from [AppearanceConfig], [ThemeMode], system night mode,
- * optional artwork palette color, and optional Material You system accent.
+ * optional artwork palette color, optional Material You system accent, and Reduce Transparency.
  */
 object CollectoWidgetThemeResolver {
 
@@ -73,7 +79,8 @@ object CollectoWidgetThemeResolver {
         themeMode: ThemeMode,
         systemIsDark: Boolean,
         dynamicArtworkColor: Color? = null,
-        materialYouAccent: Color? = null
+        materialYouAccent: Color? = null,
+        reduceTransparency: Boolean = false
     ): CollectoWidgetPalette {
         val isAmoled = themeMode == ThemeMode.AMOLED
         val isDark = when (themeMode) {
@@ -121,6 +128,18 @@ object CollectoWidgetThemeResolver {
             accentColor.copy(alpha = 1.0f)
         )
 
+        val backgroundDrawableRes = when {
+            isAmoled -> R.drawable.widget_liquid_glass_bg_amoled
+            isDark -> R.drawable.widget_liquid_glass_bg_dark
+            else -> R.drawable.widget_liquid_glass_bg_light
+        }
+
+        val pillDrawableRes = when {
+            isAmoled -> R.drawable.widget_liquid_glass_pill_amoled
+            isDark -> R.drawable.widget_liquid_glass_pill_dark
+            else -> R.drawable.widget_liquid_glass_pill_light
+        }
+
         return CollectoWidgetPalette(
             isDark = isDark,
             backgroundColor = backgroundColor,
@@ -130,7 +149,10 @@ object CollectoWidgetThemeResolver {
             primaryTextColor = if (isDark) DarkPrimaryText else LightPrimaryText,
             secondaryTextColor = if (isDark) DarkSecondaryText else LightSecondaryText,
             tertiaryTextColor = if (isDark) DarkTertiaryText else LightTertiaryText,
-            heatmapRamp = heatmapRamp
+            heatmapRamp = heatmapRamp,
+            backgroundDrawableRes = backgroundDrawableRes,
+            pillDrawableRes = pillDrawableRes,
+            useGlassSurface = !reduceTransparency
         )
     }
 
@@ -167,6 +189,50 @@ object CollectoWidgetThemeResolver {
 
     fun shouldExtractArtworkAccent(appearance: AppearanceConfig): Boolean =
         appearance.accentSource == AccentSource.DYNAMIC_ARTWORK
+}
+
+/**
+ * Applies the theme-addressed Fresnel glass background drawable when [CollectoWidgetPalette.useGlassSurface]
+ * is true, or falls back cleanly to a solid [ColorProvider] fill when Reduce Transparency is enabled.
+ */
+fun GlanceModifier.liquidGlassWidgetBackground(
+    palette: CollectoWidgetPalette,
+    cornerRadius: Dp = 24.dp
+): GlanceModifier {
+    val surface = this
+        .fillMaxSize()
+        .appWidgetBackground()
+        .let { mod ->
+            if (palette.useGlassSurface) {
+                mod.background(ImageProvider(palette.backgroundDrawableRes))
+            } else {
+                mod.background(ColorProvider(palette.backgroundColor))
+            }
+        }
+
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        surface.cornerRadius(android.R.dimen.system_app_widget_background_radius)
+    } else {
+        surface.cornerRadius(cornerRadius)
+    }
+}
+
+/**
+ * Applies the theme-addressed Fresnel glass capsule pill drawable when [CollectoWidgetPalette.useGlassSurface]
+ * is true, or falls back to a solid elevated [ColorProvider] fill when Reduce Transparency is enabled.
+ */
+fun GlanceModifier.liquidGlassPillBackground(
+    palette: CollectoWidgetPalette
+): GlanceModifier {
+    return if (palette.useGlassSurface) {
+        this
+            .background(ImageProvider(palette.pillDrawableRes))
+            .cornerRadius(100.dp)
+    } else {
+        this
+            .background(ColorProvider(palette.surfaceElevatedColor))
+            .cornerRadius(100.dp)
+    }
 }
 
 /**

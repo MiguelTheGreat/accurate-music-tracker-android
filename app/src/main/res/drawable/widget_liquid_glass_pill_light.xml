@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Layer 1: 1dp hairline Fresnel specular border -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="999dp" />
+            <gradient
+                android:angle="315"
+                android:startColor="#CCFFFFFF"
+                android:centerColor="#260F172A"
+                android:endColor="#330F172A" />
+        </shape>
+    </item>
+
+    <!-- Layer 2: 1dp inset translucent light capsule body -->
+    <item
+        android:left="1dp"
+        android:top="1dp"
+        android:right="1dp"
+        android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="999dp" />
+            <gradient
+                android:angle="270"
+                android:startColor="#80FFFFFF"
+                android:endColor="#5CE8EEF8" />
+        </shape>
+    </item>
+</layer-list>

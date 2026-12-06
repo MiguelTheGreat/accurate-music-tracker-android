@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -36,6 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -65,10 +65,14 @@ import com.musictracker.app.ui.common.formatSummaryDuration
 import com.musictracker.app.ui.components.content.ArtworkThumbnail
 import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.content.StandardMaterialCard
+import com.musictracker.app.ui.components.glass.LiquidGlassSegmentedControl
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
 import com.musictracker.app.ui.theme.CollectoHapticKind
+import com.musictracker.app.ui.theme.LiquidGlassMetrics
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 import com.musictracker.app.ui.theme.calmCrossfadeMs
+import com.musictracker.app.ui.theme.concentricCornerRadius
+import com.musictracker.app.ui.theme.concentricRoundedShape
 import com.musictracker.app.ui.theme.rememberCollectoHaptic
 import com.musictracker.app.ui.theme.rememberEffectiveMotionFeel
 import com.musictracker.app.ui.theme.tactileSpring
@@ -87,6 +91,12 @@ private const val HEATMAP_WEEKS = 52
 private val CELL_SIZE = 16.dp
 private val CELL_GAP = 4.dp
 private val CELL_SHAPE = RoundedCornerShape(4.dp)
+private val SHEET_HORIZONTAL_PADDING = 16.dp
+private val CALENDAR_CARD_SHAPE = concentricRoundedShape(28.dp, SHEET_HORIZONTAL_PADDING)
+private val CALENDAR_ARTWORK_RADIUS = concentricCornerRadius(
+    outerRadius = concentricCornerRadius(28.dp, SHEET_HORIZONTAL_PADDING),
+    padding = 4.dp
+)
 
 private val SelectedDayDateFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("EEEE, MMM d, yyyy", Locale.US)
@@ -106,6 +116,7 @@ fun ActivityCalendarSheet(
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
     val feel = rememberEffectiveMotionFeel()
     val haptic = rememberCollectoHaptic()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -187,6 +198,7 @@ fun ActivityCalendarSheet(
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {
         LiquidGlassSheet(
+            isExpanded = sheetState.currentValue == SheetValue.Expanded,
             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 16.dp),
             modifier = modifier
                 .fillMaxWidth()
@@ -201,7 +213,7 @@ fun ActivityCalendarSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
+                        .padding(horizontal = SHEET_HORIZONTAL_PADDING),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -226,61 +238,32 @@ fun ActivityCalendarSheet(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Compact quick-jump pill row (3M, 6M, 1Y)
-                Row(
+                // Quick-jump segmented control (3M, 6M, 1Y) — LocalInsideLiquidGlass-safe inside LiquidGlassSheet
+                val jumpOptions = remember {
+                    listOf(
+                        "3M" to (HEATMAP_WEEKS - 13).coerceAtLeast(0),
+                        "6M" to (HEATMAP_WEEKS - 26).coerceAtLeast(0),
+                        "1Y" to 0
+                    )
+                }
+                val selectedJumpOption = remember(activeJumpRange, jumpOptions) {
+                    jumpOptions.firstOrNull { it.first == activeJumpRange } ?: jumpOptions.first()
+                }
+                LiquidGlassSegmentedControl(
+                    options = jumpOptions,
+                    selectedOption = selectedJumpOption,
+                    onOptionSelected = { (label, targetIndex) ->
+                        haptic(CollectoHapticKind.TICK)
+                        activeJumpRange = label
+                        coroutineScope.launch {
+                            rowState.animateScrollToItem(targetIndex)
+                        }
+                    },
+                    labelProvider = { it.first },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val jumpOptions = remember {
-                        listOf(
-                            "3M" to (HEATMAP_WEEKS - 13).coerceAtLeast(0),
-                            "6M" to (HEATMAP_WEEKS - 26).coerceAtLeast(0),
-                            "1Y" to 0
-                        )
-                    }
-                    jumpOptions.forEach { (label, targetIndex) ->
-                        val isSelectedJump = activeJumpRange == label
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(
-                                    if (isSelectedJump) {
-                                        colors.accentBlue.copy(alpha = 0.18f)
-                                    } else {
-                                        colors.standardCardFill
-                                    }
-                                )
-                                .border(
-                                    width = 0.75.dp,
-                                    color = if (isSelectedJump) {
-                                        colors.accentBlue.copy(alpha = 0.55f)
-                                    } else {
-                                        colors.standardCardBorder
-                                    },
-                                    shape = CircleShape
-                                )
-                                .clickable {
-                                    haptic(CollectoHapticKind.TICK)
-                                    activeJumpRange = label
-                                    coroutineScope.launch {
-                                        rowState.animateScrollToItem(targetIndex)
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 5.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
-                                fontWeight = if (isSelectedJump) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (isSelectedJump) colors.accentBlue else colors.labelSecondary
-                            )
-                        }
-                    }
-                }
+                        .padding(horizontal = SHEET_HORIZONTAL_PADDING)
+                )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -387,9 +370,21 @@ fun ActivityCalendarSheet(
                                             .background(cellColor)
                                             .then(
                                                 if (isSelected) {
-                                                    Modifier.border(1.5.dp, colors.labelPrimary, CELL_SHAPE)
+                                                    Modifier.border(
+                                                        width = if (accessibility.highContrast) 2.dp else 1.5.dp,
+                                                        color = colors.labelPrimary,
+                                                        shape = CELL_SHAPE
+                                                    )
                                                 } else if (intensity == 0) {
-                                                    Modifier.border(0.5.dp, colors.standardCardBorder, CELL_SHAPE)
+                                                    Modifier.border(
+                                                        width = if (accessibility.highContrast) 1.dp else 0.5.dp,
+                                                        color = if (accessibility.highContrast) {
+                                                            colors.standardCardBorderHighContrast
+                                                        } else {
+                                                            colors.standardCardBorder
+                                                        },
+                                                        shape = CELL_SHAPE
+                                                    )
                                                 } else {
                                                     Modifier
                                                 }
@@ -419,7 +414,7 @@ fun ActivityCalendarSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
+                        .padding(horizontal = SHEET_HORIZONTAL_PADDING),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -454,8 +449,13 @@ fun ActivityCalendarSheet(
 
                 Spacer(modifier = Modifier.height(12.dp))
                 HorizontalDivider(
-                    color = colors.standardCardBorder,
-                    modifier = Modifier.padding(horizontal = 20.dp)
+                    color = if (accessibility.highContrast) {
+                        colors.standardCardBorderHighContrast
+                    } else {
+                        colors.standardCardBorder
+                    },
+                    thickness = if (accessibility.highContrast) LiquidGlassMetrics.RimWidthHighContrast else 1.dp,
+                    modifier = Modifier.padding(horizontal = SHEET_HORIZONTAL_PADDING)
                 )
 
                 // Selected Day Detail List (smooth LazyColumn taking remaining height)
@@ -464,13 +464,14 @@ fun ActivityCalendarSheet(
                         .fillMaxWidth()
                         .weight(1f)
                         .nestedScroll(preventSheetDismissNestedScroll),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                    contentPadding = PaddingValues(horizontal = SHEET_HORIZONTAL_PADDING, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (selectedDate == null) {
                         item(key = "calendar_prompt") {
                             StandardMaterialCard(
                                 modifier = Modifier.fillMaxWidth(),
+                                shape = CALENDAR_CARD_SHAPE,
                                 contentPadding = PaddingValues(16.dp)
                             ) {
                                 Text(
@@ -538,6 +539,7 @@ fun ActivityCalendarSheet(
                                 }
                                 StandardMaterialCard(
                                     modifier = Modifier.fillMaxWidth(),
+                                    shape = CALENDAR_CARD_SHAPE,
                                     contentPadding = PaddingValues(12.dp)
                                 ) {
                                     Row(
@@ -549,7 +551,8 @@ fun ActivityCalendarSheet(
                                             artworkUri = event.artworkUri,
                                             fallbackSeed = "${event.artist}-${event.title}",
                                             contentDescription = event.title,
-                                            size = 42.dp
+                                            size = 42.dp,
+                                            cornerRadius = CALENDAR_ARTWORK_RADIUS
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(

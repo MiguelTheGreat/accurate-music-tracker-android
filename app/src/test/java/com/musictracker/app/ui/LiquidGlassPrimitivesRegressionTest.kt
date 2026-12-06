@@ -7,23 +7,32 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertRangeInfoEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.musictracker.app.domain.model.NowTrackingState
 import com.musictracker.app.ui.components.glass.LiquidGlassBackdropHost
 import com.musictracker.app.ui.components.glass.LiquidGlassBackdropState
 import com.musictracker.app.ui.components.glass.LiquidGlassSegmentedControl
+import com.musictracker.app.ui.components.glass.LiquidGlassSlider
 import com.musictracker.app.ui.components.glass.LiquidGlassSurface
 import com.musictracker.app.ui.components.glass.LocalLiquidGlassBackdrop
 import com.musictracker.app.ui.navigation.TestTags
@@ -203,5 +212,91 @@ class LiquidGlassPrimitivesRegressionTest {
         composeTestRule.onNodeWithText("Nights").assertIsDisplayed()
         composeTestRule.onNodeWithText("Playing").assertIsDisplayed()
         composeTestRule.onNodeWithTag(TestTags.HOME_LIVE_COUNTER).assertIsDisplayed()
+    }
+
+    @Test
+    fun sliderRendersAndUpdatesValueViaSemanticsAndDrag() {
+        var hue by mutableFloatStateOf(90f)
+        var finishedCount = 0
+
+        composeTestRule.setContent {
+            MusicTrackerTheme(darkTheme = true) {
+                Box(modifier = Modifier.padding(16.dp)) {
+                    LiquidGlassSlider(
+                        value = hue,
+                        onValueChange = { hue = it },
+                        valueRange = 0f..360f,
+                        onValueChangeFinished = { finishedCount += 1 },
+                        trackBrush = Brush.horizontalGradient(
+                            listOf(Color.Red, Color.Green, Color.Blue, Color.Red)
+                        ),
+                        modifier = Modifier.testTag("hue_slider")
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("hue_slider")
+            .assertIsDisplayed()
+            .assertRangeInfoEquals(ProgressBarRangeInfo(90f, 0f..360f))
+
+        // Accessibility setProgress updates value and fires onValueChangeFinished
+        composeTestRule.onNodeWithTag("hue_slider")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(210f) }
+        composeTestRule.waitForIdle()
+        assertEquals(210f, hue, 0.01f)
+        assertEquals(1, finishedCount)
+        composeTestRule.onNodeWithTag("hue_slider")
+            .assertRangeInfoEquals(ProgressBarRangeInfo(210f, 0f..360f))
+
+        // Pointer drag updates value smoothly and triggers onValueChangeFinished on release
+        composeTestRule.onNodeWithTag("hue_slider").performTouchInput {
+            down(center)
+            moveBy(Offset(80f, 0f))
+            up()
+        }
+        composeTestRule.waitForIdle()
+        assertTrue("Expected drag to move hue past center (180f), got $hue", hue > 180f)
+        assertEquals(2, finishedCount)
+    }
+
+    @Test
+    fun sliderRespectsReduceTransparencyAndHighContrastFallbacks() {
+        var sliderValue by mutableFloatStateOf(0.25f)
+
+        composeTestRule.setContent {
+            MusicTrackerTheme(
+                darkTheme = false,
+                accessibilityOverride = LiquidGlassAccessibilityState(
+                    reduceTransparency = true,
+                    highContrast = true,
+                    reduceMotion = true
+                )
+            ) {
+                Box(modifier = Modifier.padding(16.dp)) {
+                    LiquidGlassSlider(
+                        value = sliderValue,
+                        onValueChange = { sliderValue = it },
+                        valueRange = 0f..1f,
+                        modifier = Modifier.testTag("fallback_slider")
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fallback_slider")
+            .assertIsDisplayed()
+            .assertRangeInfoEquals(ProgressBarRangeInfo(0.25f, 0f..1f))
+
+        // Hold & drag under reduceTransparency + highContrast + reduceMotion stays stable
+        composeTestRule.onNodeWithTag("fallback_slider").performTouchInput {
+            down(center)
+            moveBy(Offset(60f, 0f))
+            up()
+        }
+        composeTestRule.waitForIdle()
+        assertTrue("Expected drag under fallback flags to update value > 0.5f, got $sliderValue", sliderValue > 0.5f)
     }
 }

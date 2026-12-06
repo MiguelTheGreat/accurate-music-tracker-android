@@ -181,6 +181,7 @@ class CollectoGlanceWidget : GlanceAppWidget() {
             runCatching {
                 val appearance = appContainer.appearancePreferencesStore.appearanceConfig.first()
                 val themeMode = appContainer.themePreferencesStore.themeMode.first()
+                val reduceTransparency = appContainer.accessibilityPreferencesStore.reduceTransparencyEnabled.first()
                 val resolvedDark = when (themeMode) {
                     ThemeMode.LIGHT -> false
                     ThemeMode.DARK, ThemeMode.AMOLED -> true
@@ -299,7 +300,8 @@ class CollectoGlanceWidget : GlanceAppWidget() {
                     themeMode = themeMode,
                     systemIsDark = systemIsDark,
                     dynamicArtworkColor = dynamicArtworkColor,
-                    materialYouAccent = materialYouAccent
+                    materialYouAccent = materialYouAccent,
+                    reduceTransparency = reduceTransparency
                 )
 
                 WidgetSnapshot(
@@ -357,7 +359,7 @@ private fun CollectoMainWidgetContent(
 
     Box(
         modifier = GlanceModifier
-            .collectoWidgetContainer(palette.backgroundColor)
+            .liquidGlassWidgetBackground(palette = palette, cornerRadius = 24.dp)
             .padding(paddingDp)
             .clickable(openRouteAction(CollectoWidgetRoutes.ROUTE_HOME)),
         contentAlignment = Alignment.CenterStart
@@ -569,8 +571,7 @@ private fun LargeWidgetLayout(
             )
             Box(
                 modifier = GlanceModifier
-                    .background(ColorProvider(palette.surfaceElevatedColor))
-                    .cornerRadius(100.dp)
+                    .liquidGlassPillBackground(palette)
                     .padding(horizontal = 8.dp, vertical = 3.dp)
                     .clickable(actionRunCallback<ToggleWidgetListModeAction>()),
                 contentAlignment = Alignment.Center
@@ -723,8 +724,7 @@ private fun StatusPill(
 ) {
     Box(
         modifier = GlanceModifier
-            .background(ColorProvider(palette.surfaceElevatedColor))
-            .cornerRadius(100.dp)
+            .liquidGlassPillBackground(palette)
             .padding(horizontal = 8.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -836,8 +836,7 @@ private fun QuickActionChip(
 ) {
     Box(
         modifier = modifier
-            .background(ColorProvider(palette.surfaceElevatedColor))
-            .cornerRadius(100.dp)
+            .liquidGlassPillBackground(palette)
             .padding(horizontal = 10.dp, vertical = 5.dp)
             .clickable(openRouteAction(route)),
         contentAlignment = Alignment.Center

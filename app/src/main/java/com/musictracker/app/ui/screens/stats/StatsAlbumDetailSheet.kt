@@ -2,12 +2,15 @@ package com.musictracker.app.ui.screens.stats
 
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,10 +18,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,6 +32,8 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,14 +45,23 @@ import androidx.compose.ui.unit.dp
 import com.musictracker.app.domain.model.TopAlbumStat
 import com.musictracker.app.ui.common.formatSummaryDuration
 import com.musictracker.app.ui.components.content.ArtworkThumbnail
-import com.musictracker.app.ui.components.glass.LiquidGlassButton
+import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
-import com.musictracker.app.ui.components.glass.LiquidGlassVariant
+import com.musictracker.app.ui.components.glass.liquidBounce
+import com.musictracker.app.ui.theme.CollectoHapticKind
+import com.musictracker.app.ui.theme.LiquidGlassMetrics
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
+import com.musictracker.app.ui.theme.concentricCornerRadius
+import com.musictracker.app.ui.theme.concentricRoundedShape
+import com.musictracker.app.ui.theme.rememberCollectoHaptic
 import com.musictracker.app.ui.theme.withTabularNumerals
 import java.io.File
 import kotlin.math.roundToInt
+
+private val ALBUM_DETAIL_SHEET_PADDING = 16.dp
+private val ALBUM_DETAIL_TILE_RADIUS = concentricCornerRadius(28.dp, ALBUM_DETAIL_SHEET_PADDING)
+private val ALBUM_DETAIL_TILE_SHAPE = concentricRoundedShape(28.dp, ALBUM_DETAIL_SHEET_PADDING)
 
 /**
  * Focused album detail sheet for the Stats → Albums tab.
@@ -65,6 +79,8 @@ fun StatsAlbumDetailSheet(
     onDismiss: () -> Unit
 ) {
     val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
+    val haptic = rememberCollectoHaptic()
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -87,10 +103,20 @@ fun StatsAlbumDetailSheet(
         else -> "Shuffled / In Progress"
     }
     val statusColor = if (completedInOrder) colors.accentAmber else colors.labelSecondary
-    val statusBg = if (completedInOrder) {
-        colors.accentAmber.copy(alpha = 0.16f)
+    val statusBg = when {
+        accessibility.reduceTransparency -> colors.standardCardElevatedFill
+        completedInOrder -> colors.accentAmber.copy(alpha = 0.16f)
+        else -> colors.controlTrackFill
+    }
+    val tileBorderWidth = if (accessibility.highContrast) {
+        LiquidGlassMetrics.RimWidthHighContrast
     } else {
-        colors.controlTrackFill
+        0.75.dp
+    }
+    val tileBorderColor = if (accessibility.highContrast) {
+        colors.standardCardBorderHighContrast
+    } else {
+        colors.standardCardBorder
     }
 
     ModalBottomSheet(
@@ -102,27 +128,29 @@ fun StatsAlbumDetailSheet(
     ) {
         LiquidGlassSheet(
             isExpanded = sheetState.currentValue == SheetValue.Expanded,
+            contentPadding = PaddingValues(
+                horizontal = ALBUM_DETAIL_SHEET_PADDING,
+                vertical = ALBUM_DETAIL_SHEET_PADDING
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     ArtworkThumbnail(
                         artworkUri = artworkFile?.absolutePath ?: album.artworkUri,
                         fallbackSeed = "${album.album}|${album.artist}",
                         contentDescription = album.album,
                         size = 64.dp,
-                        cornerRadius = LiquidGlassShapes.ContentGroupInnerRadius
+                        cornerRadius = ALBUM_DETAIL_TILE_RADIUS
                     )
                     Column(
                         modifier = Modifier.weight(1f),
@@ -143,9 +171,14 @@ fun StatsAlbumDetailSheet(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    SheetCircleIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Close album details",
+                        onClick = onDismiss
+                    )
                 }
 
-                // Playtime & completion metrics
+                // Playtime & completion metrics (concentric inner radii)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -153,8 +186,9 @@ fun StatsAlbumDetailSheet(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(LiquidGlassShapes.ContentGroup)
+                            .clip(ALBUM_DETAIL_TILE_SHAPE)
                             .background(colors.standardCardFill)
+                            .border(tileBorderWidth, tileBorderColor, ALBUM_DETAIL_TILE_SHAPE)
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
@@ -172,8 +206,9 @@ fun StatsAlbumDetailSheet(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(LiquidGlassShapes.ContentGroup)
+                            .clip(ALBUM_DETAIL_TILE_SHAPE)
                             .background(colors.standardCardFill)
+                            .border(tileBorderWidth, tileBorderColor, ALBUM_DETAIL_TILE_SHAPE)
                             .padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
@@ -217,6 +252,21 @@ fun StatsAlbumDetailSheet(
                         modifier = Modifier
                             .clip(LiquidGlassShapes.Capsule)
                             .background(statusBg)
+                            .then(
+                                if (accessibility.highContrast || accessibility.reduceTransparency) {
+                                    Modifier.border(
+                                        width = tileBorderWidth,
+                                        color = if (accessibility.highContrast) {
+                                            colors.standardCardBorderHighContrast
+                                        } else {
+                                            colors.standardCardBorder
+                                        },
+                                        shape = LiquidGlassShapes.Capsule
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -235,36 +285,55 @@ fun StatsAlbumDetailSheet(
                     }
                 }
 
-                // Share basic album stats
-                LiquidGlassButton(
-                    onClick = {
-                        val completionSummary = if (totalTracks != null) {
-                            "$heardTracks/$totalTracks tracks ($completionPercent%) · $statusText"
-                        } else {
-                            "$heardTracks tracks heard · $statusText"
-                        }
-                        val shareText = "${album.album} by ${album.artist}\n" +
-                            "Playtime: ${formatSummaryDuration(album.totalListenedMs)} · $completionSummary\n" +
-                            "Tracked with Collecto"
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, shareText)
-                        }
-                        context.startActivity(Intent.createChooser(sendIntent, "Share Album Stats"))
-                    },
-                    variant = LiquidGlassVariant.Regular,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                // Solid-tinted capsule CTA inside sheet (no glass-on-glass nesting)
+                val shareInteraction = remember { MutableInteractionSource() }
+                val sharePressed by shareInteraction.collectIsPressedAsState()
+                val shareBorderColor = if (accessibility.highContrast) {
+                    colors.rimBorderHighContrast
+                } else {
+                    colors.standardCardBorder
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidBounce(pressed = sharePressed, shape = LiquidGlassShapes.Capsule)
+                        .clip(LiquidGlassShapes.Capsule)
+                        .background(colors.controlTrackFill)
+                        .border(tileBorderWidth, shareBorderColor, LiquidGlassShapes.Capsule)
+                        .clickable(
+                            interactionSource = shareInteraction,
+                            indication = null,
+                            onClick = {
+                                haptic(CollectoHapticKind.POP)
+                                val completionSummary = if (totalTracks != null) {
+                                    "$heardTracks/$totalTracks tracks ($completionPercent%) · $statusText"
+                                } else {
+                                    "$heardTracks tracks heard · $statusText"
+                                }
+                                val shareText = "${album.album} by ${album.artist}\n" +
+                                    "Playtime: ${formatSummaryDuration(album.totalListenedMs)} · $completionSummary\n" +
+                                    "Tracked with Collecto"
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                }
+                                context.startActivity(Intent.createChooser(sendIntent, "Share Album Stats"))
+                            }
+                        )
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Share,
                         contentDescription = null,
+                        tint = colors.labelPrimary,
                         modifier = Modifier.size(18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Share Album Stats",
-                        style = MaterialTheme.typography.labelLarge
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.labelPrimary
                     )
                 }
             }

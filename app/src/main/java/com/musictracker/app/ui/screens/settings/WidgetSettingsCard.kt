@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -63,10 +65,15 @@ fun WidgetSettingsCard(
     val context = LocalContext.current
     val colors = LiquidGlassTheme.colors
     val appearance = LiquidGlassTheme.appearance
+    val accessibility = LiquidGlassTheme.accessibility
     var statusMessage by remember { mutableStateOf<String?>(null) }
 
+    val isAmoled = colors.isDark &&
+        colors.contentBackground.red == 0f &&
+        colors.contentBackground.green == 0f &&
+        colors.contentBackground.blue == 0f
     val previewCornerRadius = (appearance.cornerRoundness.cardRadiusDp - 4f).coerceAtLeast(12f).dp
-    val tileBackground = lerp(
+    val solidTileBackground = lerp(
         colors.standardCardElevatedFill,
         colors.accentBlue,
         if (colors.isDark) 0.07f else 0.05f
@@ -92,7 +99,10 @@ fun WidgetSettingsCard(
         // 1. Now Tracking & Stats preview tile
         WidgetPreviewTile(
             title = "Now Tracking & Stats",
-            tileBackground = tileBackground,
+            solidTileBackground = solidTileBackground,
+            isAmoled = isAmoled,
+            reduceTransparency = accessibility.reduceTransparency,
+            highContrast = accessibility.highContrast,
             cornerRadius = previewCornerRadius,
             onPinClick = {
                 statusMessage = requestPinWidget(context, NOW_TRACKING_WIDGET_RECEIVER)
@@ -145,19 +155,12 @@ fun WidgetSettingsCard(
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(colors.accentBlue.copy(alpha = if (colors.isDark) 0.22f else 0.14f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "Today · 42m",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                        color = colors.accentBlue,
-                        maxLines = 1
-                    )
-                }
+                WidgetPreviewGlassPill(
+                    text = "Today · 42m",
+                    isAmoled = isAmoled,
+                    reduceTransparency = accessibility.reduceTransparency,
+                    highContrast = accessibility.highContrast
+                )
             }
         }
 
@@ -166,7 +169,10 @@ fun WidgetSettingsCard(
         // 2. Streak & Mini-Heatmap preview tile
         WidgetPreviewTile(
             title = "Streak & Mini-Heatmap",
-            tileBackground = tileBackground,
+            solidTileBackground = solidTileBackground,
+            isAmoled = isAmoled,
+            reduceTransparency = accessibility.reduceTransparency,
+            highContrast = accessibility.highContrast,
             cornerRadius = previewCornerRadius,
             onPinClick = {
                 statusMessage = requestPinWidget(context, STREAK_WIDGET_RECEIVER)
@@ -179,7 +185,7 @@ fun WidgetSettingsCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -195,13 +201,24 @@ fun WidgetSettingsCard(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    Column {
-                        Text(
-                            text = "7d streak",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.labelPrimary,
-                            maxLines = 1
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "7d streak",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.labelPrimary,
+                                maxLines = 1
+                            )
+                            WidgetPreviewGlassPill(
+                                text = "TODAY ✓",
+                                isAmoled = isAmoled,
+                                reduceTransparency = accessibility.reduceTransparency,
+                                highContrast = accessibility.highContrast
+                            )
+                        }
                         Text(
                             text = "Last 21 days",
                             style = MaterialTheme.typography.labelSmall,
@@ -233,19 +250,78 @@ fun WidgetSettingsCard(
 @Composable
 private fun WidgetPreviewTile(
     title: String,
-    tileBackground: androidx.compose.ui.graphics.Color,
+    solidTileBackground: Color,
+    isAmoled: Boolean,
+    reduceTransparency: Boolean,
+    highContrast: Boolean,
     cornerRadius: androidx.compose.ui.unit.Dp,
     onPinClick: () -> Unit,
     previewContent: @Composable () -> Unit
 ) {
     val colors = LiquidGlassTheme.colors
+    val tileShape = RoundedCornerShape(cornerRadius)
+    val borderWidth = if (highContrast) 1.5.dp else 1.dp
+
+    val bodyModifier = if (reduceTransparency) {
+        val borderColor = if (highContrast) colors.rimBorderHighContrast else colors.standardCardBorder
+        Modifier
+            .fillMaxWidth()
+            .clip(tileShape)
+            .background(solidTileBackground)
+            .border(width = borderWidth, color = borderColor, shape = tileShape)
+    } else {
+        val bodyBrush = when {
+            isAmoled -> Brush.verticalGradient(
+                listOf(Color(0xB8040508), Color(0xCC000000))
+            )
+            colors.isDark -> Brush.verticalGradient(
+                listOf(Color(0xB8121622), Color(0xA60B0E17))
+            )
+            else -> Brush.verticalGradient(
+                listOf(Color(0xB8FFFFFF), Color(0x99EDF2FA))
+            )
+        }
+        val sheenBrush = when {
+            isAmoled -> Brush.verticalGradient(
+                0.0f to Color(0x18FFFFFF),
+                1.0f to Color.Transparent
+            )
+            colors.isDark -> Brush.verticalGradient(
+                0.0f to Color(0x22FFFFFF),
+                0.32f to Color(0x08FFFFFF),
+                1.0f to Color.Transparent
+            )
+            else -> Brush.verticalGradient(
+                0.0f to Color(0x40FFFFFF),
+                0.32f to Color(0x0AFFFFFF),
+                1.0f to Color.Transparent
+            )
+        }
+        val rimBrush = if (highContrast) {
+            Brush.linearGradient(listOf(colors.rimBorderHighContrast, colors.rimBorderHighContrast))
+        } else {
+            when {
+                isAmoled -> Brush.linearGradient(
+                    listOf(Color(0x40FFFFFF), Color(0x12FFFFFF), Color(0x1EFFFFFF))
+                )
+                colors.isDark -> Brush.linearGradient(
+                    listOf(Color(0x54FFFFFF), Color(0x1AFFFFFF), Color(0x28FFFFFF))
+                )
+                else -> Brush.linearGradient(
+                    listOf(Color(0xD9FFFFFF), Color(0x330F172A), Color(0x400F172A))
+                )
+            }
+        }
+        Modifier
+            .fillMaxWidth()
+            .clip(tileShape)
+            .background(bodyBrush)
+            .background(sheenBrush)
+            .border(width = borderWidth, brush = rimBrush, shape = tileShape)
+    }
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(cornerRadius))
-            .background(tileBackground)
-            .padding(12.dp),
+        modifier = bodyModifier.padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
@@ -280,6 +356,67 @@ private fun WidgetPreviewTile(
         }
 
         previewContent()
+    }
+}
+
+@Composable
+private fun WidgetPreviewGlassPill(
+    text: String,
+    isAmoled: Boolean,
+    reduceTransparency: Boolean,
+    highContrast: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = LiquidGlassTheme.colors
+    val pillShape = RoundedCornerShape(999.dp)
+    val borderWidth = if (highContrast) 1.5.dp else 1.dp
+
+    val pillModifier = if (reduceTransparency) {
+        val base = modifier
+            .clip(pillShape)
+            .background(colors.accentBlue.copy(alpha = if (colors.isDark) 0.22f else 0.14f))
+        if (highContrast) {
+            base.border(width = borderWidth, color = colors.rimBorderHighContrast, shape = pillShape)
+        } else {
+            base
+        }
+    } else {
+        val fillBrush = when {
+            isAmoled -> Brush.verticalGradient(listOf(Color(0x24FFFFFF), Color(0x14FFFFFF)))
+            colors.isDark -> Brush.verticalGradient(listOf(Color(0x2EFFFFFF), Color(0x1CFFFFFF)))
+            else -> Brush.verticalGradient(listOf(Color(0x80FFFFFF), Color(0x5CE8EEF8)))
+        }
+        val rimBrush = if (highContrast) {
+            Brush.linearGradient(listOf(colors.rimBorderHighContrast, colors.rimBorderHighContrast))
+        } else {
+            when {
+                isAmoled -> Brush.linearGradient(
+                    listOf(Color(0x38FFFFFF), Color(0x14FFFFFF), Color(0x1EFFFFFF))
+                )
+                colors.isDark -> Brush.linearGradient(
+                    listOf(Color(0x48FFFFFF), Color(0x18FFFFFF), Color(0x24FFFFFF))
+                )
+                else -> Brush.linearGradient(
+                    listOf(Color(0xCCFFFFFF), Color(0x260F172A), Color(0x330F172A))
+                )
+            }
+        }
+        modifier
+            .clip(pillShape)
+            .background(fillBrush)
+            .border(width = borderWidth, brush = rimBrush, shape = pillShape)
+    }
+
+    Box(
+        modifier = pillModifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = colors.accentBlue,
+            maxLines = 1
+        )
     }
 }
 

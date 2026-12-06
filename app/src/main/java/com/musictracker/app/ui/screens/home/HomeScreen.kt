@@ -1,6 +1,8 @@
 package com.musictracker.app.ui.screens.home
 
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -65,6 +67,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -81,6 +84,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.musictracker.app.data.preferences.MotionFeel
 import com.musictracker.app.data.preferences.NowTrackingStyle
 import com.musictracker.app.domain.clock.TrackerClock
@@ -115,12 +120,16 @@ import com.musictracker.app.ui.theme.LiquidGlassMetrics
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 import com.musictracker.app.ui.theme.calmCrossfadeMs
+import com.musictracker.app.ui.theme.concentricRoundedShape
 import com.musictracker.app.ui.theme.rememberCollectoHaptic
 import com.musictracker.app.ui.theme.rememberEffectiveMotionFeel
 import com.musictracker.app.ui.theme.withTabularNumerals
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.roundToInt
 
 @Composable
@@ -714,35 +723,37 @@ private fun NowTrackingGlassCard(
     }
 
     val nowTrackingStyle = LiquidGlassTheme.appearance.nowTrackingStyle
-    val cardShape = if (nowTrackingStyle == NowTrackingStyle.MINIMAL_PILL) {
-        RoundedCornerShape(28.dp)
-    } else {
-        LiquidGlassShapes.HeroCard
-    }
-    val contentPadding = when (nowTrackingStyle) {
-        NowTrackingStyle.MINIMAL_PILL -> PaddingValues(horizontal = 14.dp, vertical = 10.dp)
-        NowTrackingStyle.CLASSIC_COMPACT,
-        NowTrackingStyle.EXPANDED_ARTWORK -> PaddingValues(LiquidGlassShapes.HeroPadding + 4.dp)
-    }
-    val scrimAlpha = when {
-        accessibility.reduceTransparency -> 0.52f
-        isBrightMedia -> 0.36f
-        else -> 0.26f
-    }
-    val foregroundPrimary = Color.White
-    val foregroundSecondary = Color.White.copy(alpha = 0.84f)
+    val resolvedArtworkUri = resolvedArtworkPath ?: nowTracking.artworkUri
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .background(ambientBackdropBrush)
-            .background(Color.Black.copy(alpha = scrimAlpha))
-            .border(1.dp, Color.White.copy(alpha = 0.22f), cardShape)
-            .padding(contentPadding)
-    ) {
-        when (nowTrackingStyle) {
-            NowTrackingStyle.CLASSIC_COMPACT -> {
+    when (nowTrackingStyle) {
+        NowTrackingStyle.CLASSIC_COMPACT -> {
+            val scrimAlpha = when {
+                accessibility.reduceTransparency -> 0.52f
+                isBrightMedia -> 0.36f
+                else -> 0.26f
+            }
+            val foregroundPrimary = Color.White
+            val foregroundSecondary = Color.White.copy(alpha = 0.84f)
+            val borderWidth = if (accessibility.highContrast) {
+                LiquidGlassMetrics.RimWidthHighContrast
+            } else {
+                1.dp
+            }
+            val borderColor = if (accessibility.highContrast) {
+                colors.rimBorderHighContrast
+            } else {
+                Color.White.copy(alpha = 0.22f)
+            }
+
+            Box(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .clip(LiquidGlassShapes.HeroCard)
+                    .background(ambientBackdropBrush)
+                    .background(Color.Black.copy(alpha = scrimAlpha))
+                    .border(borderWidth, borderColor, LiquidGlassShapes.HeroCard)
+                    .padding(LiquidGlassShapes.HeroPadding + 4.dp)
+            ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -753,7 +764,7 @@ private fun NowTrackingGlassCard(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         NowTrackingArtwork(
-                            artworkUri = resolvedArtworkPath ?: nowTracking.artworkUri,
+                            artworkUri = resolvedArtworkUri,
                             artworkSeed = artworkSeed,
                             contentDescription = nowTracking.normalizedTitle,
                             size = 56.dp,
@@ -807,88 +818,229 @@ private fun NowTrackingGlassCard(
                     }
                 }
             }
+        }
 
-            NowTrackingStyle.EXPANDED_ARTWORK -> {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    NowTrackingArtwork(
-                        artworkUri = resolvedArtworkPath ?: nowTracking.artworkUri,
-                        artworkSeed = artworkSeed,
-                        contentDescription = nowTracking.normalizedTitle,
-                        size = 108.dp,
-                        cornerRadius = LiquidGlassShapes.HeroInnerRadius,
-                        feel = feel
+        NowTrackingStyle.EXPANDED_ARTWORK -> {
+            val context = LocalContext.current
+            var sampledLuminance by remember(resolvedArtworkUri) { mutableStateOf<Float?>(null) }
+            LaunchedEffect(resolvedArtworkUri) {
+                sampledLuminance = withContext(Dispatchers.Default) {
+                    sampleLocalArtworkLuminance(resolvedArtworkUri)
+                }
+            }
+            val effectiveLuminance = sampledLuminance ?: avgLuminance
+            val isArtworkBright = effectiveLuminance > LiquidGlassMetrics.BrightMediaLuminanceThreshold
+            val normalizedArtworkModel = remember(resolvedArtworkUri) {
+                normalizeLocalArtworkModel(resolvedArtworkUri)
+            }
+            val fullBleedRequest = remember(context, normalizedArtworkModel) {
+                normalizedArtworkModel?.let { data ->
+                    ImageRequest.Builder(context)
+                        .data(data)
+                        .crossfade(true)
+                        .build()
+                }
+            }
+            val overlayInset = 10.dp
+            val overlayShape = remember {
+                concentricRoundedShape(LiquidGlassShapes.HeroOuterRadius, overlayInset)
+            }
+            val vignetteBrush = remember {
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color.Black.copy(alpha = 0.24f),
+                        0.45f to Color.Transparent,
+                        1.0f to Color.Black.copy(alpha = 0.42f)
                     )
+                )
+            }
+            val borderWidth = if (accessibility.highContrast) {
+                LiquidGlassMetrics.RimWidthHighContrast
+            } else {
+                1.dp
+            }
+            val borderColor = if (accessibility.highContrast) {
+                colors.rimBorderHighContrast
+            } else {
+                Color.White.copy(alpha = 0.24f)
+            }
+            val statusColor = if (nowTracking.isPlaying) colors.accentGreen else colors.accentAmber
+            val foregroundPrimary = Color.White
+            val foregroundSecondary = Color.White.copy(alpha = 0.88f)
 
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+            Box(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .height(248.dp)
+                    .clip(LiquidGlassShapes.HeroCard)
+                    .background(ambientBackdropBrush)
+                    .border(borderWidth, borderColor, LiquidGlassShapes.HeroCard)
+            ) {
+                if (fullBleedRequest != null) {
+                    AsyncImage(
+                        model = fullBleedRequest,
+                        contentDescription = nowTracking.normalizedTitle,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // Official 35% dark dimming scrim behind Clear Liquid Glass when artwork is bright
+                if (accessibility.reduceTransparency) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.50f))
+                    )
+                } else if (isArtworkBright) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.35f))
+                    )
+                }
+
+                // Soft vertical vignette for crisp edge contrast on top/bottom floating chrome
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(vignetteBrush)
+                )
+
+                // Top-start floating Clear Liquid Glass live status badge
+                LiquidGlassSurface(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(overlayInset),
+                    variant = LiquidGlassVariant.Clear,
+                    shape = LiquidGlassShapes.Capsule,
+                    isBrightMediaBehind = isArtworkBright,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        if (nowTracking.isPlaying) {
+                            LiveEqualizerBars(
+                                isPlaying = true,
+                                color = statusColor
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Pause,
+                                contentDescription = null,
+                                tint = statusColor,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
                         Text(
-                            text = nowTracking.normalizedTitle,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            text = if (nowTracking.isPlaying) "LIVE" else "PAUSED",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = foregroundPrimary,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "·",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = foregroundSecondary,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = sourceAppName,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = foregroundPrimary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = nowTracking.normalizedArtist,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = foregroundSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
-                        NowTrackingPills(
-                            sourceAppName = sourceAppName,
-                            isPlaying = nowTracking.isPlaying
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
 
-                    Row(
+                // Bottom floating Clear Liquid Glass control deck (concentric inner radius)
+                LiquidGlassSurface(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(overlayInset),
+                    variant = LiquidGlassVariant.Clear,
+                    shape = overlayShape,
+                    isBrightMediaBehind = isArtworkBright,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = nowTracking.normalizedTitle,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = foregroundPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = nowTracking.normalizedArtist,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                    color = foregroundSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            NowTrackingLiveCounter(
+                                liveListenedMsState = liveListenedMsState,
+                                primaryColor = foregroundPrimary,
+                                secondaryColor = foregroundSecondary
+                            )
+
+                            NowTrackingPlayPauseButton(
+                                isPlaying = nowTracking.isPlaying,
+                                size = 38.dp,
+                                onClick = onTogglePlayPause,
+                                insideGlassOverlay = true,
+                                iconTint = foregroundPrimary,
+                                containerFill = Color.White.copy(alpha = 0.20f),
+                                borderColor = Color.White.copy(alpha = if (accessibility.highContrast) 0.85f else 0.34f)
+                            )
+                        }
+
                         if (nowTracking.durationMs > 0L) {
                             NowTrackingProgressBar(
                                 liveListenedMsState = liveListenedMsState,
                                 durationMs = nowTracking.durationMs,
-                                color = foregroundPrimary,
-                                modifier = Modifier.weight(1f)
+                                color = foregroundPrimary
                             )
-                        } else {
-                            Spacer(modifier = Modifier.weight(1f))
                         }
-
-                        NowTrackingLiveCounter(
-                            liveListenedMsState = liveListenedMsState,
-                            primaryColor = foregroundPrimary,
-                            secondaryColor = foregroundSecondary
-                        )
-
-                        NowTrackingPlayPauseButton(
-                            isPlaying = nowTracking.isPlaying,
-                            size = 38.dp,
-                            onClick = onTogglePlayPause
-                        )
                     }
                 }
             }
+        }
 
-            NowTrackingStyle.MINIMAL_PILL -> {
+        NowTrackingStyle.MINIMAL_PILL -> {
+            val statusColor = if (nowTracking.isPlaying) colors.accentGreen else colors.accentAmber
+            LiquidGlassSurface(
+                modifier = modifier.fillMaxWidth(),
+                variant = LiquidGlassVariant.Regular,
+                shape = CircleShape,
+                interactive = true,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     NowTrackingArtwork(
-                        artworkUri = resolvedArtworkPath ?: nowTracking.artworkUri,
+                        artworkUri = resolvedArtworkUri,
                         artworkSeed = artworkSeed,
                         contentDescription = nowTracking.normalizedTitle,
                         size = 40.dp,
@@ -900,17 +1052,27 @@ private fun NowTrackingGlassCard(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Text(
-                            text = nowTracking.normalizedTitle,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = foregroundPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            LiveEqualizerBars(
+                                isPlaying = nowTracking.isPlaying,
+                                color = statusColor
+                            )
+                            Text(
+                                text = nowTracking.normalizedTitle,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = colors.labelPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                        }
                         Text(
                             text = nowTracking.normalizedArtist,
                             style = MaterialTheme.typography.bodySmall,
-                            color = foregroundSecondary,
+                            color = colors.labelSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -918,14 +1080,22 @@ private fun NowTrackingGlassCard(
 
                     NowTrackingLiveCounter(
                         liveListenedMsState = liveListenedMsState,
-                        primaryColor = foregroundPrimary,
-                        secondaryColor = foregroundSecondary
+                        primaryColor = colors.labelPrimary,
+                        secondaryColor = colors.labelSecondary
                     )
 
                     NowTrackingPlayPauseButton(
                         isPlaying = nowTracking.isPlaying,
                         size = 34.dp,
-                        onClick = onTogglePlayPause
+                        onClick = onTogglePlayPause,
+                        insideGlassOverlay = true,
+                        iconTint = colors.labelPrimary,
+                        containerFill = colors.controlTrackFill,
+                        borderColor = if (accessibility.highContrast) {
+                            colors.standardCardBorderHighContrast
+                        } else {
+                            colors.standardCardBorder
+                        }
                     )
                 }
             }
@@ -933,13 +1103,81 @@ private fun NowTrackingGlassCard(
     }
 }
 
+private fun normalizeLocalArtworkModel(uri: String?): Any? {
+    val trimmed = uri?.trim().orEmpty()
+    if (trimmed.isEmpty()) return null
+    return when {
+        trimmed.startsWith("/") -> File(trimmed)
+        trimmed.startsWith("file://", ignoreCase = true) -> {
+            val path = runCatching { Uri.parse(trimmed).path }.getOrNull()
+                ?: trimmed.removePrefix("file://")
+            if (path.isNotBlank()) File(path) else trimmed
+        }
+        else -> trimmed
+    }
+}
+
+/**
+ * Downsamples a local artwork file off the main thread to estimate average relative luminance
+ * (`0f..1f`) for the Clear Liquid Glass 35% bright-media dimming rule.
+ */
+private fun sampleLocalArtworkLuminance(artworkUri: String?): Float? {
+    val file = normalizeLocalArtworkModel(artworkUri) as? File ?: return null
+    if (!file.isFile || !file.canRead()) return null
+    return runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+
+        var sampleSize = 1
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        while (maxDim / sampleSize > 32) {
+            sampleSize *= 2
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val bitmap = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return@runCatching null
+        try {
+            val width = bitmap.width
+            val height = bitmap.height
+            if (width <= 0 || height <= 0) return@runCatching null
+            val stepX = (width / 8).coerceAtLeast(1)
+            val stepY = (height / 8).coerceAtLeast(1)
+            var sum = 0f
+            var count = 0
+            var y = 0
+            while (y < height) {
+                var x = 0
+                while (x < width) {
+                    val pixel = bitmap.getPixel(x, y)
+                    val r = ((pixel shr 16) and 0xFF) / 255f
+                    val g = ((pixel shr 8) and 0xFF) / 255f
+                    val b = (pixel and 0xFF) / 255f
+                    sum += (0.2126f * r) + (0.7152f * g) + (0.0722f * b)
+                    count++
+                    x += stepX
+                }
+                y += stepY
+            }
+            if (count > 0) sum / count else null
+        } finally {
+            bitmap.recycle()
+        }
+    }.getOrNull()
+}
+
 @Composable
 private fun NowTrackingPlayPauseButton(
     isPlaying: Boolean,
     size: Dp,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    insideGlassOverlay: Boolean = false,
+    iconTint: Color = Color.White,
+    containerFill: Color = Color.White.copy(alpha = 0.20f),
+    borderColor: Color = Color.White.copy(alpha = 0.30f)
 ) {
+    val accessibility = LiquidGlassTheme.accessibility
     val collectoHaptic = rememberCollectoHaptic()
     val motionFeel = rememberEffectiveMotionFeel()
     val interactionSource = remember { MutableInteractionSource() }
@@ -955,24 +1193,7 @@ private fun NowTrackingPlayPauseButton(
     }
     val displayedPlaying = optimisticPlaying ?: isPlaying
 
-    LiquidGlassSurface(
-        modifier = modifier
-            .size(size)
-            .liquidBounce(pressed = pressed, shape = CircleShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = {
-                    collectoHaptic(CollectoHapticKind.POP)
-                    optimisticPlaying = !displayedPlaying
-                    onClick()
-                }
-            ),
-        variant = LiquidGlassVariant.Clear,
-        shape = CircleShape,
-        interactive = true,
-        contentPadding = PaddingValues(0.dp)
-    ) {
+    val buttonContent: @Composable () -> Unit = {
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
@@ -992,10 +1213,55 @@ private fun NowTrackingPlayPauseButton(
                 Icon(
                     imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (playing) "Pause playback" else "Resume playback",
-                    tint = Color.White,
+                    tint = iconTint,
                     modifier = Modifier.size(size * 0.56f)
                 )
             }
+        }
+    }
+
+    if (insideGlassOverlay) {
+        val rimWidth = if (accessibility.highContrast) LiquidGlassMetrics.RimWidthHighContrast else 0.75.dp
+        Box(
+            modifier = modifier
+                .size(size)
+                .liquidBounce(pressed = pressed, shape = CircleShape)
+                .clip(CircleShape)
+                .background(containerFill)
+                .border(rimWidth, borderColor, CircleShape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = {
+                        collectoHaptic(CollectoHapticKind.POP)
+                        optimisticPlaying = !displayedPlaying
+                        onClick()
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            buttonContent()
+        }
+    } else {
+        LiquidGlassSurface(
+            modifier = modifier
+                .size(size)
+                .liquidBounce(pressed = pressed, shape = CircleShape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = {
+                        collectoHaptic(CollectoHapticKind.POP)
+                        optimisticPlaying = !displayedPlaying
+                        onClick()
+                    }
+                ),
+            variant = LiquidGlassVariant.Clear,
+            shape = CircleShape,
+            interactive = true,
+            contentPadding = PaddingValues(0.dp)
+        ) {
+            buttonContent()
         }
     }
 }

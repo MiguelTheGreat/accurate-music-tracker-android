@@ -280,4 +280,81 @@ class CollectoWidgetStateTest {
         assertEquals(Color(0xFFB3E5FC), darkMaterialYou.accentColor)
         assertEquals(Color(0xFF0B1120), darkMaterialYou.onAccentColor)
     }
+
+    @Test
+    fun themeResolver_resolvesLightDarkAmoledGlassDrawables() {
+        val light = CollectoWidgetThemeResolver.resolve(
+            appearance = AppearanceConfig(),
+            themeMode = ThemeMode.LIGHT,
+            systemIsDark = true
+        )
+        assertTrue(light.useGlassSurface)
+        assertEquals(com.musictracker.app.R.drawable.widget_liquid_glass_bg_light, light.backgroundDrawableRes)
+        assertEquals(com.musictracker.app.R.drawable.widget_liquid_glass_pill_light, light.pillDrawableRes)
+
+        val dark = CollectoWidgetThemeResolver.resolve(
+            appearance = AppearanceConfig(),
+            themeMode = ThemeMode.DARK,
+            systemIsDark = false
+        )
+        assertTrue(dark.useGlassSurface)
+        assertEquals(com.musictracker.app.R.drawable.widget_liquid_glass_bg_dark, dark.backgroundDrawableRes)
+        assertEquals(com.musictracker.app.R.drawable.widget_liquid_glass_pill_dark, dark.pillDrawableRes)
+
+        val amoled = CollectoWidgetThemeResolver.resolve(
+            appearance = AppearanceConfig(),
+            themeMode = ThemeMode.AMOLED,
+            systemIsDark = false
+        )
+        assertTrue(amoled.useGlassSurface)
+        assertEquals(com.musictracker.app.R.drawable.widget_liquid_glass_bg_amoled, amoled.backgroundDrawableRes)
+        assertEquals(com.musictracker.app.R.drawable.widget_liquid_glass_pill_amoled, amoled.pillDrawableRes)
+
+        val systemLight = CollectoWidgetThemeResolver.resolve(
+            appearance = AppearanceConfig(),
+            themeMode = ThemeMode.SYSTEM,
+            systemIsDark = false
+        )
+        assertEquals(com.musictracker.app.R.drawable.widget_liquid_glass_bg_light, systemLight.backgroundDrawableRes)
+        assertEquals(com.musictracker.app.R.drawable.widget_liquid_glass_pill_light, systemLight.pillDrawableRes)
+
+        val systemDark = CollectoWidgetThemeResolver.resolve(
+            appearance = AppearanceConfig(),
+            themeMode = ThemeMode.SYSTEM,
+            systemIsDark = true
+        )
+        assertEquals(com.musictracker.app.R.drawable.widget_liquid_glass_bg_dark, systemDark.backgroundDrawableRes)
+        assertEquals(com.musictracker.app.R.drawable.widget_liquid_glass_pill_dark, systemDark.pillDrawableRes)
+    }
+
+    @Test
+    fun themeResolver_whenReduceTransparencyEnabled_disablesGlassSurfaceForSolidFallback() {
+        val lightSolid = CollectoWidgetThemeResolver.resolve(
+            appearance = AppearanceConfig(),
+            themeMode = ThemeMode.LIGHT,
+            systemIsDark = false,
+            reduceTransparency = true
+        )
+        assertFalse(lightSolid.useGlassSurface)
+        assertEquals(com.musictracker.app.R.drawable.widget_liquid_glass_bg_light, lightSolid.backgroundDrawableRes)
+
+        val darkSolid = CollectoWidgetThemeResolver.resolve(
+            appearance = AppearanceConfig(),
+            themeMode = ThemeMode.DARK,
+            systemIsDark = true,
+            reduceTransparency = true
+        )
+        assertFalse(darkSolid.useGlassSurface)
+        assertEquals(com.musictracker.app.R.drawable.widget_liquid_glass_bg_dark, darkSolid.backgroundDrawableRes)
+
+        val amoledSolid = CollectoWidgetThemeResolver.resolve(
+            appearance = AppearanceConfig(),
+            themeMode = ThemeMode.AMOLED,
+            systemIsDark = true,
+            reduceTransparency = true
+        )
+        assertFalse(amoledSolid.useGlassSurface)
+        assertEquals(com.musictracker.app.R.drawable.widget_liquid_glass_bg_amoled, amoledSolid.backgroundDrawableRes)
+        assertEquals(Color(0xFF000000), amoledSolid.backgroundColor)
+    }
 }

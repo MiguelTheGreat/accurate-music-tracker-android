@@ -52,7 +52,8 @@ class SettingsViewModel(
     private val weeklyDigestEnabledFlow: Flow<Boolean> = flowOf(false),
     private val onWeeklyDigestToggle: suspend (Boolean) -> Unit = {},
     private val isListenerConnectedFlow: Flow<Boolean> = flowOf(true),
-    private val onThemeModeChanged: () -> Unit = {}
+    private val onThemeModeChanged: () -> Unit = {},
+    private val onReduceTransparencyChanged: () -> Unit = {}
 ) : ViewModel() {
 
     constructor(
@@ -69,7 +70,8 @@ class SettingsViewModel(
         digestPreferencesStore: DigestPreferencesStore? = null,
         weeklyDigestScheduler: WeeklyDigestScheduler? = null,
         isListenerConnectedFlow: Flow<Boolean> = flowOf(true),
-        onThemeModeChanged: () -> Unit = {}
+        onThemeModeChanged: () -> Unit = {},
+        onReduceTransparencyChanged: () -> Unit = {}
     ) : this(
         systemPermissionHelper = systemPermissionHelper,
         allowlistRepository = allowlistRepository,
@@ -98,7 +100,8 @@ class SettingsViewModel(
             weeklyDigestScheduler?.setEnabled(enabled)
         },
         isListenerConnectedFlow = isListenerConnectedFlow,
-        onThemeModeChanged = onThemeModeChanged
+        onThemeModeChanged = onThemeModeChanged,
+        onReduceTransparencyChanged = onReduceTransparencyChanged
     )
 
     private val isNotificationAccessGrantedFlow = MutableStateFlow(
@@ -284,6 +287,7 @@ class SettingsViewModel(
     fun onToggleReduceTransparency(enabled: Boolean) {
         viewModelScope.launch {
             setReduceTransparency(enabled)
+            onReduceTransparencyChanged()
         }
     }
 
@@ -522,7 +526,8 @@ class SettingsViewModel(
                         digestPreferencesStore = appContainer.digestPreferencesStore,
                         weeklyDigestScheduler = appContainer.weeklyDigestScheduler,
                         isListenerConnectedFlow = appContainer.isListenerConnected,
-                        onThemeModeChanged = { appContainer.widgetUpdater.requestUpdate() }
+                        onThemeModeChanged = { appContainer.widgetUpdater.requestUpdate() },
+                        onReduceTransparencyChanged = { appContainer.widgetUpdater.requestUpdate() }
                     ) as T
                 }
             }

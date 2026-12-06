@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
@@ -68,14 +67,23 @@ import com.musictracker.app.ui.components.glass.LiquidGlassSheet
 import com.musictracker.app.ui.components.glass.liquidBounce
 import com.musictracker.app.ui.components.glass.liquidMaterialize
 import com.musictracker.app.ui.screens.home.RecentAlbumItem
+import com.musictracker.app.ui.theme.CollectoHapticKind
+import com.musictracker.app.ui.theme.LiquidGlassMetrics
 import com.musictracker.app.ui.theme.LiquidGlassMotion
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
+import com.musictracker.app.ui.theme.concentricCornerRadius
+import com.musictracker.app.ui.theme.concentricRoundedShape
+import com.musictracker.app.ui.theme.rememberCollectoHaptic
 import com.musictracker.app.ui.theme.withTabularNumerals
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+
+private val ALBUM_SHARE_SHEET_PADDING = 16.dp
+private val ALBUM_SHARE_CARD_RADIUS = concentricCornerRadius(28.dp, ALBUM_SHARE_SHEET_PADDING)
+private val ALBUM_SHARE_CARD_SHAPE = concentricRoundedShape(28.dp, ALBUM_SHARE_SHEET_PADDING)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,7 +102,11 @@ fun AlbumShareSheet(
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
     ) {
         LiquidGlassSheet(
-            isExpanded = sheetState.currentValue == SheetValue.Expanded
+            isExpanded = sheetState.currentValue == SheetValue.Expanded,
+            contentPadding = PaddingValues(
+                horizontal = ALBUM_SHARE_SHEET_PADDING,
+                vertical = ALBUM_SHARE_SHEET_PADDING
+            )
         ) {
             if (item.completedInOrder) {
                 AlbumCompleteKeepsakeContent(
@@ -119,6 +131,7 @@ private fun AlbumCompleteKeepsakeContent(
 ) {
     val context = LocalContext.current
     val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
     val coroutineScope = rememberCoroutineScope()
 
     var renderedBitmap by remember(item) { mutableStateOf<Bitmap?>(null) }
@@ -209,17 +222,27 @@ private fun AlbumCompleteKeepsakeContent(
         ) {
             val previewAspect = AlbumShareCardRenderer.WIDTH_PX.toFloat() /
                 AlbumShareCardRenderer.HEIGHT_PX.toFloat()
+            val previewBorderWidth = if (accessibility.highContrast) {
+                LiquidGlassMetrics.RimWidthHighContrast
+            } else {
+                1.dp
+            }
+            val previewBorderColor = if (accessibility.highContrast) {
+                colors.rimBorderHighContrast
+            } else {
+                colors.rimBorder
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.58f)
                     .aspectRatio(previewAspect)
                     .liquidMaterialize()
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(ALBUM_SHARE_CARD_SHAPE)
                     .background(colors.standardCardFill)
                     .border(
-                        width = 1.dp,
-                        color = colors.rimBorder,
-                        shape = RoundedCornerShape(20.dp)
+                        width = previewBorderWidth,
+                        color = previewBorderColor,
+                        shape = ALBUM_SHARE_CARD_SHAPE
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -247,12 +270,12 @@ private fun AlbumCompleteKeepsakeContent(
         statusFeedback?.let { result ->
             val (bgColor, textColor, message) = when (result) {
                 is ShareExportResult.Success -> Triple(
-                    colors.accentGreen.copy(alpha = 0.16f),
+                    if (accessibility.reduceTransparency) colors.standardCardElevatedFill else colors.accentGreen.copy(alpha = 0.16f),
                     colors.accentGreen,
                     result.message
                 )
                 is ShareExportResult.Error -> Triple(
-                    colors.accentRed.copy(alpha = 0.16f),
+                    if (accessibility.reduceTransparency) colors.standardCardElevatedFill else colors.accentRed.copy(alpha = 0.16f),
                     colors.accentRed,
                     result.message
                 )
@@ -262,6 +285,17 @@ private fun AlbumCompleteKeepsakeContent(
                     .fillMaxWidth()
                     .clip(LiquidGlassShapes.Capsule)
                     .background(bgColor)
+                    .then(
+                        if (accessibility.highContrast || accessibility.reduceTransparency) {
+                            Modifier.border(
+                                width = if (accessibility.highContrast) LiquidGlassMetrics.RimWidthHighContrast else 0.75.dp,
+                                color = if (accessibility.highContrast) textColor else colors.standardCardBorder,
+                                shape = LiquidGlassShapes.Capsule
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -401,7 +435,7 @@ private fun AlbumListeningJourneyContent(
             fallbackSeed = "${stat.album}|${stat.artist}",
             contentDescription = stat.album,
             size = 144.dp,
-            cornerRadius = LiquidGlassShapes.HeroInnerRadius,
+            cornerRadius = ALBUM_SHARE_CARD_RADIUS,
             modifier = Modifier.liquidMaterialize()
         )
 
@@ -429,15 +463,25 @@ private fun AlbumListeningJourneyContent(
         }
 
         // Journey stats & animated progress bar
+        val cardBorderWidth = if (accessibility.highContrast) {
+            LiquidGlassMetrics.RimWidthHighContrast
+        } else {
+            1.dp
+        }
+        val cardBorderColor = if (accessibility.highContrast) {
+            colors.standardCardBorderHighContrast
+        } else {
+            colors.standardCardBorder
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(ALBUM_SHARE_CARD_SHAPE)
                 .background(colors.standardCardElevatedFill)
                 .border(
-                    width = 1.dp,
-                    color = colors.standardCardBorder,
-                    shape = RoundedCornerShape(20.dp)
+                    width = cardBorderWidth,
+                    color = cardBorderColor,
+                    shape = ALBUM_SHARE_CARD_SHAPE
                 )
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -494,15 +538,25 @@ private fun AlbumListeningJourneyContent(
         }
 
         // Warm, inviting keepsake note (non-judgmental)
+        val keepsakeNoteBg = if (accessibility.reduceTransparency) {
+            colors.standardCardFill
+        } else {
+            colors.accentAmber.copy(alpha = 0.11f)
+        }
+        val keepsakeNoteBorder = if (accessibility.highContrast) {
+            colors.accentAmber
+        } else {
+            colors.accentAmber.copy(alpha = 0.28f)
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(colors.accentAmber.copy(alpha = 0.11f))
+                .clip(ALBUM_SHARE_CARD_SHAPE)
+                .background(keepsakeNoteBg)
                 .border(
-                    width = 1.dp,
-                    color = colors.accentAmber.copy(alpha = 0.28f),
-                    shape = RoundedCornerShape(18.dp)
+                    width = cardBorderWidth,
+                    color = keepsakeNoteBorder,
+                    shape = ALBUM_SHARE_CARD_SHAPE
                 )
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.Top,
@@ -531,6 +585,9 @@ private fun AlbumListeningJourneyContent(
         }
 
         if (onRefreshAlbumMetadata != null) {
+            val haptic = rememberCollectoHaptic()
+            val refreshInteraction = remember { MutableInteractionSource() }
+            val refreshPressed by refreshInteraction.collectIsPressedAsState()
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -546,14 +603,24 @@ private fun AlbumListeningJourneyContent(
                 }
                 Row(
                     modifier = Modifier
+                        .liquidBounce(
+                            pressed = refreshPressed && !isRefreshing,
+                            enabled = !isRefreshing,
+                            shape = LiquidGlassShapes.Capsule
+                        )
                         .clip(LiquidGlassShapes.Capsule)
                         .background(colors.standardCardElevatedFill)
                         .border(
-                            width = 1.dp,
-                            color = colors.standardCardBorder,
+                            width = cardBorderWidth,
+                            color = cardBorderColor,
                             shape = LiquidGlassShapes.Capsule
                         )
-                        .clickable(enabled = !isRefreshing) {
+                        .clickable(
+                            interactionSource = refreshInteraction,
+                            indication = null,
+                            enabled = !isRefreshing
+                        ) {
+                            haptic(CollectoHapticKind.TICK)
                             coroutineScope.launch {
                                 isRefreshing = true
                                 refreshMessage = null
@@ -644,6 +711,8 @@ private fun SheetActionButton(
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
+    val haptic = rememberCollectoHaptic()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -651,17 +720,31 @@ private fun SheetActionButton(
     val bgColor = if (enabled) baseBg else baseBg.copy(alpha = 0.45f)
     val baseFg = if (prominent) colors.onProminent else colors.labelPrimary
     val fgColor = if (enabled) baseFg else baseFg.copy(alpha = 0.50f)
+    val borderWidth = if (accessibility.highContrast) {
+        LiquidGlassMetrics.RimWidthHighContrast
+    } else {
+        0.75.dp
+    }
+    val borderColor = when {
+        accessibility.highContrast -> colors.rimBorderHighContrast
+        prominent -> colors.accentBlue
+        else -> colors.standardCardBorder
+    }
 
     Row(
         modifier = modifier
-            .liquidBounce(pressed = isPressed, enabled = enabled)
+            .liquidBounce(pressed = isPressed, enabled = enabled, shape = LiquidGlassShapes.Capsule)
             .clip(LiquidGlassShapes.Capsule)
             .background(bgColor)
+            .border(borderWidth, borderColor, LiquidGlassShapes.Capsule)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 enabled = enabled,
-                onClick = onClick
+                onClick = {
+                    haptic(CollectoHapticKind.POP)
+                    onClick()
+                }
             )
             .padding(horizontal = 16.dp, vertical = 13.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),

@@ -2,9 +2,13 @@ package com.musictracker.app.ui.screens.stats
 
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,20 +19,17 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -61,7 +62,21 @@ import com.musictracker.app.data.recommendations.RecommendationsBundle
 import com.musictracker.app.data.recommendations.RecommendedTrack
 import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
+import com.musictracker.app.ui.components.glass.liquidBounce
+import com.musictracker.app.ui.theme.CollectoHapticKind
+import com.musictracker.app.ui.theme.LiquidGlassMetrics
+import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
+import com.musictracker.app.ui.theme.concentricCornerRadius
+import com.musictracker.app.ui.theme.concentricRoundedShape
+import com.musictracker.app.ui.theme.rememberCollectoHaptic
+
+private val RECOMMENDATION_SHEET_PADDING = 16.dp
+private val RECOMMENDATION_CARD_SHAPE = concentricRoundedShape(28.dp, RECOMMENDATION_SHEET_PADDING)
+private val RECOMMENDATION_ARTWORK_SHAPE = concentricRoundedShape(
+    outerRadius = concentricCornerRadius(28.dp, RECOMMENDATION_SHEET_PADDING),
+    padding = 4.dp
+)
 
 private enum class PreviewPlaybackState {
     IDLE,
@@ -170,6 +185,10 @@ fun RecommendationsSheet(
     ) {
         LiquidGlassSheet(
             isExpanded = sheetState.currentValue == SheetValue.Expanded,
+            contentPadding = PaddingValues(
+                horizontal = RECOMMENDATION_SHEET_PADDING,
+                vertical = RECOMMENDATION_SHEET_PADDING
+            ),
             modifier = modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.88f)
@@ -380,12 +399,23 @@ private fun SectionHeader(
 @Composable
 private fun EmptySectionNote(message: String) {
     val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
+    val borderWidth = if (accessibility.highContrast) {
+        LiquidGlassMetrics.RimWidthHighContrast
+    } else {
+        0.75.dp
+    }
+    val borderColor = if (accessibility.highContrast) {
+        colors.standardCardBorderHighContrast
+    } else {
+        colors.standardCardBorder
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RECOMMENDATION_CARD_SHAPE)
             .background(colors.standardCardFill)
-            .border(0.75.dp, colors.standardCardBorder, RoundedCornerShape(14.dp))
+            .border(borderWidth, borderColor, RECOMMENDATION_CARD_SHAPE)
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Text(
@@ -404,12 +434,29 @@ private fun RecommendationTrackRow(
     onTogglePreview: (String) -> Unit
 ) {
     val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
+    val cardBorderWidth = if (accessibility.highContrast) {
+        LiquidGlassMetrics.RimWidthHighContrast
+    } else {
+        0.75.dp
+    }
+    val cardBorderColor = if (accessibility.highContrast) {
+        colors.standardCardBorderHighContrast
+    } else {
+        colors.standardCardBorder
+    }
+    val reasonBg = if (accessibility.reduceTransparency) {
+        colors.controlTrackFill
+    } else {
+        colors.accentBlue.copy(alpha = 0.14f)
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RECOMMENDATION_CARD_SHAPE)
             .background(colors.standardCardFill)
-            .border(0.75.dp, colors.standardCardBorder, RoundedCornerShape(16.dp))
+            .border(cardBorderWidth, cardBorderColor, RECOMMENDATION_CARD_SHAPE)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -417,7 +464,7 @@ private fun RecommendationTrackRow(
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(RECOMMENDATION_ARTWORK_SHAPE)
                 .background(colors.standardCardElevatedFill),
             contentAlignment = Alignment.Center
         ) {
@@ -459,8 +506,8 @@ private fun RecommendationTrackRow(
             )
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(colors.accentBlue.copy(alpha = 0.14f))
+                    .clip(LiquidGlassShapes.Capsule)
+                    .background(reasonBg)
                     .padding(horizontal = 8.dp, vertical = 2.dp)
             ) {
                 Text(
@@ -475,36 +522,104 @@ private fun RecommendationTrackRow(
 
         val previewUrl = track.previewUrl
         if (!previewUrl.isNullOrBlank()) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isPlaying || isBuffering) {
-                            colors.accentBlue.copy(alpha = 0.22f)
-                        } else {
-                            colors.standardCardElevatedFill
-                        }
-                    )
-                    .border(0.75.dp, colors.standardCardBorder, CircleShape)
-                    .clickable { onTogglePreview(previewUrl) },
-                contentAlignment = Alignment.Center
-            ) {
-                if (isBuffering) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                        color = colors.accentBlue
-                    )
-                } else {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause 30s preview" else "Play 30s preview",
-                        tint = if (isPlaying) colors.accentBlue else colors.labelPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
+            PreviewPlayStopCapsuleButton(
+                isPlaying = isPlaying,
+                isBuffering = isBuffering,
+                onClick = { onTogglePreview(previewUrl) }
+            )
         }
+    }
+}
+
+/**
+ * Tactile LocalInsideLiquidGlass-safe Play/Stop capsule button for 30s audio previews
+ * inside [LiquidGlassSheet] with spring press via [liquidBounce] and hairline rim.
+ */
+@Composable
+private fun PreviewPlayStopCapsuleButton(
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
+    val haptic = rememberCollectoHaptic()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val isActive = isPlaying || isBuffering
+    val animDuration = if (accessibility.reduceMotion) 0 else 180
+
+    val containerColor by animateColorAsState(
+        targetValue = when {
+            isActive && accessibility.reduceTransparency -> colors.accentBlue
+            isActive -> colors.accentBlue.copy(alpha = 0.18f)
+            else -> colors.standardCardElevatedFill
+        },
+        animationSpec = tween(durationMillis = animDuration),
+        label = "preview_capsule_bg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            isActive && accessibility.reduceTransparency -> colors.onProminent
+            isActive -> colors.accentBlue
+            else -> colors.labelPrimary
+        },
+        animationSpec = tween(durationMillis = animDuration),
+        label = "preview_capsule_fg"
+    )
+    val borderWidth = if (accessibility.highContrast) {
+        LiquidGlassMetrics.RimWidthHighContrast
+    } else {
+        0.75.dp
+    }
+    val borderColor = when {
+        accessibility.highContrast -> colors.standardCardBorderHighContrast
+        isActive -> colors.accentBlue.copy(alpha = 0.55f)
+        else -> colors.standardCardBorder
+    }
+
+    Row(
+        modifier = modifier
+            .liquidBounce(pressed = pressed, shape = LiquidGlassShapes.Capsule)
+            .clip(LiquidGlassShapes.Capsule)
+            .background(containerColor)
+            .border(borderWidth, borderColor, LiquidGlassShapes.Capsule)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    haptic(CollectoHapticKind.POP)
+                    onClick()
+                }
+            )
+            .padding(horizontal = 11.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        if (isBuffering) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(14.dp),
+                strokeWidth = 2.dp,
+                color = contentColor
+            )
+        } else {
+            Icon(
+                imageVector = if (isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
+                contentDescription = if (isPlaying) "Stop 30s preview" else "Play 30s preview",
+                tint = contentColor,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Text(
+            text = when {
+                isBuffering -> "Loading"
+                isPlaying -> "Stop"
+                else -> "Play"
+            },
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = contentColor,
+            maxLines = 1
+        )
     }
 }

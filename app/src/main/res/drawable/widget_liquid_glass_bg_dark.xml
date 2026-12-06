@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Layer 1: 315-degree dark Fresnel rim -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <gradient
+                android:angle="315"
+                android:startColor="#54FFFFFF"
+                android:centerColor="#1AFFFFFF"
+                android:endColor="#28FFFFFF" />
+        </shape>
+    </item>
+
+    <!-- Layer 2: 1dp inset translucent dark glass body -->
+    <item
+        android:left="1dp"
+        android:top="1dp"
+        android:right="1dp"
+        android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="23dp" />
+            <gradient
+                android:angle="270"
+                android:startColor="#B8121622"
+                android:endColor="#A60B0E17" />
+        </shape>
+    </item>
+
+    <!-- Layer 3: Whisper-soft top ambient sheen -->
+    <item
+        android:left="1dp"
+        android:top="1dp"
+        android:right="1dp"
+        android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="23dp" />
+            <gradient
+                android:angle="270"
+                android:startColor="#22FFFFFF"
+                android:centerColor="#08FFFFFF"
+                android:centerY="0.32"
+                android:endColor="#00FFFFFF" />
+        </shape>
+    </item>
+</layer-list>
