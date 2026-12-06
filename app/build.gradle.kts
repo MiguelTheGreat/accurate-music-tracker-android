@@ -17,7 +17,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 50
-        versionName = (project.findProperty("appVersionName") as String?) ?: "5.0.0-preview.1"
+        versionName = (project.findProperty("appVersionName") as String?) ?: "5.0.0-preview.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

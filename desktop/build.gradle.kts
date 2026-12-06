@@ -40,12 +40,14 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.musictracker.desktop.MainKt"
+        jvmArgs("-Dfile.encoding=UTF-8")
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
+            includeAllModules = true
             packageName = "Collecto"
             packageVersion = "1.0.0"
-            description = "Collecto — Accurate Local-First Music Tracker for Windows"
+            description = "Collecto - Accurate Local-First Music Tracker for Windows"
             appResourcesRootDir.set(project.layout.projectDirectory.dir("appResources"))
 
             windows {
