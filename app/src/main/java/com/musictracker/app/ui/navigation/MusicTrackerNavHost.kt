@@ -290,21 +290,12 @@ fun MusicTrackerNavHost(
                                 colors.contentBackground.red == 0f &&
                                 colors.contentBackground.green == 0f &&
                                 colors.contentBackground.blue == 0f
-                            val primaryAlpha = when {
-                                isAmoled -> 0.17f
-                                colors.isDark -> 0.26f
-                                else -> 0.20f
+                            if (isAmoled) {
+                                return@drawWithCache onDrawBehind {}
                             }
-                            val secondaryAlpha = when {
-                                isAmoled -> 0.11f
-                                colors.isDark -> 0.17f
-                                else -> 0.14f
-                            }
-                            val tertiaryAlpha = when {
-                                isAmoled -> 0.10f
-                                colors.isDark -> 0.14f
-                                else -> 0.11f
-                            }
+                            val primaryAlpha = if (colors.isDark) 0.26f else 0.20f
+                            val secondaryAlpha = if (colors.isDark) 0.17f else 0.14f
+                            val tertiaryAlpha = if (colors.isDark) 0.14f else 0.11f
 
                             val primaryColor = colors.accentBlue
                             val violetColor = lerp(colors.accentBlue, Color(0xFF8B5CF6), 0.55f)
@@ -413,7 +404,49 @@ fun MusicTrackerNavHost(
         ) {
             composable(AppDestination.HOME.route) { homeContent() }
             composable(AppDestination.STATS.route) { statsContent() }
-            composable(AppDestination.SETTINGS.route) { settingsContent() }
+            composable(
+                route = AppDestination.SETTINGS.route,
+                exitTransition = {
+                    if (targetState.destination.route == ROUTE_APPEARANCE_STUDIO) {
+                        if (accessibility.reduceMotion) {
+                            ExitTransition.None
+                        } else {
+                            slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                targetOffsetX = { fullWidth -> -fullWidth / 8 }
+                            ) + androidx.compose.animation.fadeOut(
+                                animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                            )
+                        }
+                    } else {
+                        directionalExitTransition(
+                            fromRoute = initialState.destination.route,
+                            toRoute = targetState.destination.route,
+                            reduceMotion = accessibility.reduceMotion
+                        )
+                    }
+                },
+                popEnterTransition = {
+                    if (initialState.destination.route == ROUTE_APPEARANCE_STUDIO) {
+                        if (accessibility.reduceMotion) {
+                            EnterTransition.None
+                        } else {
+                            slideInHorizontally(
+                                animationSpec = tween(durationMillis = 220, delayMillis = 60, easing = FastOutSlowInEasing),
+                                initialOffsetX = { fullWidth -> -fullWidth / 8 }
+                            ) + androidx.compose.animation.fadeIn(
+                                animationSpec = tween(durationMillis = 180, delayMillis = 60, easing = FastOutSlowInEasing)
+                            )
+                        }
+                    } else {
+                        directionalEnterTransition(
+                            fromRoute = initialState.destination.route,
+                            toRoute = targetState.destination.route,
+                            reduceMotion = accessibility.reduceMotion
+                        )
+                    }
+                }
+            ) { settingsContent() }
             composable(
                 route = ROUTE_APPEARANCE_STUDIO,
                 enterTransition = {
@@ -421,10 +454,10 @@ fun MusicTrackerNavHost(
                         EnterTransition.None
                     } else {
                         slideInHorizontally(
-                            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-                            initialOffsetX = { fullWidth -> fullWidth / 4 }
+                            animationSpec = tween(durationMillis = 240, delayMillis = 60, easing = FastOutSlowInEasing),
+                            initialOffsetX = { fullWidth -> fullWidth / 6 }
                         ) + androidx.compose.animation.fadeIn(
-                            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                            animationSpec = tween(durationMillis = 200, delayMillis = 60, easing = FastOutSlowInEasing)
                         )
                     }
                 },
@@ -433,10 +466,10 @@ fun MusicTrackerNavHost(
                         ExitTransition.None
                     } else {
                         slideOutHorizontally(
-                            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-                            targetOffsetX = { fullWidth -> fullWidth / 4 }
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> fullWidth / 6 }
                         ) + androidx.compose.animation.fadeOut(
-                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+                            animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
                         )
                     }
                 }
