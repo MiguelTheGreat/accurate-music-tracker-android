@@ -82,6 +82,8 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/INDEX.LIST"
+            excludes += "/META-INF/io.netty.versions.properties"
         }
     }
 }
@@ -99,6 +101,10 @@ ksp {
 }
 
 dependencies {
+    // Shared Modules
+    implementation(project(":shared:domain"))
+    implementation(project(":shared:sync"))
+
     // Core & Lifecycle
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

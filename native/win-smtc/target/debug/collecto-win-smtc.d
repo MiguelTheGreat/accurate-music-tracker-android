@@ -1,0 +1,1 @@
+/home/antigravity/MiguelTheGreat/accurate-music-tracker-android/native/win-smtc/target/debug/collecto-win-smtc: /home/antigravity/MiguelTheGreat/accurate-music-tracker-android/native/win-smtc/src/main.rs /home/antigravity/MiguelTheGreat/accurate-music-tracker-android/native/win-smtc/src/protocol.rs

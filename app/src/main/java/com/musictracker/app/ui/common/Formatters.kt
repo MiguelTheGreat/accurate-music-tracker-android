@@ -16,8 +16,9 @@ private const val MILLIS_PER_DAY = 86_400_000L
  * Pure computation of real-time listened milliseconds for the live "Now Tracking" counter.
  */
 fun computeLiveListenedMs(state: NowTrackingState, elapsedRealtimeMs: Long): Long {
-    val rawDelta = if (state.isPlaying && state.segmentStartElapsedMs != null) {
-        (elapsedRealtimeMs - state.segmentStartElapsedMs).coerceAtLeast(0L)
+    val segmentStartElapsedMs = state.segmentStartElapsedMs
+    val rawDelta = if (state.isPlaying && segmentStartElapsedMs != null) {
+        (elapsedRealtimeMs - segmentStartElapsedMs).coerceAtLeast(0L)
     } else {
         0L
     }

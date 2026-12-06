@@ -583,10 +583,11 @@ private fun NowTrackingGlassCard(
     } else {
         2L * 60L * 60L * 1_000L
     }
+    val segmentStartElapsedMs = nowTracking?.segmentStartElapsedMs
     val isStalePreSync = nowTracking != null &&
         nowTracking.isPlaying &&
-        nowTracking.segmentStartElapsedMs != null &&
-        (clock.elapsedRealtimeMs() - nowTracking.segmentStartElapsedMs) > staleThresholdMs
+        segmentStartElapsedMs != null &&
+        (clock.elapsedRealtimeMs() - segmentStartElapsedMs) > staleThresholdMs
 
     if (nowTracking == null || isStalePreSync) {
         val singleApp = quickLaunchApps.singleOrNull()
