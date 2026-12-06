@@ -14,6 +14,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -345,7 +347,8 @@ fun HomeScreenContent(
                         collectoHaptic(CollectoHapticKind.POP)
                         onOpenDiscover()
                     },
-                    leadingIcon = Icons.Rounded.AutoAwesome
+                    leadingIcon = Icons.Rounded.AutoAwesome,
+                    modifier = Modifier.clip(LiquidGlassShapes.Capsule)
                 )
             }
         }
@@ -485,16 +488,20 @@ fun HomeScreenContent(
                             )
                         }
                     } else {
-                        items(
-                            items = uiState.recentHistory,
-                            key = { it.eventId }
-                        ) { item ->
-                            RecentListenRow(
-                                item = item,
-                                resolvedArtworkPath = uiState.recentArtworkPaths[item.eventId],
-                                nowEpochMs = nowEpochMs,
-                                modifier = Modifier.testTag(TestTags.homeRecentItem(item.eventId))
-                            )
+                        item(key = "home_recent_items") {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                uiState.recentHistory.forEach { item ->
+                                    RecentListenRow(
+                                        item = item,
+                                        resolvedArtworkPath = uiState.recentArtworkPaths[item.eventId],
+                                        nowEpochMs = nowEpochMs,
+                                        modifier = Modifier.testTag(TestTags.homeRecentItem(item.eventId))
+                                    )
+                                }
+                            }
                         }
 
                         if (canUnlockMore) {
@@ -686,14 +693,13 @@ private fun NowTrackingGlassCard(
                         )
                     }
                 } else if (quickLaunchApps.size >= 2) {
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(
-                            items = quickLaunchApps,
-                            key = { it.packageName }
-                        ) { app ->
+                        quickLaunchApps.forEach { app ->
                             QuickLaunchAppPill(
                                 appName = app.appName,
                                 onClick = {
@@ -987,7 +993,7 @@ private fun NowTrackingGlassCard(
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1014,12 +1020,6 @@ private fun NowTrackingGlassCard(
                                     )
                                 }
 
-                                NowTrackingLiveCounter(
-                                    liveListenedMsState = liveListenedMsState,
-                                    primaryColor = foregroundPrimary,
-                                    secondaryColor = foregroundSecondary
-                                )
-
                                 NowTrackingPlayPauseButton(
                                     isPlaying = nowTracking.isPlaying,
                                     size = 38.dp,
@@ -1031,12 +1031,36 @@ private fun NowTrackingGlassCard(
                                 )
                             }
 
-                            if (nowTracking.durationMs > 0L) {
-                                NowTrackingProgressBar(
-                                    liveListenedMsState = liveListenedMsState,
-                                    durationMs = nowTracking.durationMs,
-                                    color = foregroundPrimary
-                                )
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Listened",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = foregroundSecondary
+                                    )
+                                    RollingNumberText(
+                                        text = formatLiveCounter(liveListenedMsState.value),
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                        color = foregroundPrimary,
+                                        modifier = Modifier.testTag(TestTags.HOME_LIVE_COUNTER)
+                                    )
+                                }
+
+                                if (nowTracking.durationMs > 0L) {
+                                    NowTrackingProgressBar(
+                                        liveListenedMsState = liveListenedMsState,
+                                        durationMs = nowTracking.durationMs,
+                                        color = foregroundPrimary,
+                                        trackColor = foregroundPrimary.copy(alpha = if (isArtworkBright) 0.38f else 0.30f)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1481,6 +1505,7 @@ private fun NowTrackingProgressBar(
     liveListenedMsState: State<Long>,
     durationMs: Long,
     color: Color,
+    trackColor: Color = color.copy(alpha = 0.24f),
     modifier: Modifier = Modifier
 ) {
     LinearProgressIndicator(
@@ -1492,7 +1517,7 @@ private fun NowTrackingProgressBar(
             .height(4.dp)
             .clip(CircleShape),
         color = color,
-        trackColor = color.copy(alpha = 0.24f)
+        trackColor = trackColor
     )
 }
 
@@ -1559,6 +1584,16 @@ private fun SummaryStatTile(
     }
 }
 
+private fun shortSourceAppName(packageName: String): String {
+    val formatted = formatSourceAppName(packageName)
+    return when {
+        formatted.equals("YouTube Music", ignoreCase = true) -> "YT Music"
+        formatted.startsWith("Youtube-", ignoreCase = true) ||
+            formatted.startsWith("YouTube ", ignoreCase = true) -> "YT Music"
+        else -> formatted
+    }
+}
+
 @Composable
 private fun RecentListenRow(
     item: RecentListenItem,
@@ -1567,11 +1602,12 @@ private fun RecentListenRow(
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
-    val sourceApp = remember(item.sourcePackage) { formatSourceAppName(item.sourcePackage) }
+    val sourceApp = remember(item.sourcePackage) { shortSourceAppName(item.sourcePackage) }
 
     StandardMaterialCard(
         modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+        shape = RoundedCornerShape(18.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Row(
             modifier = Modifier

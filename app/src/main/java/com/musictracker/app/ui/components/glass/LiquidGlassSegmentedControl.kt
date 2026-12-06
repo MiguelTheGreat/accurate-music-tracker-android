@@ -208,7 +208,7 @@ fun <T> LiquidGlassSegmentedControl(
             .height(44.dp)
             .then(dragModifier),
         variant = LiquidGlassVariant.Regular,
-        shape = LiquidGlassShapes.ControlTrack,
+        shape = LiquidGlassShapes.Capsule,
         interactive = true
     ) {
         BoxWithConstraints(
@@ -265,7 +265,7 @@ fun <T> LiquidGlassSegmentedControl(
                         if (!colors.isDark) {
                             Modifier.shadow(
                                 elevation = if (isLifted) 4.dp else 1.dp,
-                                shape = LiquidGlassShapes.ControlThumb,
+                                shape = LiquidGlassShapes.Capsule,
                                 ambientColor = Color.Black.copy(alpha = 0.08f),
                                 spotColor = Color.Black.copy(alpha = 0.12f),
                                 clip = false
@@ -274,12 +274,12 @@ fun <T> LiquidGlassSegmentedControl(
                             Modifier
                         }
                     )
-                    .clip(LiquidGlassShapes.ControlThumb)
+                    .clip(LiquidGlassShapes.Capsule)
                     .background(thumbFill)
                     .border(
                         width = if (accessibility.highContrast) 1.5.dp else if (isLifted) 1.0.dp else 0.75.dp,
                         brush = thumbBorderBrush,
-                        shape = LiquidGlassShapes.ControlThumb
+                        shape = LiquidGlassShapes.Capsule
                     )
             )
 
@@ -322,7 +322,7 @@ fun <T> LiquidGlassSegmentedControl(
                             .weight(1f)
                             .fillMaxHeight()
                             .then(tagModifier)
-                            .clip(LiquidGlassShapes.ControlThumb)
+                            .clip(LiquidGlassShapes.Capsule)
                             .selectable(
                                 selected = isSelected,
                                 interactionSource = interactionSource,

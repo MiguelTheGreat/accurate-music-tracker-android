@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -54,7 +56,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -179,17 +183,18 @@ fun TrophyCabinetSheet(
                     )
                 }
 
-                // Category filter pills (22% Color-Tinted Glass when selected, Lifted Nested Glass when idle)
+                // Category filter pills (accent-filled active pill, calm vibrancy idle pill)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     TrophyCategory.entries.forEach { category ->
                         TrophyCategoryPill(
                             label = category.label,
                             selected = selectedCategory == category,
-                            onClick = { selectedCategory = category },
-                            modifier = Modifier.weight(1f)
+                            onClick = { selectedCategory = category }
                         )
                     }
                 }
@@ -238,21 +243,26 @@ private fun TrophyCategoryPill(
     val pressed by interactionSource.collectIsPressedAsState()
 
     val animDuration = if (accessibility.reduceMotion) 0 else 200
-    val selectedTextTarget = if (colors.isDark) Color.White else colors.accentBlue
+    val selectedTextTarget = if (colors.accentBlue.luminance() > 0.52f) Color(0xFF111318) else Color.White
     val textColor by animateColorAsState(
         targetValue = if (selected) selectedTextTarget else colors.labelSecondary,
         animationSpec = tween(durationMillis = animDuration),
         label = "trophy_pill_text_$label"
     )
+    val borderWidth = if (accessibility.highContrast) LiquidGlassMetrics.RimWidthHighContrast else 0.8.dp
+    val borderColor = if (accessibility.highContrast) colors.standardCardBorderHighContrast else colors.standardCardBorder
 
     Box(
         modifier = modifier
             .liquidBounce(pressed = pressed, shape = LiquidGlassShapes.Capsule)
+            .clip(LiquidGlassShapes.Capsule)
             .then(
                 if (selected) {
-                    Modifier.colorTintedGlass(colors.accentBlue, LiquidGlassShapes.Capsule)
+                    Modifier.background(colors.accentBlue, LiquidGlassShapes.Capsule)
                 } else {
-                    Modifier.liftedNestedGlass(LiquidGlassShapes.Capsule)
+                    Modifier
+                        .background(colors.vibrantFillSecondary, LiquidGlassShapes.Capsule)
+                        .border(borderWidth, borderColor, LiquidGlassShapes.Capsule)
                 }
             )
             .touchPointIllumination()
@@ -264,7 +274,7 @@ private fun TrophyCategoryPill(
                     onClick()
                 }
             )
-            .padding(horizontal = 8.dp, vertical = 9.dp),
+            .padding(horizontal = 16.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -302,19 +312,22 @@ private fun TrophyBadgeRow(
             )
         )
     }
+    val cardFill = if (milestone.unlocked) {
+        accentColor.copy(alpha = 0.09f).compositeOver(colors.vibrantFillSecondary)
+    } else {
+        colors.vibrantFillSecondary
+    }
+    val borderWidth = if (accessibility.highContrast) LiquidGlassMetrics.RimWidthHighContrast else 0.8.dp
+    val borderColor = if (accessibility.highContrast) colors.standardCardBorderHighContrast else colors.standardCardBorder
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .liquidBounce(pressed = pressed, shape = TROPHY_CARD_SHAPE)
             .tactileShimmerFlash(shimmerTrigger, accentColor, TROPHY_CARD_SHAPE)
-            .then(
-                if (milestone.unlocked) {
-                    Modifier.colorTintedGlass(accentColor, TROPHY_CARD_SHAPE)
-                } else {
-                    Modifier.liftedNestedGlass(TROPHY_CARD_SHAPE)
-                }
-            )
+            .clip(TROPHY_CARD_SHAPE)
+            .background(cardFill, TROPHY_CARD_SHAPE)
+            .border(borderWidth, borderColor, TROPHY_CARD_SHAPE)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

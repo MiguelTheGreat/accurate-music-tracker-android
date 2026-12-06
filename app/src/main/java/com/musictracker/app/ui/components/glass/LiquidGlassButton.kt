@@ -16,7 +16,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.musictracker.app.ui.theme.LiquidGlassShapes
@@ -38,23 +40,23 @@ fun LiquidGlassButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val colors = LiquidGlassTheme.colors
-    val accessibility = LiquidGlassTheme.accessibility
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val resolvedTint = tintColor ?: if (variant == LiquidGlassVariant.Prominent) colors.accentBlue else null
-    val isSolidProminent = variant == LiquidGlassVariant.Prominent &&
-        (accessibility.reduceTransparency || accessibility.highContrast)
+    val effectiveBg = resolvedTint ?: colors.accentBlue
 
     val foregroundColor = when {
-        isSolidProminent -> colors.onProminent
-        variant == LiquidGlassVariant.Prominent -> if (colors.isDark) Color.White else colors.labelPrimary
+        variant == LiquidGlassVariant.Prominent -> {
+            if (effectiveBg.luminance() > 0.52f) Color(0xFF111318) else Color.White
+        }
         else -> colors.labelPrimary
     }
 
     LiquidGlassSurface(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.48f)
+            .clip(LiquidGlassShapes.Capsule)
             .liquidBounce(
                 pressed = isPressed && enabled,
                 enabled = enabled,

@@ -3,9 +3,12 @@ package com.musictracker.app.ui.components.glass
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,14 +42,18 @@ fun ScrollEdgeContainer(
 ) {
     val colors = LiquidGlassTheme.colors
     val edgeColor = colors.scrollEdgeTint
+    val effectiveTopEdgeHeight = maxOf(
+        topEdgeHeight,
+        WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 36.dp
+    )
 
     Box(modifier = modifier.fillMaxSize()) {
         if (showTopEdge) {
             val topBrush = when (style) {
                 ScrollEdgeStyle.Soft -> Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to edgeColor,
-                        0.55f to edgeColor.copy(alpha = edgeColor.alpha * 0.45f),
+                        0.0f to colors.contentBackground.copy(alpha = if (colors.isDark) 0.92f else 0.94f),
+                        0.48f to colors.contentBackground.copy(alpha = if (colors.isDark) 0.78f else 0.80f),
                         1.0f to Color.Transparent
                     )
                 )
@@ -63,7 +70,7 @@ fun ScrollEdgeContainer(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .height(topEdgeHeight)
+                    .height(effectiveTopEdgeHeight)
                     .background(topBrush)
             )
         }

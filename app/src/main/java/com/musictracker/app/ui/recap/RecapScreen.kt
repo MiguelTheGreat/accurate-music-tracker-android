@@ -627,6 +627,7 @@ private fun RecapPeriodPill(
     LiquidGlassSurface(
         modifier = Modifier
             .liquidBounce(pressed = isPressed)
+            .clip(LiquidGlassShapes.Capsule)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -636,7 +637,7 @@ private fun RecapPeriodPill(
         shape = LiquidGlassShapes.Capsule,
         isBrightMediaBehind = !selected,
         interactive = true,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 8.dp)
     ) {
         Text(
             text = label,

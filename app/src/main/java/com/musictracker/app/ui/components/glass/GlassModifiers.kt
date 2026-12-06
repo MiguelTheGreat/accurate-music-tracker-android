@@ -116,6 +116,8 @@ fun Modifier.liquidBounce(
         .graphicsLayer {
             this.scaleX = scale
             this.scaleY = scale
+            this.shape = shape
+            this.clip = true
         }
         .drawWithContent {
             drawContent()

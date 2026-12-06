@@ -50,17 +50,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.musictracker.app.MusicTrackerApplication
 import com.musictracker.app.domain.model.DailyListeningTotal
 import com.musictracker.app.domain.model.RecentListenItem
+import com.musictracker.app.domain.normalization.MusicMetadataNormalizer
 import com.musictracker.app.ui.common.formatSummaryDuration
 import com.musictracker.app.ui.components.content.ArtworkThumbnail
 import com.musictracker.app.ui.components.content.SheetCircleIconButton
@@ -459,6 +463,13 @@ fun ActivityCalendarSheet(
                 )
 
                 // Selected Day Detail List (smooth LazyColumn taking remaining height)
+                val context = LocalContext.current
+                val artworkRepository = remember(context) {
+                    (context.applicationContext as? MusicTrackerApplication)?.appContainer?.artworkRepository
+                }
+                val cardBorderWidth = if (accessibility.highContrast) LiquidGlassMetrics.RimWidthHighContrast else 0.8.dp
+                val cardBorderColor = if (accessibility.highContrast) colors.standardCardBorderHighContrast else colors.standardCardBorder
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -472,7 +483,9 @@ fun ActivityCalendarSheet(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .liftedNestedGlass(CALENDAR_CARD_SHAPE)
+                                    .clip(CALENDAR_CARD_SHAPE)
+                                    .background(colors.vibrantFillSecondary, CALENDAR_CARD_SHAPE)
+                                    .border(cardBorderWidth, cardBorderColor, CALENDAR_CARD_SHAPE)
                                     .padding(16.dp)
                             ) {
                                 Text(
@@ -495,16 +508,17 @@ fun ActivityCalendarSheet(
                             ) { targetDate ->
                                 val dayTotal = totalsByDate[targetDate]
                                 val hasDayActivity = dayTotal != null && dayTotal.playCount > 0
+                                val bannerFill = if (hasDayActivity) {
+                                    colors.accentBlue.copy(alpha = 0.09f).compositeOver(colors.vibrantFillSecondary)
+                                } else {
+                                    colors.vibrantFillSecondary
+                                }
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .then(
-                                            if (hasDayActivity) {
-                                                Modifier.colorTintedGlass(colors.accentBlue, CALENDAR_CARD_SHAPE)
-                                            } else {
-                                                Modifier.liftedNestedGlass(CALENDAR_CARD_SHAPE)
-                                            }
-                                        )
+                                        .clip(CALENDAR_CARD_SHAPE)
+                                        .background(bannerFill, CALENDAR_CARD_SHAPE)
+                                        .border(cardBorderWidth, cardBorderColor, CALENDAR_CARD_SHAPE)
                                         .padding(horizontal = 14.dp, vertical = 12.dp),
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
@@ -551,16 +565,22 @@ fun ActivityCalendarSheet(
                                         Instant.ofEpochMilli(event.startedAtEpoch).atZone(zoneId)
                                     )
                                 }
+                                val resolvedArtworkUri = remember(event.artist, event.title, event.artworkUri, artworkRepository) {
+                                    val dedupKey = MusicMetadataNormalizer.buildDedupKey(event.artist, event.title)
+                                    artworkRepository?.getCachedTrackArtworkFile(dedupKey)?.absolutePath ?: event.artworkUri
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .liftedNestedGlass(CALENDAR_CARD_SHAPE)
+                                        .clip(CALENDAR_CARD_SHAPE)
+                                        .background(colors.vibrantFillSecondary, CALENDAR_CARD_SHAPE)
+                                        .border(cardBorderWidth, cardBorderColor, CALENDAR_CARD_SHAPE)
                                         .padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     ArtworkThumbnail(
-                                        artworkUri = event.artworkUri,
+                                        artworkUri = resolvedArtworkUri,
                                         fallbackSeed = "${event.artist}-${event.title}",
                                         contentDescription = event.title,
                                         size = 42.dp,

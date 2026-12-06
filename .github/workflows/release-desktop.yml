@@ -123,13 +123,14 @@ jobs:
           if-no-files-found: error
 
       - name: Attach Windows installers to GitHub Release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.release_tag != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+          TARGET_RELEASE: ${{ inputs.release_tag || github.event.release.tag_name }}
         run: |
-          gh release upload "${{ github.event.release.tag_name }}" `
+          gh release upload "${env:TARGET_RELEASE}" `
             "collecto-pc-${env:RELEASE_TAG}-windows-x64.msi" `
             "collecto-pc-${env:RELEASE_TAG}-windows-x64-portable.zip" `
             --clobber

@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -868,6 +869,11 @@ fun SettingsScreenContent(
                 onValueChange = onSearchQueryChange,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .border(
+                        width = 0.8.dp,
+                        color = colors.standardCardBorder,
+                        shape = LiquidGlassShapes.Capsule
+                    )
                     .testTag(TestTags.SETTINGS_ALLOWLIST_SEARCH),
                 placeholder = {
                     Text(
@@ -883,12 +889,12 @@ fun SettingsScreenContent(
                     )
                 },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = LiquidGlassShapes.Capsule,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = colors.standardCardFill,
                     unfocusedContainerColor = colors.standardCardFill,
                     focusedBorderColor = colors.accentBlue,
-                    unfocusedBorderColor = colors.standardCardBorder,
+                    unfocusedBorderColor = Color.Transparent,
                     focusedTextColor = colors.labelPrimary,
                     unfocusedTextColor = colors.labelPrimary
                 )

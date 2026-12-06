@@ -420,7 +420,8 @@ fun StatsScreenContent(
                 LiquidGlassButton(
                     onClick = onShareClick,
                     variant = LiquidGlassVariant.Regular,
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.clip(LiquidGlassShapes.Capsule)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Share,
@@ -583,7 +584,8 @@ fun StatsScreenContent(
                     com.musictracker.app.ui.components.glass.LiquidGlassChip(
                         label = "Calendar →",
                         selected = false,
-                        onClick = onOpenCalendar
+                        onClick = onOpenCalendar,
+                        modifier = Modifier.clip(LiquidGlassShapes.Capsule)
                     )
                 }
                 ListeningRhythmCard(rhythm = uiState.insights.rhythm)
