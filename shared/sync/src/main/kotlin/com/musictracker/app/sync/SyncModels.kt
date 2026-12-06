@@ -20,7 +20,8 @@ data class SyncTrackPayload(
     val album: String? = null,
     val durationMs: Long? = null,
     val genre: String? = null,
-    val artworkUrl: String? = null
+    val artworkUrl: String? = null,
+    val artworkThumbnailBase64: String? = null
 )
 
 @Serializable

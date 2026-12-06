@@ -1,6 +1,8 @@
 package com.musictracker.app.data.sync
 
 import android.content.Context
+import com.musictracker.app.data.artwork.ArtworkCacheManager
+import com.musictracker.app.data.artwork.ArtworkRepository
 import com.musictracker.app.data.db.SyncPeerDao
 import com.musictracker.app.data.db.SyncPeerEntity
 import com.musictracker.app.data.repository.ListeningRepository
@@ -9,6 +11,7 @@ import com.musictracker.app.sync.LanSyncClient
 import com.musictracker.app.sync.LivePresenceSnapshot
 import com.musictracker.app.sync.SyncPairingPayload
 import com.musictracker.app.sync.SyncPeerConfig
+import com.musictracker.app.sync.SyncTrackPayload
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -30,9 +33,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 data class DesktopSyncUiState(
     val pairedPeers: List<SyncPeerEntity> = emptyList(),
@@ -60,11 +67,15 @@ class AndroidDesktopSyncManager(
     private val listeningRepository: ListeningRepository,
     private val scope: CoroutineScope,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val clockEpochMs: () -> Long = { System.currentTimeMillis() }
+    private val clockEpochMs: () -> Long = { System.currentTimeMillis() },
+    private val artworkRepository: ArtworkRepository? = null,
+    private val artworkCacheManager: ArtworkCacheManager? = null
 ) {
     private val appContext = context.applicationContext
     private val deviceIdMutex = Mutex()
     private val syncMutex = Mutex()
+    private val artworkEnrichmentSemaphore = Semaphore(permits = 1)
+    private val attemptedArtworkEnrichments = ConcurrentHashMap.newKeySet<String>()
 
     @Volatile
     private var cachedLocalDeviceId: String? = null
@@ -332,6 +343,10 @@ class AndroidDesktopSyncManager(
                     senderDeviceId = localDeviceId
                 )
                 val mergedCount = listeningRepository.mergeSyncedEvents(response.events)
+                val syncedTracks = response.events.mapNotNull { it.track }.distinctBy { it.dedupKey }
+                if (syncedTracks.isNotEmpty()) {
+                    launchSyncedArtworkEnrichment(syncedTracks)
+                }
                 val now = clockEpochMs()
                 val newCursor = maxOf(
                     peer.lastSyncCursorEpoch,
@@ -371,6 +386,53 @@ class AndroidDesktopSyncManager(
         }
     }
 
+    private fun launchSyncedArtworkEnrichment(tracks: List<SyncTrackPayload>) {
+        if (tracks.isEmpty() || (artworkRepository == null && artworkCacheManager == null)) return
+        scope.launch(ioDispatcher) {
+            artworkEnrichmentSemaphore.withPermit {
+                for (track in tracks) {
+                    val dedupKey = track.dedupKey.trim()
+                    if (dedupKey.isEmpty()) continue
+                    if (!attemptedArtworkEnrichments.add(dedupKey)) continue
+
+                    // 1. Offline-first: decode <= 32 KB LAN thumbnail if no cached local artwork exists yet.
+                    val thumbBase64 = track.artworkThumbnailBase64?.trim()
+                    if (!thumbBase64.isNullOrEmpty() &&
+                        thumbBase64.length <= MAX_SYNC_THUMBNAIL_BASE64_CHARS &&
+                        artworkCacheManager != null &&
+                        artworkCacheManager.getTrackFile(dedupKey) == null
+                    ) {
+                        val decoded = runCatching {
+                            Base64.getDecoder().decode(thumbBase64)
+                        }.getOrNull()
+                        if (decoded != null && decoded.isNotEmpty() && decoded.size <= MAX_SYNC_THUMBNAIL_BYTES) {
+                            runCatching {
+                                artworkCacheManager.saveTrackBytes(dedupKey, decoded)
+                            }
+                        }
+                    }
+
+                    // 2. Upgrade to crisp online album art when available.
+                    if (artworkRepository != null) {
+                        val httpUrl = track.artworkUrl?.trim()?.takeIf {
+                            it.startsWith("http://", ignoreCase = true) ||
+                                it.startsWith("https://", ignoreCase = true)
+                        }
+                        runCatching {
+                            artworkRepository.resolveTrackArtwork(
+                                dedupKey = dedupKey,
+                                artist = track.artist,
+                                title = track.title,
+                                rawArtworkUri = httpUrl,
+                                album = track.album.orEmpty()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     suspend fun syncAllPeers() = withContext(ioDispatcher) {
         val peers = syncPeerDao.getAll()
         for (peer in peers) {
@@ -387,5 +449,7 @@ class AndroidDesktopSyncManager(
         private const val KEY_LOCAL_DEVICE_ID = "local_device_id"
         private const val INITIAL_RECONNECT_BACKOFF_MS = 5_000L
         private const val MAX_RECONNECT_BACKOFF_MS = 30_000L
+        private const val MAX_SYNC_THUMBNAIL_BYTES = 32_768
+        private const val MAX_SYNC_THUMBNAIL_BASE64_CHARS = 48_000
     }
 }

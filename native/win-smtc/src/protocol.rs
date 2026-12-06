@@ -40,6 +40,16 @@ pub enum BridgeEvent {
     },
 }
 
+/// NDJSON commands received one JSON line per command from `stdin`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum BridgeCommand {
+    TogglePlayPause {
+        #[serde(default)]
+        session_id: Option<String>,
+    },
+}
+
 /// Snapshot of a single Windows GSMTC media session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionSnapshot {
@@ -371,5 +381,25 @@ mod tests {
         let b = derive_session_id("  spotifyab.spotifymusic_zpdnekdrzrea0!spotify  ");
         assert_eq!(a, b);
         assert!(a.starts_with("smtc_"));
+    }
+
+    #[test]
+    fn bridge_command_deserializes_toggle_play_pause() {
+        let with_id: BridgeCommand =
+            serde_json::from_str(r#"{"cmd":"toggle_play_pause","session_id":"smtc_1234abcd"}"#)
+                .unwrap();
+        assert_eq!(
+            with_id,
+            BridgeCommand::TogglePlayPause {
+                session_id: Some("smtc_1234abcd".to_string())
+            }
+        );
+
+        let without_id: BridgeCommand =
+            serde_json::from_str(r#"{"cmd":"toggle_play_pause"}"#).unwrap();
+        assert_eq!(
+            without_id,
+            BridgeCommand::TogglePlayPause { session_id: None }
+        );
     }
 }

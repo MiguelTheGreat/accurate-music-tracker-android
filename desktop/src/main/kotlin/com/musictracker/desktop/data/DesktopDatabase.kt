@@ -26,12 +26,14 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.Closeable
 import java.io.File
+import java.security.MessageDigest
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.Statement
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Base64
 import java.util.UUID
 
 data class DesktopSyncPeer(
@@ -602,6 +604,13 @@ class DesktopDatabase(
             ps.executeQuery().use { rs ->
                 while (rs.next()) {
                     val dedupKey = rs.getString(2)
+                    val storedArtworkUri = rs.getString(14)
+                    val httpArtworkUrl = sanitizeHttpArtworkUrl(storedArtworkUri)
+                    val thumbnailBase64 = if (httpArtworkUrl == null) {
+                        encodeLocalArtworkThumbnail(storedArtworkUri)
+                    } else {
+                        null
+                    }
                     result.add(
                         SyncListenEventPayload(
                             eventUuid = rs.getString(1),
@@ -620,7 +629,8 @@ class DesktopDatabase(
                                 album = rs.getString(11),
                                 durationMs = rs.getLong(12),
                                 genre = rs.getString(13),
-                                artworkUrl = rs.getString(14)
+                                artworkUrl = httpArtworkUrl,
+                                artworkThumbnailBase64 = thumbnailBase64
                             )
                         )
                     )
@@ -674,6 +684,11 @@ class DesktopDatabase(
                 val artist = trackPayload?.artist?.takeIf { it.isNotBlank() }
                     ?: payload.dedupKey.substringBefore("::", "Unknown Artist")
                 val durationMs = (trackPayload?.durationMs ?: 0L).coerceAtLeast(0L)
+                val resolvedArtworkUri = sanitizeHttpArtworkUrl(trackPayload?.artworkUrl)
+                    ?: saveSyncedArtworkThumbnail(
+                        dedupKey = payload.dedupKey,
+                        base64 = trackPayload?.artworkThumbnailBase64
+                    )
 
                 val trackId = upsertTrackLocked(
                     dedupKey = payload.dedupKey,
@@ -683,7 +698,7 @@ class DesktopDatabase(
                     durationMs = durationMs,
                     rawTitle = title,
                     rawArtist = artist,
-                    artworkUri = trackPayload?.artworkUrl,
+                    artworkUri = resolvedArtworkUri,
                     genre = trackPayload?.genre,
                     albumTrackCount = null,
                     trackNumber = null,
@@ -1149,5 +1164,57 @@ class DesktopDatabase(
         } else {
             value
         }
+    }
+
+    private fun sanitizeHttpArtworkUrl(uri: String?): String? =
+        uri?.trim()?.takeIf {
+            it.startsWith("http://", ignoreCase = true) ||
+                it.startsWith("https://", ignoreCase = true)
+        }
+
+    private fun encodeLocalArtworkThumbnail(artworkUri: String?): String? {
+        val raw = artworkUri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val file = if (raw.startsWith("file://", ignoreCase = true)) {
+            runCatching { File(java.net.URI(raw)) }.getOrNull()
+        } else {
+            File(raw)
+        } ?: return null
+        if (!file.isFile) return null
+        val len = file.length()
+        if (len <= 0L || len > MAX_SYNC_THUMBNAIL_BYTES) return null
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        if (bytes.isEmpty() || bytes.size > MAX_SYNC_THUMBNAIL_BYTES) return null
+        return runCatching { Base64.getEncoder().encodeToString(bytes) }.getOrNull()
+    }
+
+    private fun saveSyncedArtworkThumbnail(dedupKey: String, base64: String?): String? {
+        val trimmed = base64?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_SYNC_THUMBNAIL_BASE64_CHARS }
+            ?: return null
+        val bytes = runCatching { Base64.getDecoder().decode(trimmed) }.getOrNull() ?: return null
+        if (bytes.isEmpty() || bytes.size > MAX_SYNC_THUMBNAIL_BYTES) return null
+        return runCatching {
+            val cacheDir = DesktopPaths.artworkCacheDir()
+            val target = File(cacheDir, "sync_${sha256Hex(dedupKey)}.img")
+            target.writeBytes(bytes)
+            target.absolutePath
+        }.getOrNull()
+    }
+
+    private fun sha256Hex(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val hashBytes = digest.digest(input.toByteArray(Charsets.UTF_8))
+        val sb = StringBuilder(hashBytes.size * 2)
+        for (b in hashBytes) {
+            val value = b.toInt() and 0xFF
+            sb.append(HEX_CHARS[value ushr 4])
+            sb.append(HEX_CHARS[value and 0x0F])
+        }
+        return sb.toString()
+    }
+
+    companion object {
+        private const val MAX_SYNC_THUMBNAIL_BYTES = 32_768
+        private const val MAX_SYNC_THUMBNAIL_BASE64_CHARS = 48_000
+        private val HEX_CHARS = "0123456789abcdef".toCharArray()
     }
 }

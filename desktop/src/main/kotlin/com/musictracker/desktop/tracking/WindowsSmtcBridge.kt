@@ -287,6 +287,24 @@ class WindowsSmtcBridge(
         scope = null
     }
 
+    override fun sendTogglePlayPause(sessionId: String?): Boolean {
+        val proc = activeProcess ?: return false
+        return runCatching {
+            val payload = if (!sessionId.isNullOrBlank()) {
+                val escaped = sessionId.replace("\\", "\\\\").replace("\"", "\\\"")
+                """{"cmd":"toggle_play_pause","session_id":"$escaped"}""" + "\n"
+            } else {
+                """{"cmd":"toggle_play_pause"}""" + "\n"
+            }
+            val out = proc.outputStream
+            synchronized(out) {
+                out.write(payload.toByteArray(StandardCharsets.UTF_8))
+                out.flush()
+            }
+            true
+        }.getOrDefault(false)
+    }
+
     companion object {
         const val HELPER_EXE_NAME = "collecto-win-smtc.exe"
         private const val INITIAL_BACKOFF_MS = 1_000L

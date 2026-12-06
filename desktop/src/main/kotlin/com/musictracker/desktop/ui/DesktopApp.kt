@@ -2,6 +2,8 @@ package com.musictracker.desktop.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -118,28 +121,48 @@ fun DesktopApp(
 
                             Spacer(Modifier.height(12.dp))
 
-                            for (dest in DesktopNavDestination.entries) {
-                                val isSelected = dest == selected
-                                val contentColor by animateColorAsState(
-                                    targetValue = if (isSelected) colors.accent else colors.labelSecondary,
-                                    animationSpec = tween(durationMillis = DesktopMotionSpecs.CalmCrossfadeMs),
-                                    label = "navItemColor_${dest.name}"
-                                )
-                                if (isSelected) {
-                                    DesktopGlassSurface(
-                                        modifier = Modifier
-                                            .width(68.dp)
-                                            .desktopTactileBounce()
-                                            .clickable { selected = dest },
-                                        shape = RoundedCornerShape(16.dp),
-                                        tintColor = colors.accent
-                                    ) {
+                            val itemHeight = 58.dp
+                            val itemSpacing = 8.dp
+                            val itemStride = itemHeight + itemSpacing
+                            val selectedIndex = DesktopNavDestination.entries.indexOf(selected).coerceAtLeast(0)
+                            val indicatorOffsetY by animateDpAsState(
+                                targetValue = itemStride * selectedIndex,
+                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                                label = "navRailIndicatorOffset"
+                            )
+
+                            Box(modifier = Modifier.width(68.dp)) {
+                                // Spring-gliding 3D glass highlight pill
+                                DesktopGlassSurface(
+                                    modifier = Modifier
+                                        .offset(y = indicatorOffsetY)
+                                        .width(68.dp)
+                                        .height(itemHeight),
+                                    shape = RoundedCornerShape(16.dp),
+                                    tintColor = colors.accent
+                                ) {}
+
+                                Column(
+                                    modifier = Modifier.width(68.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(itemSpacing)
+                                ) {
+                                    for (dest in DesktopNavDestination.entries) {
+                                        val isSelected = dest == selected
+                                        val contentColor by animateColorAsState(
+                                            targetValue = if (isSelected) colors.accent else colors.labelSecondary,
+                                            animationSpec = tween(durationMillis = DesktopMotionSpecs.CalmCrossfadeMs),
+                                            label = "navItemColor_${dest.name}"
+                                        )
                                         Column(
                                             modifier = Modifier
                                                 .width(68.dp)
-                                                .padding(vertical = 10.dp),
+                                                .height(itemHeight)
+                                                .desktopTactileBounce()
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .clickable { selected = dest },
                                             horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
                                         ) {
                                             Icon(
                                                 imageVector = dest.icon,
@@ -150,34 +173,10 @@ fun DesktopApp(
                                             Text(
                                                 text = dest.label,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                                 color = contentColor
                                             )
                                         }
-                                    }
-                                } else {
-                                    Column(
-                                        modifier = Modifier
-                                            .width(68.dp)
-                                            .desktopTactileBounce()
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .clickable { selected = dest }
-                                            .padding(vertical = 10.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = dest.icon,
-                                            contentDescription = dest.label,
-                                            tint = contentColor,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                        Text(
-                                            text = dest.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Normal,
-                                            color = contentColor
-                                        )
                                     }
                                 }
                             }

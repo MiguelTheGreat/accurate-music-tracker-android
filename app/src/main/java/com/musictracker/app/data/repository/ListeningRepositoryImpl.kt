@@ -299,7 +299,7 @@ class ListeningRepositoryImpl(
                     album = row.album.takeIf { it.isNotBlank() },
                     durationMs = row.durationMs.takeIf { it > 0L },
                     genre = row.genre?.takeIf { it.isNotBlank() },
-                    artworkUrl = row.artworkUri?.takeIf { it.isNotBlank() }
+                    artworkUrl = row.artworkUri.sanitizeHttpArtworkUrl()
                 )
             )
         }
@@ -414,7 +414,7 @@ class ListeningRepositoryImpl(
         val existing = trackDao.findByDedupKey(dedupKey)
         val cleanAlbum = trackPayload?.album?.trim().orEmpty()
         val cleanDuration = trackPayload?.durationMs?.coerceAtLeast(0L) ?: 0L
-        val cleanArtwork = trackPayload?.artworkUrl?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanArtwork = trackPayload?.artworkUrl.sanitizeHttpArtworkUrl()
         val cleanGenre = trackPayload?.genre?.trim()?.takeIf { it.isNotEmpty() }
 
         if (existing != null) {
@@ -569,6 +569,12 @@ class ListeningRepositoryImpl(
 
         return mergedDuplicates to updatedTracks
     }
+
+    private fun String?.sanitizeHttpArtworkUrl(): String? =
+        this?.trim()?.takeIf {
+            it.startsWith("http://", ignoreCase = true) ||
+                it.startsWith("https://", ignoreCase = true)
+        }
 
     private data class SurvivorUpdate(
         val survivor: TrackEntity,

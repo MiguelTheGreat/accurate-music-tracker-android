@@ -62,7 +62,7 @@ compose.desktop {
                 "jdk.crypto.ec"
             )
             packageName = "Collecto"
-            packageVersion = "1.0.0"
+            packageVersion = (project.findProperty("desktopPackageVersion") as String?) ?: "1.0.5"
             description = "Collecto - Accurate Local-First Music Tracker for Windows"
             appResourcesRootDir.set(project.layout.projectDirectory.dir("appResources"))
 

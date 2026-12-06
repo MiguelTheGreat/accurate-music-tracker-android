@@ -396,18 +396,13 @@ internal fun DrawScope.drawAppleFrostedGlassOverlay(
         )
     }
 
-    // 3. 315° Dual-Corner Specular Fresnel Bevel Rim (razor-thin 0.6.dp catchlight, 1.5.dp highContrast)
-    val strokePx = if (highContrast) {
-        LiquidGlassMetrics.RimWidthHighContrast.toPx()
-    } else {
-        LiquidGlassMetrics.RimWidthStandard.toPx()
-    }
-    val halfStroke = strokePx / 2f
-    val outerWidth = (size.width - strokePx).coerceAtLeast(0f)
-    val outerHeight = (size.height - strokePx).coerceAtLeast(0f)
-    val outerRadius = (radius - halfStroke).coerceAtLeast(0f)
-
+    // 3. 3D Curved-Bezel Rim: outer 0.8.dp dark contact hairline + inner-inset 0.75.dp dual-corner specular catchlight
     if (highContrast) {
+        val strokePx = LiquidGlassMetrics.RimWidthHighContrast.toPx()
+        val halfStroke = strokePx / 2f
+        val outerWidth = (size.width - strokePx).coerceAtLeast(0f)
+        val outerHeight = (size.height - strokePx).coerceAtLeast(0f)
+        val outerRadius = (radius - halfStroke).coerceAtLeast(0f)
         drawRoundRect(
             color = colors.rimBorderHighContrast,
             topLeft = Offset(halfStroke, halfStroke),
@@ -416,15 +411,38 @@ internal fun DrawScope.drawAppleFrostedGlassOverlay(
             style = Stroke(width = strokePx)
         )
     } else {
+        // 3a. Outer dark contact hairline (recessed physical separation from backdrop)
+        val contactStrokePx = 0.8.dp.toPx()
+        val halfContact = contactStrokePx / 2f
+        val contactRadius = (radius - halfContact).coerceAtLeast(0f)
+        drawRoundRect(
+            color = Color.Black.copy(alpha = if (colors.isDark) 0.42f else 0.10f),
+            topLeft = Offset(halfContact, halfContact),
+            size = Size(
+                (size.width - contactStrokePx).coerceAtLeast(0f),
+                (size.height - contactStrokePx).coerceAtLeast(0f)
+            ),
+            cornerRadius = CornerRadius(contactRadius, contactRadius),
+            style = Stroke(width = contactStrokePx)
+        )
+
+        // 3b. Inner-inset (0.75.dp) razor-thin 0.75.dp opposing dual-corner specular catchlight
+        val strokePx = LiquidGlassMetrics.RimWidthStandard.toPx()
+        val insetPx = 0.75.dp.toPx()
+        val innerOffset = insetPx + strokePx / 2f
+        val innerWidth = (size.width - innerOffset * 2f).coerceAtLeast(0f)
+        val innerHeight = (size.height - innerOffset * 2f).coerceAtLeast(0f)
+        val innerRadius = (radius - innerOffset).coerceAtLeast(0f)
+
         val nestedBoost = if (isNestedGlass) LiquidGlassMetrics.NestedRimBoostAlpha else 0f
         val rimBrush = when {
             tintColor != null -> {
                 Brush.linearGradient(
                     colorStops = arrayOf(
-                        0.0f to tintColor.copy(alpha = 0.44f),
+                        0.0f to tintColor.copy(alpha = (0.48f + nestedBoost).coerceAtMost(1f)),
                         0.30f to tintColor.copy(alpha = 0.08f),
                         0.70f to tintColor.copy(alpha = 0.06f),
-                        1.0f to tintColor.copy(alpha = 0.22f)
+                        1.0f to tintColor.copy(alpha = (0.24f + nestedBoost * 0.5f).coerceAtMost(1f))
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height)
@@ -434,10 +452,10 @@ internal fun DrawScope.drawAppleFrostedGlassOverlay(
             colors.isDark -> {
                 Brush.linearGradient(
                     colorStops = arrayOf(
-                        0.0f to Color.White.copy(alpha = 0.38f + nestedBoost),
+                        0.0f to Color.White.copy(alpha = (0.42f + nestedBoost).coerceAtMost(1f)),
                         0.30f to Color.White.copy(alpha = 0.04f),
                         0.70f to Color.White.copy(alpha = 0.04f),
-                        1.0f to Color.White.copy(alpha = 0.16f + nestedBoost * 0.5f)
+                        1.0f to Color.White.copy(alpha = (0.18f + nestedBoost * 0.5f).coerceAtMost(1f))
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height)
@@ -447,10 +465,10 @@ internal fun DrawScope.drawAppleFrostedGlassOverlay(
             else -> {
                 Brush.linearGradient(
                     colorStops = arrayOf(
-                        0.0f to Color.White.copy(alpha = 0.72f),
-                        0.30f to Color.White.copy(alpha = 0.12f),
-                        0.70f to Color.Black.copy(alpha = 0.05f),
-                        1.0f to Color.White.copy(alpha = 0.34f)
+                        0.0f to Color.White.copy(alpha = 0.78f),
+                        0.30f to Color.White.copy(alpha = 0.14f),
+                        0.70f to Color.White.copy(alpha = 0.14f),
+                        1.0f to Color.White.copy(alpha = 0.36f)
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height)
@@ -459,9 +477,9 @@ internal fun DrawScope.drawAppleFrostedGlassOverlay(
         }
         drawRoundRect(
             brush = rimBrush,
-            topLeft = Offset(halfStroke, halfStroke),
-            size = Size(outerWidth, outerHeight),
-            cornerRadius = CornerRadius(outerRadius, outerRadius),
+            topLeft = Offset(innerOffset, innerOffset),
+            size = Size(innerWidth, innerHeight),
+            cornerRadius = CornerRadius(innerRadius, innerRadius),
             style = Stroke(width = strokePx)
         )
     }

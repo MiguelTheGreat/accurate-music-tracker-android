@@ -82,7 +82,10 @@ jobs:
       - name: Build Windows MSI installer and portable bundle
         shell: pwsh
         run: |
-          .\gradlew.bat :desktop:packageMsi :desktop:createDistributable --no-daemon
+          $commitCount = [int](git rev-list --count HEAD)
+          $msiVersion = "1.0.$commitCount"
+          Write-Host "Building Collecto PC MSI with in-place upgrade version: $msiVersion"
+          .\gradlew.bat :desktop:packageMsi :desktop:createDistributable "-PdesktopPackageVersion=$msiVersion" --no-daemon
 
       - name: Package release artifacts
         shell: pwsh

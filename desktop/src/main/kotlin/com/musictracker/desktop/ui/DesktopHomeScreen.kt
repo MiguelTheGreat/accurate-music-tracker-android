@@ -5,8 +5,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,10 +28,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -40,10 +50,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,7 +76,9 @@ import com.musictracker.desktop.ui.motion.DesktopMotionSpecs
 import com.musictracker.desktop.ui.motion.DesktopRollingNumberText
 import com.musictracker.desktop.ui.motion.desktopTactileBounce
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun DesktopHomeScreen(
     controller: DesktopTrackingController,
@@ -79,6 +95,9 @@ fun DesktopHomeScreen(
     val todaySummary = remember(dataVersion) { controller.database.getTodaySummary() }
     val recentAlbums = remember(dataVersion) { controller.database.getRecentAlbums(limit = 10) }
     val recentListens = remember(dataVersion) { controller.database.getRecentListens(limit = 30) }
+
+    val albumsListState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
 
     var tickMs by remember { mutableLongStateOf(System.nanoTime() / 1_000_000L) }
     LaunchedEffect(nowTracking?.isPlaying, isPaused) {
@@ -124,7 +143,7 @@ fun DesktopHomeScreen(
                 state = nowTracking,
                 isPaused = isPaused,
                 elapsedRealtimeMs = tickMs,
-                onTogglePause = { controller.togglePause() }
+                onTogglePlayPause = { controller.toggleMediaPlayPause() }
             )
         }
 
@@ -144,20 +163,104 @@ fun DesktopHomeScreen(
 
         if (recentAlbums.isNotEmpty()) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "Recently Listened Albums",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.labelPrimary
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Recently Listened Albums",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.labelPrimary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DesktopGlassSurface(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .desktopTactileBounce()
+                                    .clickable {
+                                        coroutineScope.launch {
+                                            albumsListState.animateScrollBy(-340f)
+                                        }
+                                    },
+                                shape = CircleShape
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronLeft,
+                                        contentDescription = "Scroll albums left",
+                                        tint = colors.labelPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            DesktopGlassSurface(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .desktopTactileBounce()
+                                    .clickable {
+                                        coroutineScope.launch {
+                                            albumsListState.animateScrollBy(340f)
+                                        }
+                                    },
+                                shape = CircleShape
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = "Scroll albums right",
+                                        tint = colors.labelPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     LazyRow(
+                        state = albumsListState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .draggable(
+                                orientation = Orientation.Horizontal,
+                                state = rememberDraggableState { delta ->
+                                    coroutineScope.launch {
+                                        albumsListState.scrollBy(-delta)
+                                    }
+                                }
+                            )
+                            .onPointerEvent(PointerEventType.Scroll) { pointerEvent ->
+                                val scrollDelta = pointerEvent.changes.firstOrNull()?.scrollDelta
+                                if (scrollDelta != null) {
+                                    val deltaPx = (scrollDelta.y + scrollDelta.x) * 48f
+                                    if (deltaPx != 0f) {
+                                        coroutineScope.launch {
+                                            albumsListState.scrollBy(deltaPx)
+                                        }
+                                    }
+                                }
+                            },
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(recentAlbums, key = { "${it.artist}::${it.album}" }) { album ->
                             RecentAlbumCard(album = album)
                         }
                     }
+
+                    HorizontalScrollbar(
+                        adapter = rememberScrollbarAdapter(albumsListState),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp)
+                    )
                 }
             }
         }
@@ -254,10 +357,11 @@ private fun NowTrackingHeroCard(
     state: NowTrackingState?,
     isPaused: Boolean,
     elapsedRealtimeMs: Long,
-    onTogglePause: () -> Unit
+    onTogglePlayPause: () -> Unit
 ) {
     val colors = DesktopTheme.colors
     val isLive = state?.isPlaying == true && !isPaused
+    val isMediaPlaying = state?.isPlaying == true
 
     DesktopGlassSurface(
         modifier = Modifier.fillMaxWidth(),
@@ -409,17 +513,17 @@ private fun NowTrackingHeroCard(
                 modifier = Modifier
                     .size(44.dp)
                     .desktopTactileBounce()
-                    .clickable(onClick = onTogglePause),
+                    .clickable(onClick = onTogglePlayPause),
                 shape = CircleShape,
-                tintColor = if (isPaused) colors.accentAmber else colors.accent
+                tintColor = if (isMediaPlaying) colors.accent else colors.accentAmber
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                        contentDescription = if (isPaused) "Resume tracking" else "Pause tracking",
+                        imageVector = if (isMediaPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isMediaPlaying) "Pause" else "Resume",
                         tint = colors.labelPrimary
                     )
                 }

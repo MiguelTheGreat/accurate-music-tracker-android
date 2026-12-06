@@ -108,6 +108,9 @@ class DesktopTrackingController(
     private val _localLivePresence = MutableStateFlow<LivePresenceSnapshot?>(null)
     private val latestRawSessionByAumid = java.util.concurrent.ConcurrentHashMap<String, DesktopMediaEvent.SessionUpdated>()
 
+    @Volatile
+    private var activeSessionId: String? = null
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncClient = LanSyncClient(localDeviceId = preferencesStore.current.deviceId)
     private var syncServer: LanSyncServer? = null
@@ -180,6 +183,10 @@ class DesktopTrackingController(
             val flushed = stateMachine.flushActiveSession()
             persistSessions(flushed)
         }
+    }
+
+    fun toggleMediaPlayPause() {
+        bridge.sendTogglePlayPause(activeSessionId)
     }
 
     fun approveSuggestedApp(app: SuggestedDesktopApp) {
@@ -400,7 +407,7 @@ class DesktopTrackingController(
         }
     }
 
-    private fun handleBridgeEvent(event: DesktopMediaEvent) {
+    internal fun handleBridgeEvent(event: DesktopMediaEvent) {
         when (event) {
             is DesktopMediaEvent.Ready -> {
                 _bridgeStatus.value = "Connected to Windows Media Sessions"
@@ -413,11 +420,38 @@ class DesktopTrackingController(
             is DesktopMediaEvent.Heartbeat -> Unit
 
             is DesktopMediaEvent.SessionRemoved -> {
-                latestRawSessionByAumid.remove(event.aumid.lowercase())
+                val lastRaw = latestRawSessionByAumid.remove(event.aumid.lowercase())
                 refreshDetectedSessions()
                 if (!_isPaused.value) {
-                    val completed = stateMachine.onSessionEnded(event.aumid)
-                    persistSessions(completed)
+                    val current = nowTracking.value
+                    if (current != null && current.sourcePackage.equals(event.aumid, ignoreCase = true)) {
+                        val nowElapsed = clock.elapsedRealtimeMs()
+                        val metadata = MediaMetadataSnapshot(
+                            title = lastRaw?.title ?: current.normalizedTitle,
+                            artist = lastRaw?.artist ?: current.normalizedArtist,
+                            album = lastRaw?.album ?: current.album,
+                            durationMs = lastRaw?.durationMs ?: current.durationMs,
+                            artworkUri = lastRaw?.artworkPath ?: current.artworkUri,
+                            albumArtist = lastRaw?.albumArtist.orEmpty()
+                        )
+                        val state = PlaybackStateSnapshot(
+                            status = PlaybackStatus.PAUSED,
+                            positionMs = lastRaw?.positionMs ?: current.accumulatedMs,
+                            playbackSpeed = lastRaw?.playbackSpeed ?: 1.0f,
+                            lastPositionUpdateTimeMs = nowElapsed
+                        )
+                        val completed = stateMachine.onPlaybackEvent(
+                            PlaybackEvent.SessionSnapshot(
+                                sourcePackage = event.aumid,
+                                metadata = metadata,
+                                state = state
+                            )
+                        )
+                        persistSessions(completed)
+                    } else {
+                        val completed = stateMachine.onSessionEnded(event.aumid)
+                        persistSessions(completed)
+                    }
                 }
             }
 
@@ -442,6 +476,19 @@ class DesktopTrackingController(
                     return
                 }
 
+                activeSessionId = event.sessionId
+
+                val current = nowTracking.value
+                val effectiveStatus = if (
+                    event.playbackStatus == PlaybackStatus.STOPPED &&
+                    current != null &&
+                    current.sourcePackage.equals(event.aumid, ignoreCase = true)
+                ) {
+                    PlaybackStatus.PAUSED
+                } else {
+                    event.playbackStatus
+                }
+
                 val nowElapsed = clock.elapsedRealtimeMs()
                 val metadata = MediaMetadataSnapshot(
                     title = event.title,
@@ -452,7 +499,7 @@ class DesktopTrackingController(
                     albumArtist = event.albumArtist.orEmpty()
                 )
                 val state = PlaybackStateSnapshot(
-                    status = event.playbackStatus,
+                    status = effectiveStatus,
                     positionMs = event.positionMs,
                     playbackSpeed = event.playbackSpeed,
                     lastPositionUpdateTimeMs = nowElapsed

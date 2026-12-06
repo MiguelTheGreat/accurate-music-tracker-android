@@ -95,7 +95,9 @@ class AppContainer(
             listeningRepository = listeningRepository,
             scope = applicationScope,
             ioDispatcher = ioDispatcher,
-            clockEpochMs = { clock.currentTimeMillis() }
+            clockEpochMs = { clock.currentTimeMillis() },
+            artworkRepository = artworkRepository,
+            artworkCacheManager = artworkCacheManager
         )
     }
 

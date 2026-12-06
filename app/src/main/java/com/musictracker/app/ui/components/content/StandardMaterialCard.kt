@@ -59,7 +59,7 @@ fun StandardMaterialCard(
         Column(
             modifier = modifier
                 .clip(resolvedShape)
-                .background(colors.regularFill)
+                .background(colors.frostedCardFill)
                 .drawBehind {
                     drawAppleFrostedGlassOverlay(
                         shape = resolvedShape,

@@ -115,23 +115,19 @@ fun DesktopGlassSurface(
             }
         }
         renderedEffect != null -> {
-            val baseColor = if (variant == DesktopGlassVariant.CLEAR) colors.clearFill else colors.regularFill
-            val targetAlpha = when (variant) {
-                DesktopGlassVariant.CLEAR -> if (colors.isDark) {
+            if (variant == DesktopGlassVariant.CLEAR) {
+                val targetAlpha = if (colors.isDark) {
                     DesktopGlassOpticsTokens.ClearOpacityDark
                 } else {
                     DesktopGlassOpticsTokens.ClearOpacityLight
                 }
-                else -> if (colors.isDark) {
-                    DesktopGlassOpticsTokens.BaseOpacityDark
-                } else {
-                    DesktopGlassOpticsTokens.BaseOpacityLight
-                }
+                colors.clearFill.copy(alpha = targetAlpha)
+            } else {
+                colors.frostedCardFill
             }
-            baseColor.copy(alpha = targetAlpha)
         }
         else -> {
-            if (variant == DesktopGlassVariant.CLEAR) colors.clearFill else colors.regularFillFallback
+            if (variant == DesktopGlassVariant.CLEAR) colors.clearFill else colors.frostedCardFill
         }
     }
 

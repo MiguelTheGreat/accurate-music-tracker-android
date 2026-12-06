@@ -1,9 +1,9 @@
 use crate::protocol::{
-    derive_session_id, emit_event, now_epoch_ms, BridgeEvent, SessionDeduplicator, SessionSnapshot,
-    ThumbnailCache, MAX_THUMBNAIL_BYTES,
+    derive_session_id, emit_event, now_epoch_ms, BridgeCommand, BridgeEvent, SessionDeduplicator,
+    SessionSnapshot, ThumbnailCache, MAX_THUMBNAIL_BYTES,
 };
 use std::collections::{HashMap, HashSet};
-use std::io::{self, Read};
+use std::io::{self, BufRead};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -43,6 +43,7 @@ impl Drop for ComGuard {
 enum WorkerMsg {
     SessionsChanged,
     SessionUpdated(String),
+    TogglePlayPause(Option<String>),
 }
 
 struct TrackedSession {
@@ -61,15 +62,29 @@ impl TrackedSession {
     }
 }
 
-/// Spawns a background thread that monitors `stdin` and exits the process cleanly on EOF.
-fn spawn_stdin_eof_watcher() {
-    thread::spawn(|| {
-        let mut stdin = io::stdin();
-        let mut buf = [0u8; 64];
+/// Spawns a background thread that reads NDJSON commands from `stdin` and exits cleanly on EOF.
+fn spawn_stdin_eof_watcher(tx: Sender<WorkerMsg>) {
+    thread::spawn(move || {
+        let stdin = io::stdin();
+        let mut reader = stdin.lock();
+        let mut line = String::new();
         loop {
-            match stdin.read(&mut buf) {
+            line.clear();
+            match reader.read_line(&mut line) {
                 Ok(0) | Err(_) => std::process::exit(0),
-                Ok(_) => {}
+                Ok(_) => {
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    if let Ok(cmd) = serde_json::from_str::<BridgeCommand>(trimmed) {
+                        match cmd {
+                            BridgeCommand::TogglePlayPause { session_id } => {
+                                let _ = tx.send(WorkerMsg::TogglePlayPause(session_id));
+                            }
+                        }
+                    }
+                }
             }
         }
     });
@@ -327,12 +342,11 @@ fn sync_sessions(
 
 /// Runs the Windows WinRT GSMTC event loop until `stdin` closes or a fatal error occurs.
 pub fn run(stdout: Arc<Mutex<io::Stdout>>) -> WinResult<()> {
-    spawn_stdin_eof_watcher();
+    let (tx, rx) = mpsc::channel::<WorkerMsg>();
+    spawn_stdin_eof_watcher(tx.clone());
 
     let _com_guard = ComGuard::init_multithreaded()?;
     let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()?.get()?;
-
-    let (tx, rx) = mpsc::channel::<WorkerMsg>();
 
     let tx_sessions = tx.clone();
     let sessions_token = manager.SessionsChanged(&TypedEventHandler::<
@@ -380,6 +394,37 @@ pub fn run(stdout: Arc<Mutex<io::Stdout>>) -> WinResult<()> {
                         &mut dedup,
                         &stdout,
                     );
+                }
+            }
+            Ok(WorkerMsg::TogglePlayPause(target_sid)) => {
+                let resolved_sid = target_sid
+                    .filter(|sid| tracked_sessions.contains_key(sid))
+                    .or_else(|| {
+                        manager
+                            .GetCurrentSession()
+                            .ok()
+                            .and_then(|s| s.SourceAppUserModelId().ok())
+                            .map(|aumid| derive_session_id(&aumid.to_string_lossy()))
+                            .filter(|sid| tracked_sessions.contains_key(sid))
+                    })
+                    .or_else(|| tracked_sessions.keys().next().cloned());
+
+                if let Some(sid) = resolved_sid {
+                    if let Some(tracked) = tracked_sessions.get(&sid) {
+                        let _ = tracked
+                            .session
+                            .TryTogglePlayPauseAsync()
+                            .and_then(|op| op.get());
+                        emit_session_snapshot(
+                            &sid,
+                            tracked,
+                            &mut thumbnail_cache,
+                            &mut dedup,
+                            &stdout,
+                        );
+                    }
+                } else if let Ok(current) = manager.GetCurrentSession() {
+                    let _ = current.TryTogglePlayPauseAsync().and_then(|op| op.get());
                 }
             }
             Err(RecvTimeoutError::Timeout) => {

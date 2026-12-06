@@ -49,4 +49,5 @@ interface DesktopMediaBridge {
     val isAvailable: Boolean
     fun start()
     fun stop()
+    fun sendTogglePlayPause(sessionId: String? = null): Boolean = false
 }

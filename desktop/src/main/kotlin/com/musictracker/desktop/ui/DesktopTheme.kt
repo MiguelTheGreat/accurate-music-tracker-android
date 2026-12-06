@@ -48,13 +48,14 @@ data class DesktopColorPalette(
     val onAccent: Color,
     val accentGreen: Color,
     val accentAmber: Color,
-    val accentRed: Color
+    val accentRed: Color,
+    val frostedCardFill: Color = standardCardFill
 )
 
 private val DarkDesktopBase = DesktopColorPalette(
     isDark = true,
-    regularFill = Color(0x7A161A24),
-    regularFillFallback = Color(0xC7161A24),
+    regularFill = Color(0x8F151924),
+    regularFillFallback = Color(0x8F151924),
     clearFill = Color(0x1FFFFFFF),
     clearBrightMediaDimScrim = Color(0x59000000),
     rimBorder = Color(0x2EFFFFFF),
@@ -64,30 +65,32 @@ private val DarkDesktopBase = DesktopColorPalette(
     standardCardElevatedFill = Color(0xFF1D2231),
     standardCardBorder = Color(0x1AFFFFFF),
     controlTrackFill = Color(0xFF23293A),
-    labelPrimary = Color(0xFFF5F7FA),
-    labelSecondary = Color(0xB8E5EAF5),
-    labelTertiary = Color(0x85C7D0E2),
+    labelPrimary = Color(0xFFFFFFFF),
+    labelSecondary = Color(0xD6E8EEF7),
+    labelTertiary = Color(0xADCCD5E6),
     accent = Color(0xFF0A84FF),
     onAccent = Color.White,
     accentGreen = Color(0xFF30D158),
     accentAmber = Color(0xFFFF9F0A),
-    accentRed = Color(0xFFFF453A)
+    accentRed = Color(0xFFFF453A),
+    frostedCardFill = Color(0x8F151924)
 )
 
 private val AmoledDesktopBase = DarkDesktopBase.copy(
-    regularFill = Color(0x8A060608),
-    regularFillFallback = Color(0xD9060608),
+    regularFill = Color(0xA30A0A0D),
+    regularFillFallback = Color(0xA30A0A0D),
     contentBackground = Color(0xFF000000),
     standardCardFill = Color(0xFF0A0A0D),
     standardCardElevatedFill = Color(0xFF141419),
     standardCardBorder = Color(0x24FFFFFF),
-    controlTrackFill = Color(0xFF121216)
+    controlTrackFill = Color(0xFF121216),
+    frostedCardFill = Color(0xA30A0A0D)
 )
 
 private val LightDesktopBase = DesktopColorPalette(
     isDark = false,
-    regularFill = Color(0x78FFFFFF),
-    regularFillFallback = Color(0xDBFFFFFF),
+    regularFill = Color(0xBDFFFFFF),
+    regularFillFallback = Color(0xBDFFFFFF),
     clearFill = Color(0x1FFFFFFF),
     clearBrightMediaDimScrim = Color(0x59000000),
     rimBorder = Color(0x2E0F172A),
@@ -97,14 +100,15 @@ private val LightDesktopBase = DesktopColorPalette(
     standardCardElevatedFill = Color(0xFFF7F9FC),
     standardCardBorder = Color(0x1F0F172A),
     controlTrackFill = Color(0xFFE1E6F0),
-    labelPrimary = Color(0xFF0E1320),
-    labelSecondary = Color(0xB81E273B),
-    labelTertiary = Color(0xB33B465E),
+    labelPrimary = Color(0xFF0B101B),
+    labelSecondary = Color(0xD61A2336),
+    labelTertiary = Color(0xB3333E54),
     accent = Color(0xFF007AFF),
     onAccent = Color.White,
     accentGreen = Color(0xFF1A8F34),
     accentAmber = Color(0xFFC26400),
-    accentRed = Color(0xFFFF3B30)
+    accentRed = Color(0xFFFF3B30),
+    frostedCardFill = Color(0xBDFFFFFF)
 )
 
 val LocalDesktopColors = staticCompositionLocalOf { DarkDesktopBase }

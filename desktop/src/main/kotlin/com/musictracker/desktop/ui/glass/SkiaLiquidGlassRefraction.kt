@@ -45,20 +45,20 @@ data class DesktopGlassOptics(
 object DesktopGlassOpticsTokens {
     const val MinSafeBlurRadiusPx: Float = 0.5f
 
-    const val BaseOpacityDark: Float = 0.34f
-    const val BaseOpacityLight: Float = 0.48f
+    const val BaseOpacityDark: Float = 0.56f
+    const val BaseOpacityLight: Float = 0.74f
     const val ClearOpacityDark: Float = 0.20f
     const val ClearOpacityLight: Float = 0.30f
     const val NestedSurfaceLiftDark: Float = 0.12f
     const val NestedSurfaceLiftLight: Float = 0.42f
     const val TopSheenAlpha: Float = 0f
-    const val SpecularRimAlphaDark: Float = 0.38f
-    const val SpecularRimAlphaLight: Float = 0.72f
+    const val SpecularRimAlphaDark: Float = 0.42f
+    const val SpecularRimAlphaLight: Float = 0.78f
     const val TintGlazeStartAlpha: Float = 0.22f
     const val TintGlazeEndAlpha: Float = 0.10f
 
     val Regular = DesktopGlassOptics(
-        blurRadius = 18.dp,
+        blurRadius = 6.dp,
         refraction = 9.dp,
         edgeThickness = 14.dp,
         dispersion = 0.45.dp,
@@ -69,7 +69,7 @@ object DesktopGlassOpticsTokens {
     )
 
     val Clear = DesktopGlassOptics(
-        blurRadius = 10.dp,
+        blurRadius = 2.5.dp,
         refraction = 12.dp,
         edgeThickness = 16.dp,
         dispersion = 0.55.dp,
@@ -80,7 +80,7 @@ object DesktopGlassOpticsTokens {
     )
 
     val Sheet = Regular.copy(
-        blurRadius = 20.dp,
+        blurRadius = 8.dp,
         refraction = 10.dp,
         edgeThickness = 15.dp,
         specularIntensity = 0.28f,
@@ -297,22 +297,39 @@ internal fun DrawScope.drawDesktopGlassOptics(
         )
     }
 
-    // 2. Razor-thin 0.6dp 315° Fresnel dual-corner catchlight bevel rim
-    val strokePx = 0.6.dp.toPx()
-    val halfStroke = strokePx / 2f
-    val outerWidth = (size.width - strokePx).coerceAtLeast(0f)
-    val outerHeight = (size.height - strokePx).coerceAtLeast(0f)
-    val outerRadius = (radius - halfStroke).coerceAtLeast(0f)
+    // 2. Outer dark contact hairline (0.8.dp, recessed physical separation from backdrop)
+    val contactStrokePx = 0.8.dp.toPx()
+    val halfContact = contactStrokePx / 2f
+    val contactRadius = (radius - halfContact).coerceAtLeast(0f)
+    drawRoundRect(
+        color = Color.Black.copy(alpha = if (colors.isDark) 0.42f else 0.10f),
+        topLeft = Offset(halfContact, halfContact),
+        size = Size(
+            (size.width - contactStrokePx).coerceAtLeast(0f),
+            (size.height - contactStrokePx).coerceAtLeast(0f)
+        ),
+        cornerRadius = CornerRadius(contactRadius, contactRadius),
+        style = Stroke(width = contactStrokePx)
+    )
 
-    val outerRimBrush = when {
+    // 3. Inner-inset (0.75.dp) razor-thin 0.75.dp opposing dual-corner specular catchlight
+    val strokePx = 0.75.dp.toPx()
+    val insetPx = 0.75.dp.toPx()
+    val innerOffset = insetPx + strokePx / 2f
+    val innerWidth = (size.width - innerOffset * 2f).coerceAtLeast(0f)
+    val innerHeight = (size.height - innerOffset * 2f).coerceAtLeast(0f)
+    val innerRadius = (radius - innerOffset).coerceAtLeast(0f)
+
+    val nestedBoost = if (isNested) 0.06f else 0f
+    val innerRimBrush = when {
         tintColor != null -> {
             val highlight = lerp(Color.White, tintColor, 0.35f)
             Brush.linearGradient(
                 colorStops = arrayOf(
-                    0.0f to highlight.copy(alpha = 0.44f),
-                    0.28f to tintColor.copy(alpha = 0.08f),
-                    0.74f to tintColor.copy(alpha = 0.06f),
-                    1.0f to highlight.copy(alpha = 0.22f)
+                    0.0f to highlight.copy(alpha = (0.48f + nestedBoost).coerceAtMost(1f)),
+                    0.30f to tintColor.copy(alpha = 0.08f),
+                    0.70f to tintColor.copy(alpha = 0.06f),
+                    1.0f to highlight.copy(alpha = (0.24f + nestedBoost * 0.5f).coerceAtMost(1f))
                 ),
                 start = Offset.Zero,
                 end = Offset(size.width, size.height)
@@ -321,10 +338,10 @@ internal fun DrawScope.drawDesktopGlassOptics(
         colors.isDark -> {
             Brush.linearGradient(
                 colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = 0.38f),
-                    0.28f to Color.White.copy(alpha = 0.04f),
-                    0.74f to Color.White.copy(alpha = 0.04f),
-                    1.0f to Color.White.copy(alpha = 0.16f)
+                    0.0f to Color.White.copy(alpha = (0.42f + nestedBoost).coerceAtMost(1f)),
+                    0.30f to Color.White.copy(alpha = 0.04f),
+                    0.70f to Color.White.copy(alpha = 0.04f),
+                    1.0f to Color.White.copy(alpha = (0.18f + nestedBoost * 0.5f).coerceAtMost(1f))
                 ),
                 start = Offset.Zero,
                 end = Offset(size.width, size.height)
@@ -333,10 +350,10 @@ internal fun DrawScope.drawDesktopGlassOptics(
         else -> {
             Brush.linearGradient(
                 colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = 0.72f),
-                    0.28f to Color(0xFF0F172A).copy(alpha = 0.12f),
-                    0.74f to Color(0xFF0F172A).copy(alpha = 0.05f),
-                    1.0f to Color.White.copy(alpha = 0.34f)
+                    0.0f to Color.White.copy(alpha = 0.78f),
+                    0.30f to Color.White.copy(alpha = 0.14f),
+                    0.70f to Color.White.copy(alpha = 0.14f),
+                    1.0f to Color.White.copy(alpha = 0.36f)
                 ),
                 start = Offset.Zero,
                 end = Offset(size.width, size.height)
@@ -344,10 +361,10 @@ internal fun DrawScope.drawDesktopGlassOptics(
         }
     }
     drawRoundRect(
-        brush = outerRimBrush,
-        topLeft = Offset(halfStroke, halfStroke),
-        size = Size(outerWidth, outerHeight),
-        cornerRadius = CornerRadius(outerRadius, outerRadius),
+        brush = innerRimBrush,
+        topLeft = Offset(innerOffset, innerOffset),
+        size = Size(innerWidth, innerHeight),
+        cornerRadius = CornerRadius(innerRadius, innerRadius),
         style = Stroke(width = strokePx)
     )
 }
