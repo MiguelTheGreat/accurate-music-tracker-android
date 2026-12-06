@@ -6,6 +6,7 @@ import com.musictracker.app.domain.model.MediaMetadataSnapshot
 import com.musictracker.app.domain.model.NowTrackingState
 import com.musictracker.app.domain.model.PlaybackEvent
 import com.musictracker.app.domain.model.PlaybackStateSnapshot
+import com.musictracker.app.domain.model.PlaybackStatus
 import com.musictracker.app.domain.normalization.MusicMetadataNormalizer
 import com.musictracker.app.domain.tracking.PlaySessionStateMachine
 import com.musictracker.app.sync.DeltaSyncResponse
@@ -43,6 +44,18 @@ data class SuggestedDesktopApp(
     val sampleTrack: String
 )
 
+data class DetectedDesktopSession(
+    val aumid: String,
+    val friendlyName: String,
+    val category: MediaSourceCategory,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val isPlaying: Boolean,
+    val isAllowed: Boolean,
+    val reason: String
+)
+
 data class DesktopSyncStatus(
     val serverRunning: Boolean = false,
     val localIp: String = "127.0.0.1",
@@ -78,6 +91,9 @@ class DesktopTrackingController(
     private val _suggestedApps = MutableStateFlow<List<SuggestedDesktopApp>>(emptyList())
     val suggestedApps: StateFlow<List<SuggestedDesktopApp>> = _suggestedApps.asStateFlow()
 
+    private val _detectedSessions = MutableStateFlow<List<DetectedDesktopSession>>(emptyList())
+    val detectedSessions: StateFlow<List<DetectedDesktopSession>> = _detectedSessions.asStateFlow()
+
     private val _syncStatus = MutableStateFlow(
         DesktopSyncStatus(
             localIp = resolveLocalLanIp(),
@@ -109,6 +125,13 @@ class DesktopTrackingController(
             }
         }
         bridge.start()
+
+        // 1b. Re-evaluate detected sessions whenever allowlist or browser-tracking preferences change
+        scope.launch {
+            preferencesStore.preferences.collect {
+                refreshDetectedSessions()
+            }
+        }
 
         // 2. 1 Hz heartbeat tick for state machine debounce promotion & overrun checks + live presence update
         scope.launch {
@@ -171,9 +194,52 @@ class DesktopTrackingController(
             }
         }
         _suggestedApps.value = _suggestedApps.value.filterNot { it.aumid.equals(app.aumid, ignoreCase = true) }
+        refreshDetectedSessions()
         latestRawSessionByAumid[app.aumid.lowercase()]?.let { cached ->
             handleBridgeEvent(cached)
         }
+    }
+
+    fun toggleDetectedAppAllowed(aumid: String, allow: Boolean) {
+        val normalized = aumid.trim()
+        if (normalized.isEmpty()) return
+        val category = BrowserMediaGuard.classifySource(normalized).first
+        preferencesStore.update { prefs ->
+            val updatedAllowed = if (allow) {
+                prefs.allowedApps + normalized
+            } else {
+                prefs.allowedApps.filterNot { it.equals(normalized, ignoreCase = true) }.toSet()
+            }
+            if (allow && category == MediaSourceCategory.BROWSER) {
+                prefs.copy(
+                    browserTrackingEnabled = true,
+                    allowedApps = updatedAllowed
+                )
+            } else {
+                prefs.copy(allowedApps = updatedAllowed)
+            }
+        }
+        if (allow) {
+            _suggestedApps.value = _suggestedApps.value.filterNot { it.aumid.equals(normalized, ignoreCase = true) }
+        } else if (!_isPaused.value) {
+            val completed = stateMachine.onSessionEnded(normalized)
+            persistSessions(completed)
+        }
+        refreshDetectedSessions()
+        if (allow) {
+            latestRawSessionByAumid[normalized.lowercase()]?.let { cached ->
+                handleBridgeEvent(cached)
+            }
+        }
+    }
+
+    fun toggleAllowedApp(aumid: String) {
+        val normalized = aumid.trim()
+        if (normalized.isEmpty()) return
+        val currentlyExplicitlyAllowed = preferencesStore.current.allowedApps.any {
+            it.equals(normalized, ignoreCase = true)
+        }
+        toggleDetectedAppAllowed(normalized, allow = !currentlyExplicitlyAllowed)
     }
 
     fun dismissSuggestedApp(aumid: String) {
@@ -347,6 +413,8 @@ class DesktopTrackingController(
             is DesktopMediaEvent.Heartbeat -> Unit
 
             is DesktopMediaEvent.SessionRemoved -> {
+                latestRawSessionByAumid.remove(event.aumid.lowercase())
+                refreshDetectedSessions()
                 if (!_isPaused.value) {
                     val completed = stateMachine.onSessionEnded(event.aumid)
                     persistSessions(completed)
@@ -355,6 +423,7 @@ class DesktopTrackingController(
 
             is DesktopMediaEvent.SessionUpdated -> {
                 latestRawSessionByAumid[event.aumid.lowercase()] = event
+                refreshDetectedSessions()
                 if (_isPaused.value) return
                 val prefs = preferencesStore.current
                 val decision = BrowserMediaGuard.evaluate(
@@ -398,6 +467,38 @@ class DesktopTrackingController(
                 persistSessions(completed)
             }
         }
+    }
+
+    private fun refreshDetectedSessions() {
+        val prefs = preferencesStore.current
+        val list = latestRawSessionByAumid.values
+            .map { raw ->
+                val decision = BrowserMediaGuard.evaluate(
+                    aumid = raw.aumid,
+                    title = raw.title,
+                    artist = raw.artist,
+                    album = raw.album,
+                    browserTrackingEnabled = prefs.browserTrackingEnabled,
+                    allowedApps = prefs.allowedApps
+                )
+                DetectedDesktopSession(
+                    aumid = raw.aumid,
+                    friendlyName = decision.friendlyName,
+                    category = decision.category,
+                    title = raw.title,
+                    artist = raw.artist,
+                    album = raw.album,
+                    isPlaying = raw.playbackStatus == PlaybackStatus.PLAYING,
+                    isAllowed = decision.allowed,
+                    reason = decision.reason
+                )
+            }
+            .sortedWith(
+                compareByDescending<DetectedDesktopSession> { it.isPlaying }
+                    .thenBy { it.friendlyName.lowercase() }
+                    .thenBy { it.aumid.lowercase() }
+            )
+        _detectedSessions.value = list
     }
 
     private fun recordSuggestion(

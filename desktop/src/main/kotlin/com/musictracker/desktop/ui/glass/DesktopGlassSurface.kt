@@ -34,10 +34,13 @@ enum class DesktopGlassVariant {
 
 /**
  * Reusable SkSL-backed frosted glass surface for floating panels, navigation rail,
- * content cards, nested pills, and the always-on-top mini-widget.
+ * content cards, and nested pills.
  * Automatically renders Lifted Nested Glass-on-Glass (zero recursive double-blur) when
  * nested inside another [DesktopGlassSurface], and layers a 22%->10% diagonal tint glaze
- * with a tinted Fresnel specular border when [tintColor] is provided.
+ * with a razor-thin 0.6dp Fresnel specular border when [tintColor] is provided.
+ *
+ * Skia [RenderEffect] GPU FBOs are only allocated when [enableShaderRefraction] is true
+ * (e.g. NavigationRail, Now Tracking hero card), keeping dense scrolling lists zero-FBO.
  */
 @Composable
 fun DesktopGlassSurface(
@@ -45,11 +48,13 @@ fun DesktopGlassSurface(
     shape: Shape = RoundedCornerShape(20.dp),
     variant: DesktopGlassVariant = DesktopGlassVariant.REGULAR,
     tintColor: Color? = null,
+    enableShaderRefraction: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     val colors = DesktopTheme.colors
     val density = LocalDensity.current
     val isNested = LocalInsideDesktopGlass.current
+    val useShader = enableShaderRefraction && !isNested
     val optics = when (variant) {
         DesktopGlassVariant.REGULAR -> DesktopGlassOpticsTokens.Regular
         DesktopGlassVariant.CLEAR -> DesktopGlassOpticsTokens.Clear
@@ -57,11 +62,11 @@ fun DesktopGlassSurface(
         DesktopGlassVariant.NAV_LENS -> DesktopGlassOpticsTokens.NavLens
     }
 
-    val effectBuilder = remember { SkiaGlassEffectBuilder() }
+    val effectBuilder = remember(useShader) { if (useShader) SkiaGlassEffectBuilder() else null }
     var surfaceSize by remember { mutableStateOf(IntSize.Zero) }
 
-    val renderedEffect = remember(isNested, surfaceSize, optics, shape, colors.isDark, density) {
-        if (isNested || surfaceSize.width < 4 || surfaceSize.height < 4) {
+    val renderedEffect = remember(useShader, surfaceSize, optics, shape, colors.isDark, density) {
+        if (!useShader || effectBuilder == null || surfaceSize.width < 4 || surfaceSize.height < 4) {
             null
         } else {
             val sizeF = androidx.compose.ui.geometry.Size(
@@ -130,22 +135,30 @@ fun DesktopGlassSurface(
         }
     }
 
-    Box(
-        modifier = modifier
+    val outerModifier = if (useShader) {
+        modifier
             .onSizeChanged { surfaceSize = it }
             .clip(shape)
-    ) {
-        // Backdrop optical layer
-        Box(
-            modifier = Modifier
+    } else {
+        modifier.clip(shape)
+    }
+
+    Box(modifier = outerModifier) {
+        // Backdrop optical layer (zero GPU FBO when renderedEffect == null)
+        val backdropModifier = if (renderedEffect != null) {
+            Modifier
                 .matchParentSize()
                 .graphicsLayer {
-                    if (renderedEffect != null) {
-                        renderEffect = renderedEffect
-                    }
+                    renderEffect = renderedEffect
                     clip = true
                     this.shape = shape
                 }
+        } else {
+            Modifier.matchParentSize()
+        }
+
+        Box(
+            modifier = backdropModifier
                 .background(fillColor, shape)
                 .drawBehind {
                     drawDesktopGlassOptics(

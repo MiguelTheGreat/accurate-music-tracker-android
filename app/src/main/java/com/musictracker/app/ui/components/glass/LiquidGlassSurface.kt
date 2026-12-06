@@ -56,8 +56,8 @@ enum class LiquidGlassVariant {
 
 /**
  * Tracks whether the current composition is already inside a frosted glass surface so nested
- * glass elements render as Lifted Nested Glass (+12% surface lift + Fresnel specular rim +
- * top ambient sheen) without recursive backdrop capture.
+ * glass elements render as Lifted Nested Glass (+12% surface lift + dual-corner Fresnel bevel rim)
+ * without recursive backdrop capture.
  */
 internal val LocalInsideLiquidGlass = compositionLocalOf { false }
 
@@ -69,11 +69,11 @@ internal val LocalInsideLiquidGlass = compositionLocalOf { false }
  * - API 31–32: Samples the sibling [LiquidGlassBackdropState] blurred with `RenderEffect`
  *   (guarded by `blurRadiusPx > 0.5f` to avoid Android's `BlurEffect(0f, 0f)` runtime crash).
  * - Nested glass (`LocalInsideLiquidGlass.current == true`): Renders Lifted Nested Glass
- *   (+12% surface lift, +6% brighter 315° Fresnel rim, 14% top ambient sheen) with zero
+ *   (+12% surface lift, +6% brighter 315° dual-corner Fresnel bevel rim, clean interior) with zero
  *   recursive backdrop capture so 60fps stays rock-solid.
  * - Color-Tinted Glass (`tintColor != null` or [LiquidGlassVariant.Prominent]): Layers a
- *   22% → 10% diagonal translucent color glaze and tinted 315° Fresnel rim over the frosted base.
- * - Accessibility: Honors Reduced Transparency (solid opaque fill, no blur/sheen),
+ *   22% → 10% diagonal translucent color glaze and razor-thin 0.6.dp tinted 315° Fresnel bevel rim.
+ * - Accessibility: Honors Reduced Transparency (solid opaque fill, no blur),
  *   High Contrast (1.5dp high-contrast border, solid prominent fill), and Reduced Motion.
  */
 @Composable
@@ -351,9 +351,8 @@ fun LiquidGlassSurface(
  * Shared single-pass Apple Frosted Glass optical overlay drawn behind foreground content:
  * 1. Optional Lifted Nested Glass surface lift (+12% brightness when nested inside glass).
  * 2. Optional 22% → 10% diagonal Color-Tinted Glass glaze.
- * 3. 14% Top Ambient Sheen fading to 0% at 42% height.
- * 4. 315° Specular Fresnel Rim (28% dark / 50% light, +6% brighter when nested, or color-tinted
- *    46% → 18% when [tintColor] is provided; 1.5dp high-contrast solid border when enabled).
+ * 3. Clean, evenly frosted interior (zero top-half gloss wash) framed by a razor-thin 0.6.dp
+ *    315° dual-corner Specular Fresnel bevel rim (1.5.dp high-contrast solid border when enabled).
  */
 internal fun DrawScope.drawAppleFrostedGlassOverlay(
     shape: Shape,
@@ -397,24 +396,7 @@ internal fun DrawScope.drawAppleFrostedGlassOverlay(
         )
     }
 
-    // 3. Top Ambient Sheen (14% dark / 24% light fading smoothly to 0% at 42% height)
-    val sheenTopAlpha = if (colors.isDark) {
-        LiquidGlassMetrics.TopSheenAlpha
-    } else {
-        0.24f
-    }
-    drawRoundRect(
-        brush = Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = sheenTopAlpha),
-                0.42f to Color.Transparent,
-                1.0f to Color.Transparent
-            )
-        ),
-        cornerRadius = cornerRadius
-    )
-
-    // 4. 315° Specular Fresnel Rim
+    // 3. 315° Dual-Corner Specular Fresnel Bevel Rim (razor-thin 0.6.dp catchlight, 1.5.dp highContrast)
     val strokePx = if (highContrast) {
         LiquidGlassMetrics.RimWidthHighContrast.toPx()
     } else {
@@ -437,14 +419,12 @@ internal fun DrawScope.drawAppleFrostedGlassOverlay(
         val nestedBoost = if (isNestedGlass) LiquidGlassMetrics.NestedRimBoostAlpha else 0f
         val rimBrush = when {
             tintColor != null -> {
-                val startAlpha = (LiquidGlassMetrics.ColorTintRimStartAlpha + nestedBoost).coerceAtMost(0.64f)
-                val endAlpha = (LiquidGlassMetrics.ColorTintRimEndAlpha + nestedBoost * 0.5f).coerceAtMost(0.36f)
                 Brush.linearGradient(
                     colorStops = arrayOf(
-                        0.0f to tintColor.copy(alpha = startAlpha),
-                        0.32f to tintColor.copy(alpha = (startAlpha * 0.56f)),
-                        0.72f to tintColor.copy(alpha = endAlpha),
-                        1.0f to tintColor.copy(alpha = (startAlpha * 0.64f))
+                        0.0f to tintColor.copy(alpha = 0.44f),
+                        0.30f to tintColor.copy(alpha = 0.08f),
+                        0.70f to tintColor.copy(alpha = 0.06f),
+                        1.0f to tintColor.copy(alpha = 0.22f)
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height)
@@ -452,12 +432,11 @@ internal fun DrawScope.drawAppleFrostedGlassOverlay(
             }
 
             colors.isDark -> {
-                val catchlight = (0.28f + nestedBoost).coerceAtMost(0.42f)
                 Brush.linearGradient(
                     colorStops = arrayOf(
-                        0.0f to Color.White.copy(alpha = catchlight),
-                        0.28f to Color.White.copy(alpha = 0.10f + nestedBoost * 0.5f),
-                        0.72f to Color.White.copy(alpha = 0.06f + nestedBoost * 0.35f),
+                        0.0f to Color.White.copy(alpha = 0.38f + nestedBoost),
+                        0.30f to Color.White.copy(alpha = 0.04f),
+                        0.70f to Color.White.copy(alpha = 0.04f),
                         1.0f to Color.White.copy(alpha = 0.16f + nestedBoost * 0.5f)
                     ),
                     start = Offset.Zero,
@@ -466,13 +445,12 @@ internal fun DrawScope.drawAppleFrostedGlassOverlay(
             }
 
             else -> {
-                val catchlight = (0.50f + nestedBoost).coerceAtMost(0.70f)
                 Brush.linearGradient(
                     colorStops = arrayOf(
-                        0.0f to Color.White.copy(alpha = catchlight),
-                        0.30f to Color(0xFF0F172A).copy(alpha = 0.10f),
-                        0.74f to Color(0xFF0F172A).copy(alpha = 0.07f),
-                        1.0f to Color(0xFF0F172A).copy(alpha = 0.14f)
+                        0.0f to Color.White.copy(alpha = 0.72f),
+                        0.30f to Color.White.copy(alpha = 0.12f),
+                        0.70f to Color.Black.copy(alpha = 0.05f),
+                        1.0f to Color.White.copy(alpha = 0.34f)
                     ),
                     start = Offset.Zero,
                     end = Offset(size.width, size.height)

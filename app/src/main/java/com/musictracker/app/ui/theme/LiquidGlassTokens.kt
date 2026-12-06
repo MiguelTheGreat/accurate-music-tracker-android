@@ -151,10 +151,10 @@ object LiquidGlassMetrics {
     const val ColorTintGlassEndAlpha: Float = 0.10f
     const val ColorTintRimStartAlpha: Float = 0.46f
     const val ColorTintRimEndAlpha: Float = 0.18f
-    const val TopSheenAlpha: Float = 0.14f
+    const val TopSheenAlpha: Float = 0f
     const val NestedRimBoostAlpha: Float = 0.06f
     val TouchBloomRadius: Dp = 140.dp
-    val RimWidthStandard: Dp = 1.dp
+    val RimWidthStandard: Dp = 0.6.dp
     val RimWidthHighContrast: Dp = 1.5.dp
     val MinRowHeight: Dp = 68.dp
     val NavBarHeight: Dp = 64.dp

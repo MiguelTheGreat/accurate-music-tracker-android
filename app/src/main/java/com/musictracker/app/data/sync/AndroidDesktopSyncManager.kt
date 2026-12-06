@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -220,6 +221,18 @@ class AndroidDesktopSyncManager(
                 )
             }
             Result.failure(e)
+        }
+    }
+
+    /**
+     * Pairs a PC from a scanned QR URI and immediately kicks off a delta sync in the background.
+     */
+    fun pairAndSyncFromQr(rawInput: String) {
+        scope.launch(ioDispatcher) {
+            val paired = pairFromInput(rawInput)
+            paired.onSuccess { entity ->
+                syncPeer(entity.deviceId)
+            }
         }
     }
 

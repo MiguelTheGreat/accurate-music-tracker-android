@@ -37,12 +37,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musictracker.desktop.data.DesktopThemeMode
 import com.musictracker.desktop.tracking.BrowserMediaGuard
 import com.musictracker.desktop.tracking.DesktopTrackingController
+import com.musictracker.desktop.tracking.DetectedDesktopSession
 import com.musictracker.desktop.ui.glass.DesktopGlassSurface
 import com.musictracker.desktop.ui.glass.DesktopGlassVariant
+import com.musictracker.desktop.ui.motion.desktopTactileBounce
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
@@ -54,6 +57,7 @@ fun DesktopSettingsScreen(
 ) {
     val colors = DesktopTheme.colors
     val prefs by controller.preferencesStore.preferences.collectAsState()
+    val detectedSessions by controller.detectedSessions.collectAsState()
     var newAppInput by remember { mutableStateOf("") }
     var dataStatus by remember { mutableStateOf<String?>(null) }
 
@@ -69,6 +73,42 @@ fun DesktopSettingsScreen(
                 fontWeight = FontWeight.Bold,
                 color = colors.labelPrimary
             )
+        }
+
+        // 0. Live Detected Windows Media Sessions (1-Click Allowlist)
+        item {
+            SettingsCard(title = "Detected Windows Media Sessions") {
+                Text(
+                    text = "Every active Windows audio app detected right now. Toggle any app to start or stop tracking immediately.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.labelTertiary
+                )
+
+                if (detectedSessions.isEmpty()) {
+                    DesktopGlassSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = "No active Windows media sessions detected right now. Start playing audio in any desktop app or browser to see it here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.labelSecondary,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (session in detectedSessions) {
+                            DetectedSessionRow(
+                                session = session,
+                                onToggleAllow = { allow ->
+                                    controller.toggleDetectedAppAllowed(session.aumid, allow)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // 1. Tracking Sources & Browser Opt-in
@@ -109,13 +149,15 @@ fun DesktopSettingsScreen(
                     )
                     val canAdd = newAppInput.isNotBlank()
                     DesktopGlassSurface(
-                        modifier = Modifier.clickable(enabled = canAdd) {
-                            val trimmed = newAppInput.trim()
-                            if (trimmed.isNotEmpty()) {
-                                controller.preferencesStore.update { it.copy(allowedApps = it.allowedApps + trimmed) }
-                                newAppInput = ""
-                            }
-                        },
+                        modifier = Modifier
+                            .desktopTactileBounce(enabled = canAdd)
+                            .clickable(enabled = canAdd) {
+                                val trimmed = newAppInput.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    controller.toggleDetectedAppAllowed(trimmed, allow = true)
+                                    newAppInput = ""
+                                }
+                            },
                         shape = RoundedCornerShape(12.dp),
                         tintColor = if (canAdd) colors.accent else null
                     ) {
@@ -150,9 +192,7 @@ fun DesktopSettingsScreen(
                                     )
                                     IconButton(
                                         onClick = {
-                                            controller.preferencesStore.update {
-                                                it.copy(allowedApps = it.allowedApps - app)
-                                            }
+                                            controller.toggleDetectedAppAllowed(app, allow = false)
                                         },
                                         modifier = Modifier.size(28.dp)
                                     ) {
@@ -171,7 +211,7 @@ fun DesktopSettingsScreen(
             }
         }
 
-        // 2. Windows Startup, Tray & Mini-Widget
+        // 2. Windows Startup & Tray
         item {
             SettingsCard(title = "Windows & Tray") {
                 SettingToggleRow(
@@ -189,14 +229,6 @@ fun DesktopSettingsScreen(
                     checked = prefs.minimizeToTray,
                     onCheckedChange = { enabled ->
                         controller.preferencesStore.update { it.copy(minimizeToTray = enabled) }
-                    }
-                )
-                SettingToggleRow(
-                    title = "Always-on-top Mini-Widget",
-                    subtitle = "Show a compact floating Now Tracking bar on your desktop.",
-                    checked = prefs.miniWidgetEnabled,
-                    onCheckedChange = { enabled ->
-                        controller.preferencesStore.update { it.copy(miniWidgetEnabled = enabled) }
                     }
                 )
             }
@@ -391,6 +423,94 @@ fun DesktopSettingsScreen(
                         color = colors.labelSecondary
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetectedSessionRow(
+    session: DetectedDesktopSession,
+    onToggleAllow: (Boolean) -> Unit
+) {
+    val colors = DesktopTheme.colors
+    val songLabel = when {
+        session.title.isNotBlank() && session.artist.isNotBlank() -> "${session.title} — ${session.artist}"
+        session.title.isNotBlank() -> session.title
+        else -> "No track metadata"
+    }
+
+    DesktopGlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        tintColor = if (session.isAllowed) colors.accentGreen else null
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (session.isPlaying) colors.accentGreen else colors.labelTertiary)
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = session.friendlyName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.labelPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (session.isAllowed) "Tracked • ${session.reason}" else "Blocked • ${session.reason}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (session.isAllowed) colors.accentGreen else colors.accentAmber,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = songLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.labelSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = session.aumid,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.labelTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            DesktopGlassSurface(
+                modifier = Modifier
+                    .desktopTactileBounce()
+                    .clickable { onToggleAllow(!session.isAllowed) },
+                shape = RoundedCornerShape(50),
+                tintColor = if (session.isAllowed) colors.accentGreen else colors.accent
+            ) {
+                Text(
+                    text = if (session.isAllowed) "Tracked ✓" else "Track",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (session.isAllowed) colors.accentGreen else colors.labelPrimary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                )
             }
         }
     }

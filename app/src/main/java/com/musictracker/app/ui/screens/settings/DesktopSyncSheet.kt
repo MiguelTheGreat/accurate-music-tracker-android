@@ -556,7 +556,7 @@ private fun Modifier.syncColorTintedGlass(
     val borderWidth = if (accessibility.highContrast) {
         LiquidGlassMetrics.RimWidthHighContrast
     } else {
-        1.dp
+        LiquidGlassMetrics.RimWidthStandard
     }
 
     if (accessibility.reduceTransparency) {
@@ -579,24 +579,16 @@ private fun Modifier.syncColorTintedGlass(
             end = Offset.Infinite
         )
     }
-    val topSheen = remember(colors.isDark) {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.22f),
-                0.45f to Color.Transparent
-            )
-        )
-    }
-    val fresnelRim = remember(tintColor, colors.isDark, accessibility.highContrast) {
+    val fresnelRim = remember(tintColor, accessibility.highContrast) {
         if (accessibility.highContrast) {
             Brush.linearGradient(listOf(tintColor, tintColor))
         } else {
             Brush.linearGradient(
                 colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = if (colors.isDark) 0.42f else 0.68f),
-                    0.35f to tintColor.copy(alpha = if (colors.isDark) 0.52f else 0.46f),
-                    0.72f to tintColor.copy(alpha = if (colors.isDark) 0.20f else 0.18f),
-                    1.0f to tintColor.copy(alpha = if (colors.isDark) 0.42f else 0.36f)
+                    0.0f to tintColor.copy(alpha = 0.44f),
+                    0.30f to tintColor.copy(alpha = 0.08f),
+                    0.70f to tintColor.copy(alpha = 0.06f),
+                    1.0f to tintColor.copy(alpha = 0.22f)
                 ),
                 start = Offset.Zero,
                 end = Offset.Infinite
@@ -608,7 +600,6 @@ private fun Modifier.syncColorTintedGlass(
         .clip(shape)
         .background(frostedBase)
         .background(diagonalTint)
-        .background(topSheen)
         .border(width = borderWidth, brush = fresnelRim, shape = shape)
 }
 
@@ -621,7 +612,7 @@ private fun Modifier.syncLiftedNestedGlass(
     val borderWidth = if (accessibility.highContrast) {
         LiquidGlassMetrics.RimWidthHighContrast
     } else {
-        1.dp
+        LiquidGlassMetrics.RimWidthStandard
     }
 
     if (accessibility.reduceTransparency) {
@@ -638,23 +629,27 @@ private fun Modifier.syncLiftedNestedGlass(
 
     val liftedBase = if (colors.isDark) Color(0x40181C27) else Color(0x66FFFFFF)
     val liftOverlay = Color.White.copy(alpha = if (colors.isDark) 0.12f else 0.20f)
-    val topSheen = remember(colors.isDark) {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.26f),
-                0.45f to Color.Transparent
-            )
-        )
-    }
     val fresnelRim = remember(colors.isDark, accessibility.highContrast, colors.standardCardBorderHighContrast) {
         if (accessibility.highContrast) {
             Brush.linearGradient(listOf(colors.standardCardBorderHighContrast, colors.standardCardBorderHighContrast))
+        } else if (colors.isDark) {
+            Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = 0.38f),
+                    0.30f to Color.White.copy(alpha = 0.04f),
+                    0.70f to Color.White.copy(alpha = 0.04f),
+                    1.0f to Color.White.copy(alpha = 0.16f)
+                ),
+                start = Offset.Zero,
+                end = Offset.Infinite
+            )
         } else {
             Brush.linearGradient(
                 colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = if (colors.isDark) 0.32f else 0.72f),
-                    0.45f to Color.White.copy(alpha = if (colors.isDark) 0.10f else 0.26f),
-                    1.0f to Color.White.copy(alpha = if (colors.isDark) 0.22f else 0.44f)
+                    0.0f to Color.White.copy(alpha = 0.72f),
+                    0.30f to Color.White.copy(alpha = 0.12f),
+                    0.70f to Color.Black.copy(alpha = 0.05f),
+                    1.0f to Color.White.copy(alpha = 0.34f)
                 ),
                 start = Offset.Zero,
                 end = Offset.Infinite
@@ -666,6 +661,5 @@ private fun Modifier.syncLiftedNestedGlass(
         .clip(shape)
         .background(liftedBase)
         .background(liftOverlay)
-        .background(topSheen)
         .border(width = borderWidth, brush = fresnelRim, shape = shape)
 }

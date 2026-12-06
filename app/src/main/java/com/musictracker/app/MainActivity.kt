@@ -20,6 +20,7 @@ import com.musictracker.app.worker.WeeklyDigestWorker
 
 class MainActivity : ComponentActivity() {
     private val pendingBlendCode = mutableStateOf<String?>(null)
+    private val pendingSyncPayload = mutableStateOf<String?>(null)
     private val pendingOpenRoute = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -135,6 +136,8 @@ class MainActivity : ComponentActivity() {
                     appContainer = appContainer,
                     incomingBlendCode = pendingBlendCode.value,
                     onConsumeIncomingBlendCode = { pendingBlendCode.value = null },
+                    incomingSyncPayload = pendingSyncPayload.value,
+                    onConsumeIncomingSyncPayload = { pendingSyncPayload.value = null },
                     incomingOpenRoute = pendingOpenRoute.value,
                     onConsumeIncomingOpenRoute = { pendingOpenRoute.value = null }
                 )
@@ -161,6 +164,10 @@ class MainActivity : ComponentActivity() {
             pendingOpenRoute.value = openRoute
         }
         val data = intent?.dataString?.trim() ?: return
+        if (com.musictracker.app.sync.SyncPairingPayload.isSyncPayload(data)) {
+            pendingSyncPayload.value = data
+            return
+        }
         if (data.startsWith(BlendCalculator.PREFIX, ignoreCase = true)) {
             pendingBlendCode.value = data
         }

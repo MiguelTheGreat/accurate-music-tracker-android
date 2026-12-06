@@ -1,5 +1,10 @@
 package com.musictracker.desktop.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -53,6 +57,10 @@ import com.musictracker.desktop.tracking.DesktopTrackingController
 import com.musictracker.desktop.tracking.SuggestedDesktopApp
 import com.musictracker.desktop.ui.glass.DesktopGlassSurface
 import com.musictracker.desktop.ui.glass.DesktopGlassVariant
+import com.musictracker.desktop.ui.motion.DesktopLiveEqualizerBars
+import com.musictracker.desktop.ui.motion.DesktopMotionSpecs
+import com.musictracker.desktop.ui.motion.DesktopRollingNumberText
+import com.musictracker.desktop.ui.motion.desktopTactileBounce
 import kotlinx.coroutines.delay
 
 @Composable
@@ -196,6 +204,7 @@ fun DesktopHomeScreen(
 private fun PlayingOnPhoneBadge(presence: LivePresenceSnapshot) {
     val colors = DesktopTheme.colors
     DesktopGlassSurface(
+        modifier = Modifier.desktopTactileBounce(),
         shape = RoundedCornerShape(50),
         variant = DesktopGlassVariant.REGULAR,
         tintColor = colors.accentGreen
@@ -253,7 +262,8 @@ private fun NowTrackingHeroCard(
     DesktopGlassSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
-        variant = DesktopGlassVariant.REGULAR
+        variant = DesktopGlassVariant.REGULAR,
+        enableShaderRefraction = true
     ) {
         Row(
             modifier = Modifier
@@ -262,11 +272,20 @@ private fun NowTrackingHeroCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            ArtworkThumbnail(
-                artworkPath = state?.artworkUri,
-                size = 80.dp,
-                cornerRadius = 16.dp
-            )
+            AnimatedContent(
+                targetState = state?.artworkUri,
+                transitionSpec = {
+                    fadeIn(tween(DesktopMotionSpecs.CalmCrossfadeMs)) togetherWith
+                        fadeOut(tween(DesktopMotionSpecs.CalmCrossfadeMs))
+                },
+                label = "heroArtworkCrossfade"
+            ) { artworkPath ->
+                ArtworkThumbnail(
+                    artworkPath = artworkPath,
+                    size = 80.dp,
+                    cornerRadius = 16.dp
+                )
+            }
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -288,17 +307,15 @@ private fun NowTrackingHeroCard(
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.GraphicEq,
-                                contentDescription = null,
-                                tint = when {
+                            DesktopLiveEqualizerBars(
+                                isPlaying = isLive,
+                                color = when {
                                     isLive -> colors.accentGreen
                                     isPaused -> colors.accentAmber
                                     else -> colors.labelTertiary
-                                },
-                                modifier = Modifier.size(14.dp)
+                                }
                             )
                             Text(
                                 text = when {
@@ -375,7 +392,7 @@ private fun NowTrackingHeroCard(
                             color = colors.accent,
                             trackColor = colors.controlTrackFill
                         )
-                        Text(
+                        DesktopRollingNumberText(
                             text = if (state.durationMs > 0L) {
                                 "${formatClockMs(listenedMs)} / ${formatClockMs(state.durationMs)}"
                             } else {
@@ -391,6 +408,7 @@ private fun NowTrackingHeroCard(
             DesktopGlassSurface(
                 modifier = Modifier
                     .size(44.dp)
+                    .desktopTactileBounce()
                     .clickable(onClick = onTogglePause),
                 shape = CircleShape,
                 tintColor = if (isPaused) colors.accentAmber else colors.accent
@@ -448,7 +466,9 @@ private fun SmartAllowlistBanner(
             Spacer(Modifier.width(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DesktopGlassSurface(
-                    modifier = Modifier.clickable { onDismiss(suggestion) },
+                    modifier = Modifier
+                        .desktopTactileBounce()
+                        .clickable { onDismiss(suggestion) },
                     shape = RoundedCornerShape(50)
                 ) {
                     Row(
@@ -470,7 +490,9 @@ private fun SmartAllowlistBanner(
                     }
                 }
                 DesktopGlassSurface(
-                    modifier = Modifier.clickable { onApprove(suggestion) },
+                    modifier = Modifier
+                        .desktopTactileBounce()
+                        .clickable { onApprove(suggestion) },
                     shape = RoundedCornerShape(50),
                     tintColor = colors.accent
                 ) {
@@ -535,7 +557,7 @@ private fun SummaryTile(
 ) {
     val colors = DesktopTheme.colors
     DesktopGlassSurface(
-        modifier = modifier,
+        modifier = modifier.desktopTactileBounce(),
         shape = RoundedCornerShape(16.dp),
         variant = DesktopGlassVariant.REGULAR
     ) {
@@ -550,7 +572,7 @@ private fun SummaryTile(
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.labelTertiary
             )
-            Text(
+            DesktopRollingNumberText(
                 text = value,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
@@ -564,7 +586,9 @@ private fun SummaryTile(
 private fun RecentAlbumCard(album: RecentAlbumStat) {
     val colors = DesktopTheme.colors
     DesktopGlassSurface(
-        modifier = Modifier.width(152.dp),
+        modifier = Modifier
+            .width(152.dp)
+            .desktopTactileBounce(),
         shape = RoundedCornerShape(16.dp),
         variant = DesktopGlassVariant.REGULAR
     ) {

@@ -27,10 +27,10 @@ import com.musictracker.app.ui.theme.LiquidGlassTheme
  * Content-layer card that respects the user's chosen [CardSurfaceStyle] and [CornerRoundness].
  *
  * When [CardSurfaceStyle.FROSTED] is active (and Reduced Transparency is off), renders as
- * Apple Frosted Glass (34% dark/AMOLED or 48% light base opacity, 28%/50% 315° Fresnel specular
- * rim, 14% top ambient sheen), automatically lifts by +12% when nested inside glass containers,
- * supports optional 22% Color-Tinted Glass via [tintColor], and marks its interior via
- * [LocalInsideLiquidGlass] so nested controls render as Lifted Nested Glass.
+ * clean-interior Apple Frosted Glass (34% dark/AMOLED or 48% light base opacity, razor-thin
+ * 0.6.dp 315° dual-corner Fresnel bevel rim, zero top gloss wash), automatically lifts by +12%
+ * when nested inside glass containers, supports optional 22% Color-Tinted Glass via [tintColor],
+ * and marks its interior via [LocalInsideLiquidGlass] so nested controls render as Lifted Nested Glass.
  */
 @Composable
 fun StandardMaterialCard(

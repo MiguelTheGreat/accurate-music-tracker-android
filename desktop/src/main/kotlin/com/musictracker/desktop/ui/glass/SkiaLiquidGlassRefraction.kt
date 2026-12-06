@@ -51,10 +51,9 @@ object DesktopGlassOpticsTokens {
     const val ClearOpacityLight: Float = 0.30f
     const val NestedSurfaceLiftDark: Float = 0.12f
     const val NestedSurfaceLiftLight: Float = 0.42f
-    const val TopAmbientSheenAlphaDark: Float = 0.14f
-    const val TopAmbientSheenAlphaLight: Float = 0.28f
-    const val SpecularRimAlphaDark: Float = 0.28f
-    const val SpecularRimAlphaLight: Float = 0.50f
+    const val TopSheenAlpha: Float = 0f
+    const val SpecularRimAlphaDark: Float = 0.38f
+    const val SpecularRimAlphaLight: Float = 0.72f
     const val TintGlazeStartAlpha: Float = 0.22f
     const val TintGlazeEndAlpha: Float = 0.10f
 
@@ -268,8 +267,8 @@ internal class SkiaGlassEffectBuilder {
 /**
  * Draws calibrated Apple Frosted optics:
  * - Optional 22% -> 10% diagonal Color-Tinted Glass glaze when [tintColor] is provided
- * - 14% top ambient sheen (boosted slightly when nested for crisp glass-on-glass depth)
- * - 315° Fresnel specular hairline rim (28% dark / 50% light, brighter when nested, tinted when [tintColor] != null)
+ * - Zero top white gloss sheen (clean transparent glass body)
+ * - Razor-thin 0.6dp 315° Fresnel dual-corner catchlight bevel rim
  */
 internal fun DrawScope.drawDesktopGlassOptics(
     shape: Shape,
@@ -298,41 +297,8 @@ internal fun DrawScope.drawDesktopGlassOptics(
         )
     }
 
-    // 2. Top ambient sheen (14% dark base, boosted when nested)
-    val sheenBrush = if (colors.isDark) {
-        val topAlpha = if (isNested) {
-            DesktopGlassOpticsTokens.TopAmbientSheenAlphaDark + 0.04f
-        } else {
-            DesktopGlassOpticsTokens.TopAmbientSheenAlphaDark
-        }
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = topAlpha),
-                0.32f to Color.White.copy(alpha = topAlpha * 0.20f),
-                1.0f to Color.Transparent
-            )
-        )
-    } else {
-        val topAlpha = if (isNested) {
-            DesktopGlassOpticsTokens.TopAmbientSheenAlphaLight + 0.08f
-        } else {
-            DesktopGlassOpticsTokens.TopAmbientSheenAlphaLight
-        }
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = topAlpha),
-                0.34f to Color.White.copy(alpha = topAlpha * 0.22f),
-                1.0f to Color.Transparent
-            )
-        )
-    }
-    drawRoundRect(
-        brush = sheenBrush,
-        cornerRadius = cornerRadius
-    )
-
-    // 3. 315° Fresnel specular hairline rim (28% dark / 50% light, brighter when nested, tinted when tintColor != null)
-    val strokePx = (if (isNested) 0.9.dp else 0.85.dp).toPx()
+    // 2. Razor-thin 0.6dp 315° Fresnel dual-corner catchlight bevel rim
+    val strokePx = 0.6.dp.toPx()
     val halfStroke = strokePx / 2f
     val outerWidth = (size.width - strokePx).coerceAtLeast(0f)
     val outerHeight = (size.height - strokePx).coerceAtLeast(0f)
@@ -341,51 +307,36 @@ internal fun DrawScope.drawDesktopGlassOptics(
     val outerRimBrush = when {
         tintColor != null -> {
             val highlight = lerp(Color.White, tintColor, 0.35f)
-            val peakAlpha = when {
-                !colors.isDark -> if (isNested) 0.64f else 0.56f
-                isNested -> 0.46f
-                else -> 0.38f
-            }
             Brush.linearGradient(
                 colorStops = arrayOf(
-                    0.0f to highlight.copy(alpha = peakAlpha),
-                    0.30f to tintColor.copy(alpha = if (isNested) 0.32f else 0.26f),
-                    0.74f to tintColor.copy(alpha = if (isNested) 0.18f else 0.14f),
-                    1.0f to tintColor.copy(alpha = if (isNested) 0.36f else 0.28f)
+                    0.0f to highlight.copy(alpha = 0.44f),
+                    0.28f to tintColor.copy(alpha = 0.08f),
+                    0.74f to tintColor.copy(alpha = 0.06f),
+                    1.0f to highlight.copy(alpha = 0.22f)
                 ),
                 start = Offset.Zero,
                 end = Offset(size.width, size.height)
             )
         }
         colors.isDark -> {
-            val peakAlpha = if (isNested) {
-                DesktopGlassOpticsTokens.SpecularRimAlphaDark + 0.10f
-            } else {
-                DesktopGlassOpticsTokens.SpecularRimAlphaDark
-            }
             Brush.linearGradient(
                 colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = peakAlpha),
-                    0.28f to Color.White.copy(alpha = peakAlpha * 0.38f),
-                    0.74f to Color.White.copy(alpha = peakAlpha * 0.24f),
-                    1.0f to Color.White.copy(alpha = peakAlpha * 0.60f)
+                    0.0f to Color.White.copy(alpha = 0.38f),
+                    0.28f to Color.White.copy(alpha = 0.04f),
+                    0.74f to Color.White.copy(alpha = 0.04f),
+                    1.0f to Color.White.copy(alpha = 0.16f)
                 ),
                 start = Offset.Zero,
                 end = Offset(size.width, size.height)
             )
         }
         else -> {
-            val peakAlpha = if (isNested) {
-                DesktopGlassOpticsTokens.SpecularRimAlphaLight + 0.12f
-            } else {
-                DesktopGlassOpticsTokens.SpecularRimAlphaLight
-            }
             Brush.linearGradient(
                 colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = peakAlpha),
-                    0.28f to Color(0xFF0F172A).copy(alpha = if (isNested) 0.12f else 0.09f),
-                    0.74f to Color(0xFF0F172A).copy(alpha = if (isNested) 0.09f else 0.06f),
-                    1.0f to Color.White.copy(alpha = peakAlpha * 0.55f)
+                    0.0f to Color.White.copy(alpha = 0.72f),
+                    0.28f to Color(0xFF0F172A).copy(alpha = 0.12f),
+                    0.74f to Color(0xFF0F172A).copy(alpha = 0.05f),
+                    1.0f to Color.White.copy(alpha = 0.34f)
                 ),
                 start = Offset.Zero,
                 end = Offset(size.width, size.height)

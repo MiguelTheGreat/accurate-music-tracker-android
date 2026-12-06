@@ -88,6 +88,8 @@ fun SettingsRoute(
     viewModel: SettingsViewModel,
     systemPermissionHelper: SystemPermissionHelper,
     onOpenAppearanceStudio: () -> Unit = {},
+    incomingSyncPayload: String? = null,
+    onConsumeIncomingSyncPayload: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -133,6 +135,13 @@ fun SettingsRoute(
         (context.applicationContext as? com.musictracker.app.MusicTrackerApplication)
             ?.appContainer
             ?.desktopSyncManager
+    }
+
+    androidx.compose.runtime.LaunchedEffect(incomingSyncPayload, desktopSyncManager) {
+        val payload = incomingSyncPayload?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        showDesktopSyncSheet = true
+        desktopSyncManager?.pairAndSyncFromQr(payload)
+        onConsumeIncomingSyncPayload()
     }
 
     val importDocumentLauncher = rememberLauncherForActivityResult(

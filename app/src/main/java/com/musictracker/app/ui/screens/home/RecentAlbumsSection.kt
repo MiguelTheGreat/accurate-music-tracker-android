@@ -303,21 +303,13 @@ private fun EarnedFrontToBackSeal(
             end = Offset.Infinite
         )
     }
-    val topSheenBrush = remember {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = 0.14f),
-                0.45f to Color.Transparent
-            )
-        )
-    }
     val fresnelRimBrush = remember(colors.accentAmber) {
         Brush.linearGradient(
             colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = 0.45f),
-                0.35f to colors.accentAmber.copy(alpha = 0.70f),
-                0.75f to colors.accentAmber.copy(alpha = 0.28f),
-                1.0f to colors.accentAmber.copy(alpha = 0.55f)
+                0.0f to colors.accentAmber.copy(alpha = 0.44f),
+                0.30f to colors.accentAmber.copy(alpha = 0.08f),
+                0.70f to colors.accentAmber.copy(alpha = 0.06f),
+                1.0f to colors.accentAmber.copy(alpha = 0.22f)
             ),
             start = Offset.Zero,
             end = Offset.Infinite
@@ -330,15 +322,13 @@ private fun EarnedFrontToBackSeal(
             .background(pillBg)
             .then(
                 if (!accessibility.reduceTransparency) {
-                    Modifier
-                        .background(amberTintBrush)
-                        .background(topSheenBrush)
+                    Modifier.background(amberTintBrush)
                 } else {
                     Modifier
                 }
             )
             .border(
-                width = if (accessibility.highContrast) 1.5.dp else 1.dp,
+                width = if (accessibility.highContrast) 1.5.dp else 0.6.dp,
                 brush = fresnelRimBrush,
                 shape = LiquidGlassShapes.Capsule
             )

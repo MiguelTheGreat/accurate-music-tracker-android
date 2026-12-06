@@ -1,5 +1,6 @@
 package com.musictracker.desktop.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,9 @@ import com.musictracker.app.domain.model.StatsTimeframe
 import com.musictracker.desktop.tracking.DesktopTrackingController
 import com.musictracker.desktop.ui.glass.DesktopGlassSurface
 import com.musictracker.desktop.ui.glass.DesktopGlassVariant
+import com.musictracker.desktop.ui.motion.DesktopMotionSpecs
+import com.musictracker.desktop.ui.motion.DesktopRollingNumberText
+import com.musictracker.desktop.ui.motion.desktopTactileBounce
 
 private enum class StatsTab(val label: String) {
     TRACKS("Tracks"),
@@ -80,7 +84,7 @@ fun DesktopStatsScreen(
                         fontWeight = FontWeight.Bold,
                         color = colors.labelPrimary
                     )
-                    Text(
+                    DesktopRollingNumberText(
                         text = "${formatDurationHuman(summary.totalListenedMs)} across ${summary.playCount} plays",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.labelTertiary
@@ -105,7 +109,9 @@ fun DesktopStatsScreen(
                             val selected = tf == timeframe
                             if (selected) {
                                 DesktopGlassSurface(
-                                    modifier = Modifier.clickable { timeframe = tf },
+                                    modifier = Modifier
+                                        .desktopTactileBounce()
+                                        .clickable { timeframe = tf },
                                     shape = RoundedCornerShape(10.dp),
                                     tintColor = colors.accent
                                 ) {
@@ -120,6 +126,7 @@ fun DesktopStatsScreen(
                             } else {
                                 Box(
                                     modifier = Modifier
+                                        .desktopTactileBounce()
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable { timeframe = tf }
                                         .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -160,6 +167,7 @@ fun DesktopStatsScreen(
                             DesktopGlassSurface(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .desktopTactileBounce()
                                     .clickable { selectedTab = tab },
                                 shape = RoundedCornerShape(10.dp),
                                 tintColor = colors.accent
@@ -182,6 +190,7 @@ fun DesktopStatsScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .desktopTactileBounce()
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable { selectedTab = tab }
                                     .padding(vertical = 10.dp),
@@ -282,6 +291,15 @@ fun DesktopStatsScreen(
 private fun ListeningRhythmChart(hourlyMs: List<Long>) {
     val colors = DesktopTheme.colors
     val maxVal = (hourlyMs.maxOrNull() ?: 0L).coerceAtLeast(1L)
+    val animatedRatios = List(24) { h ->
+        val value = hourlyMs.getOrElse(h) { 0L }
+        val targetRatio = (value.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
+        animateFloatAsState(
+            targetValue = targetRatio,
+            animationSpec = DesktopMotionSpecs.BarSpring,
+            label = "rhythmBar_$h"
+        ).value
+    }
 
     DesktopGlassSurface(
         modifier = Modifier.fillMaxWidth(),
@@ -311,7 +329,7 @@ private fun ListeningRhythmChart(hourlyMs: List<Long>) {
                 val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
                 for (h in 0 until count) {
                     val value = hourlyMs.getOrElse(h) { 0L }
-                    val ratio = (value.toFloat() / maxVal.toFloat()).coerceIn(0f, 1f)
+                    val ratio = animatedRatios[h]
                     val barHeight = (size.height * ratio).coerceAtLeast(if (value > 0L) 6f else 3f)
                     val left = h * (barWidth + gap)
                     val top = size.height - barHeight
@@ -351,6 +369,11 @@ private fun RankedStatRow(
     artworkPath: String? = null
 ) {
     val colors = DesktopTheme.colors
+    val animatedFraction by animateFloatAsState(
+        targetValue = fraction.coerceIn(0f, 1f),
+        animationSpec = DesktopMotionSpecs.BarSpring,
+        label = "rankedBarFraction"
+    )
     DesktopGlassSurface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -405,7 +428,7 @@ private fun RankedStatRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 LinearProgressIndicator(
-                    progress = { fraction.coerceIn(0f, 1f) },
+                    progress = { animatedFraction },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(4.dp)
@@ -415,7 +438,7 @@ private fun RankedStatRow(
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(
+                DesktopRollingNumberText(
                     text = valueText,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,

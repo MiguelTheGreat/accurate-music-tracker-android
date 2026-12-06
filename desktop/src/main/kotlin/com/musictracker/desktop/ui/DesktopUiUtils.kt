@@ -9,7 +9,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -18,7 +19,11 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Image as SkiaImage
+import org.jetbrains.skia.Rect as SkiaRect
+import org.jetbrains.skia.Surface as SkiaSurface
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -57,13 +62,77 @@ fun formatShortTimestamp(epochMs: Long): String {
     }
 }
 
+private const val MAX_ARTWORK_CACHE_ENTRIES = 40
+private const val MAX_ARTWORK_DIMENSION_PX = 256
+
+private object DesktopArtworkCache {
+    private val lock = Any()
+    private val lru = object : LinkedHashMap<String, ImageBitmap>(
+        MAX_ARTWORK_CACHE_ENTRIES,
+        0.75f,
+        true
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean {
+            return size > MAX_ARTWORK_CACHE_ENTRIES
+        }
+    }
+
+    fun getIfPresent(path: String?): ImageBitmap? {
+        if (path.isNullOrBlank()) return null
+        return synchronized(lock) { lru[path] }
+    }
+
+    fun put(path: String, bitmap: ImageBitmap) {
+        synchronized(lock) { lru[path] = bitmap }
+    }
+}
+
 fun loadLocalArtworkBitmap(path: String?): ImageBitmap? {
     if (path.isNullOrBlank()) return null
+    DesktopArtworkCache.getIfPresent(path)?.let { return it }
+
     val file = File(path)
     if (!file.exists() || !file.isFile || file.length() <= 0L) return null
-    return runCatching {
-        SkiaImage.makeFromEncoded(file.readBytes()).toComposeImageBitmap()
+
+    val decoded = runCatching {
+        val rawImage = SkiaImage.makeFromEncoded(file.readBytes())
+        try {
+            val width = rawImage.width
+            val height = rawImage.height
+            if (width <= 0 || height <= 0) return@runCatching null
+
+            val maxDim = maxOf(width, height)
+            if (maxDim > MAX_ARTWORK_DIMENSION_PX) {
+                val scale = MAX_ARTWORK_DIMENSION_PX.toFloat() / maxDim.toFloat()
+                val targetW = (width * scale).toInt().coerceAtLeast(1)
+                val targetH = (height * scale).toInt().coerceAtLeast(1)
+                val surface = SkiaSurface.makeRasterN32Premul(targetW, targetH)
+                try {
+                    surface.canvas.drawImageRect(
+                        rawImage,
+                        SkiaRect.makeWH(targetW.toFloat(), targetH.toFloat())
+                    )
+                    val scaledImage = surface.makeImageSnapshot()
+                    try {
+                        scaledImage.toComposeImageBitmap()
+                    } finally {
+                        scaledImage.close()
+                    }
+                } finally {
+                    surface.close()
+                }
+            } else {
+                rawImage.toComposeImageBitmap()
+            }
+        } finally {
+            rawImage.close()
+        }
     }.getOrNull()
+
+    if (decoded != null) {
+        DesktopArtworkCache.put(path, decoded)
+    }
+    return decoded
 }
 
 @Composable
@@ -74,7 +143,23 @@ fun ArtworkThumbnail(
     modifier: Modifier = Modifier
 ) {
     val colors = DesktopTheme.colors
-    val bitmap = remember(artworkPath) { loadLocalArtworkBitmap(artworkPath) }
+    val bitmap by produceState<ImageBitmap?>(
+        initialValue = DesktopArtworkCache.getIfPresent(artworkPath),
+        key1 = artworkPath
+    ) {
+        if (artworkPath.isNullOrBlank()) {
+            value = null
+            return@produceState
+        }
+        val cached = DesktopArtworkCache.getIfPresent(artworkPath)
+        if (cached != null) {
+            value = cached
+        } else {
+            value = withContext(Dispatchers.IO) {
+                loadLocalArtworkBitmap(artworkPath)
+            }
+        }
+    }
     val shape = RoundedCornerShape(cornerRadius)
 
     Box(
@@ -86,7 +171,7 @@ fun ArtworkThumbnail(
     ) {
         if (bitmap != null) {
             Image(
-                bitmap = bitmap,
+                bitmap = bitmap!!,
                 contentDescription = "Album artwork",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.size(size)

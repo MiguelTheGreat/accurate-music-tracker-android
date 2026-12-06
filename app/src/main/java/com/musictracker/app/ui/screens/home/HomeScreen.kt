@@ -1798,8 +1798,8 @@ private fun TintedGlassStatusBanner(
 }
 
 /**
- * 22% Color-Tinted Glass surface: a 22% -> 10% diagonal tint of [tintColor] over a frosted glass
- * base (34% dark / 48% light) + 14% top white sheen + 1.dp 315° tinted Fresnel specular rim,
+ * 22% Color-Tinted Glass surface: a 22% -> 10% diagonal tint of [tintColor] over a clean frosted
+ * glass base (34% dark / 48% light) + razor-thin 0.6.dp 315° tinted dual-corner Fresnel bevel rim,
  * with accessible Reduce Transparency and High Contrast fallbacks (zero dark-mode `.shadow()`).
  */
 @Composable
@@ -1812,7 +1812,7 @@ internal fun Modifier.homeColorTintedGlass(
     val borderWidth = if (accessibility.highContrast) {
         LiquidGlassMetrics.RimWidthHighContrast
     } else {
-        1.dp
+        LiquidGlassMetrics.RimWidthStandard
     }
 
     if (accessibility.reduceTransparency) {
@@ -1835,24 +1835,16 @@ internal fun Modifier.homeColorTintedGlass(
             end = Offset.Infinite
         )
     }
-    val topSheen = remember(colors.isDark) {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.22f),
-                0.45f to Color.Transparent
-            )
-        )
-    }
-    val fresnelRim = remember(tintColor, colors.isDark, accessibility.highContrast) {
+    val fresnelRim = remember(tintColor, accessibility.highContrast) {
         if (accessibility.highContrast) {
             Brush.linearGradient(listOf(tintColor, tintColor))
         } else {
             Brush.linearGradient(
                 colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = if (colors.isDark) 0.42f else 0.68f),
-                    0.35f to tintColor.copy(alpha = if (colors.isDark) 0.52f else 0.46f),
-                    0.72f to tintColor.copy(alpha = if (colors.isDark) 0.20f else 0.18f),
-                    1.0f to tintColor.copy(alpha = if (colors.isDark) 0.42f else 0.36f)
+                    0.0f to tintColor.copy(alpha = 0.44f),
+                    0.30f to tintColor.copy(alpha = 0.08f),
+                    0.70f to tintColor.copy(alpha = 0.06f),
+                    1.0f to tintColor.copy(alpha = 0.22f)
                 ),
                 start = Offset.Zero,
                 end = Offset.Infinite
@@ -1864,14 +1856,13 @@ internal fun Modifier.homeColorTintedGlass(
         .clip(shape)
         .background(frostedBase)
         .background(diagonalTint)
-        .background(topSheen)
         .border(width = borderWidth, brush = fresnelRim, shape = shape)
 }
 
 /**
  * Apple Frosted Glass + Lifted Nested Glass surface for Home bento tiles and album cards:
- * +12% lifted translucent frosted glass + 14% top white sheen + 1.dp 315° Fresnel specular rim
- * (zero dark-mode `.shadow()`).
+ * +12% clean lifted translucent frosted glass + razor-thin 0.6.dp 315° dual-corner Fresnel bevel
+ * rim (zero dark-mode `.shadow()`).
  */
 @Composable
 internal fun Modifier.homeLiftedNestedGlass(
@@ -1882,7 +1873,7 @@ internal fun Modifier.homeLiftedNestedGlass(
     val borderWidth = if (accessibility.highContrast) {
         LiquidGlassMetrics.RimWidthHighContrast
     } else {
-        1.dp
+        LiquidGlassMetrics.RimWidthStandard
     }
 
     if (accessibility.reduceTransparency) {
@@ -1899,23 +1890,27 @@ internal fun Modifier.homeLiftedNestedGlass(
 
     val liftedBase = if (colors.isDark) Color(0x40181C27) else Color(0x66FFFFFF)
     val liftOverlay = Color.White.copy(alpha = if (colors.isDark) 0.12f else 0.20f)
-    val topSheen = remember(colors.isDark) {
-        Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.0f to Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.26f),
-                0.45f to Color.Transparent
-            )
-        )
-    }
     val fresnelRim = remember(colors.isDark, accessibility.highContrast, colors.standardCardBorderHighContrast) {
         if (accessibility.highContrast) {
             Brush.linearGradient(listOf(colors.standardCardBorderHighContrast, colors.standardCardBorderHighContrast))
+        } else if (colors.isDark) {
+            Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.0f to Color.White.copy(alpha = 0.38f),
+                    0.30f to Color.White.copy(alpha = 0.04f),
+                    0.70f to Color.White.copy(alpha = 0.04f),
+                    1.0f to Color.White.copy(alpha = 0.16f)
+                ),
+                start = Offset.Zero,
+                end = Offset.Infinite
+            )
         } else {
             Brush.linearGradient(
                 colorStops = arrayOf(
-                    0.0f to Color.White.copy(alpha = if (colors.isDark) 0.32f else 0.72f),
-                    0.45f to Color.White.copy(alpha = if (colors.isDark) 0.10f else 0.26f),
-                    1.0f to Color.White.copy(alpha = if (colors.isDark) 0.22f else 0.44f)
+                    0.0f to Color.White.copy(alpha = 0.72f),
+                    0.30f to Color.White.copy(alpha = 0.12f),
+                    0.70f to Color.Black.copy(alpha = 0.05f),
+                    1.0f to Color.White.copy(alpha = 0.34f)
                 ),
                 start = Offset.Zero,
                 end = Offset.Infinite
@@ -1927,6 +1922,5 @@ internal fun Modifier.homeLiftedNestedGlass(
         .clip(shape)
         .background(liftedBase)
         .background(liftOverlay)
-        .background(topSheen)
         .border(width = borderWidth, brush = fresnelRim, shape = shape)
 }

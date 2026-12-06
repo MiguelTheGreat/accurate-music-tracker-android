@@ -90,6 +90,8 @@ fun MusicTrackerNavHost(
     appContainer: AppContainer,
     incomingBlendCode: String? = null,
     onConsumeIncomingBlendCode: () -> Unit = {},
+    incomingSyncPayload: String? = null,
+    onConsumeIncomingSyncPayload: () -> Unit = {},
     incomingOpenRoute: String? = null,
     onConsumeIncomingOpenRoute: () -> Unit = {},
     navController: NavHostController = rememberNavController(),
@@ -105,6 +107,18 @@ fun MusicTrackerNavHost(
     androidx.compose.runtime.LaunchedEffect(incomingBlendCode) {
         if (!incomingBlendCode.isNullOrBlank()) {
             navController.navigate(AppDestination.STATS.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(incomingSyncPayload) {
+        if (!incomingSyncPayload.isNullOrBlank()) {
+            navController.navigate(AppDestination.SETTINGS.route) {
                 popUpTo(navController.graph.findStartDestination().id) {
                     saveState = true
                 }
@@ -190,6 +204,8 @@ fun MusicTrackerNavHost(
             SettingsRoute(
                 viewModel = settingsViewModel,
                 systemPermissionHelper = appContainer.systemPermissionHelper,
+                incomingSyncPayload = incomingSyncPayload,
+                onConsumeIncomingSyncPayload = onConsumeIncomingSyncPayload,
                 onOpenAppearanceStudio = {
                     navController.navigate(ROUTE_APPEARANCE_STUDIO) {
                         launchSingleTop = true

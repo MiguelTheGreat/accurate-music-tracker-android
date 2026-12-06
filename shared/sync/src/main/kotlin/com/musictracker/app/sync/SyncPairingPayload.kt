@@ -33,17 +33,19 @@ data class SyncPairingPayload(
     }
 
     /**
-     * Encodes this payload into a QR-scannable `COLLECTO-SYNC1:` URI.
+     * Encodes this payload into a QR-scannable `collecto1://sync?v=1&...` URI
+     * recognized natively by Samsung Camera and stock Android Camera scanners.
      */
     fun toQrUri(): String {
         val params = listOf(
+            "v" to protocolVersion.toString(),
             "deviceId" to deviceId,
             "name" to deviceName,
             "host" to host,
             "port" to port.toString(),
             "secret" to sharedSecretBase64Url
         ).joinToString("&") { (k, v) -> "$k=${urlEncode(v)}" }
-        return "${URI_PREFIX}v$protocolVersion?$params"
+        return "$DEEP_LINK_PREFIX?$params"
     }
 
     /**
@@ -74,11 +76,24 @@ data class SyncPairingPayload(
     }
 
     companion object {
+        const val DEEP_LINK_PREFIX = "collecto1://sync"
         const val URI_PREFIX = "COLLECTO-SYNC1:"
+        const val URI_SLASH_PREFIX = "collecto-sync1://"
         const val PASTEABLE_PREFIX = "COLLECTO-CODE1:"
         const val SECRET_BYTE_LENGTH = 32 // 256-bit key
 
         private val secureRandom = SecureRandom()
+
+        /**
+         * Returns true if [raw] is a Collecto PC sync pairing URI or code (and NOT a Blend payload).
+         */
+        fun isSyncPayload(raw: String): Boolean {
+            val trimmed = raw.trim()
+            return trimmed.startsWith(DEEP_LINK_PREFIX, ignoreCase = true) ||
+                trimmed.startsWith(URI_PREFIX, ignoreCase = true) ||
+                trimmed.startsWith(URI_SLASH_PREFIX, ignoreCase = true) ||
+                trimmed.startsWith(PASTEABLE_PREFIX, ignoreCase = true)
+        }
 
         /**
          * Generates a cryptographically strong 256-bit shared secret encoded as unpadded Base64URL.
@@ -117,42 +132,61 @@ data class SyncPairingPayload(
         }
 
         /**
-         * Decodes either a `COLLECTO-SYNC1:` QR URI or a `COLLECTO-CODE1:` pasteable code.
-         * Optionally applies a manual `host:port` override (when mDNS is unavailable).
+         * Decodes `collecto1://sync?v=1&...`, `COLLECTO-SYNC1:v1?...`, `collecto-sync1://v1?...`,
+         * or a `COLLECTO-CODE1:` pasteable code. Optionally applies a manual `host:port` override.
          */
         fun decode(rawInput: String, manualHostPortOverride: String? = null): SyncPairingPayload {
             val trimmed = rawInput.trim()
             val uri = when {
-                trimmed.startsWith(URI_PREFIX) -> trimmed
-                trimmed.startsWith(PASTEABLE_PREFIX) -> {
-                    val b64 = trimmed.removePrefix(PASTEABLE_PREFIX).trim()
+                trimmed.startsWith(PASTEABLE_PREFIX, ignoreCase = true) -> {
+                    val b64 = trimmed.substring(PASTEABLE_PREFIX.length).trim()
                     val decodedBytes = try {
                         Base64.getUrlDecoder().decode(b64)
                     } catch (e: IllegalArgumentException) {
                         throw IllegalArgumentException("Malformed pasteable pairing code", e)
                     }
-                    String(decodedBytes, StandardCharsets.UTF_8)
+                    String(decodedBytes, StandardCharsets.UTF_8).trim()
                 }
+                trimmed.startsWith(DEEP_LINK_PREFIX, ignoreCase = true) ||
+                    trimmed.startsWith(URI_PREFIX, ignoreCase = true) ||
+                    trimmed.startsWith(URI_SLASH_PREFIX, ignoreCase = true) -> trimmed
                 else -> throw IllegalArgumentException(
-                    "Unsupported pairing payload format; expected $URI_PREFIX or $PASTEABLE_PREFIX"
+                    "Unsupported pairing payload format; expected $DEEP_LINK_PREFIX, $URI_PREFIX, or $PASTEABLE_PREFIX"
                 )
             }
 
-            require(uri.startsWith(URI_PREFIX)) { "Decoded pairing URI must start with $URI_PREFIX" }
-            val remainder = uri.removePrefix(URI_PREFIX)
-            val qIndex = remainder.indexOf('?')
+            val qIndex = uri.indexOf('?')
             require(qIndex > 0) { "Malformed pairing URI: missing query parameters" }
+            val query = uri.substring(qIndex + 1)
+            val params = parseQueryParams(query)
 
-            val versionPart = remainder.substring(0, qIndex)
-            require(versionPart.startsWith("v")) { "Malformed pairing URI version: $versionPart" }
-            val version = versionPart.removePrefix("v").toIntOrNull()
-                ?: throw IllegalArgumentException("Invalid protocol version: $versionPart")
+            val version: Int = when {
+                uri.startsWith(DEEP_LINK_PREFIX, ignoreCase = true) -> {
+                    params["v"]?.toIntOrNull()
+                        ?: throw IllegalArgumentException("Missing or invalid protocol version in pairing URI")
+                }
+                uri.startsWith(URI_SLASH_PREFIX, ignoreCase = true) -> {
+                    val versionPart = uri.substring(URI_SLASH_PREFIX.length, qIndex).trim('/')
+                    require(versionPart.startsWith("v", ignoreCase = true)) {
+                        "Malformed pairing URI version: $versionPart"
+                    }
+                    versionPart.substring(1).toIntOrNull()
+                        ?: throw IllegalArgumentException("Invalid protocol version: $versionPart")
+                }
+                uri.startsWith(URI_PREFIX, ignoreCase = true) -> {
+                    val versionPart = uri.substring(URI_PREFIX.length, qIndex).trim('/')
+                    require(versionPart.startsWith("v", ignoreCase = true)) {
+                        "Malformed pairing URI version: $versionPart"
+                    }
+                    versionPart.substring(1).toIntOrNull()
+                        ?: throw IllegalArgumentException("Invalid protocol version: $versionPart")
+                }
+                else -> throw IllegalArgumentException("Decoded pairing URI has unsupported scheme")
+            }
+
             require(version == SyncPingResponse.PROTOCOL_VERSION) {
                 "Unsupported pairing protocol version: $version"
             }
-
-            val query = remainder.substring(qIndex + 1)
-            val params = parseQueryParams(query)
 
             val deviceId = params["deviceId"]?.takeIf { it.isNotBlank() }
                 ?: throw IllegalArgumentException("Missing deviceId in pairing payload")

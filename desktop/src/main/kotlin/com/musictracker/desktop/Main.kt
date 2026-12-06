@@ -1,23 +1,37 @@
 package com.musictracker.desktop
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.musictracker.desktop.data.DesktopDatabase
 import com.musictracker.desktop.data.DesktopPaths
 import com.musictracker.desktop.data.DesktopPreferencesStore
 import com.musictracker.desktop.tracking.DesktopTrackingController
+import com.musictracker.desktop.ui.CollectoBrandIconPainter
+import com.musictracker.desktop.ui.CollectoDesktopTheme
 import com.musictracker.desktop.ui.CollectoSystemTray
 import com.musictracker.desktop.ui.DesktopApp
-import com.musictracker.desktop.ui.MiniWidgetWindow
+import com.musictracker.desktop.ui.DesktopTheme
+import com.musictracker.desktop.ui.DesktopTitleBar
+import com.musictracker.desktop.ui.WindowResizeHandles
 import java.awt.Dimension
 import java.awt.SystemTray
 import java.io.File
@@ -68,14 +82,25 @@ private fun launchCollectoDesktop(args: Array<String>) = application {
     }
 
     val prefs by preferencesStore.preferences.collectAsState()
+    val nowTracking by controller.nowTracking.collectAsState()
+    val isPaused by controller.isPaused.collectAsState()
     val traySupported = remember { runCatching { SystemTray.isSupported() }.getOrDefault(false) }
     var mainWindowVisible by remember { mutableStateOf(!startMinimized || !traySupported) }
     val windowState = rememberWindowState(size = DpSize(1120.dp, 760.dp))
+    val windowIcon = remember { CollectoBrandIconPainter() }
 
     fun shutdownApp() {
         controller.stop()
         database.close()
         exitApplication()
+    }
+
+    fun handleCloseRequest() {
+        if (prefs.minimizeToTray && traySupported) {
+            mainWindowVisible = false
+        } else {
+            shutdownApp()
+        }
     }
 
     if (traySupported) {
@@ -88,26 +113,63 @@ private fun launchCollectoDesktop(args: Array<String>) = application {
 
     if (mainWindowVisible) {
         Window(
-            onCloseRequest = {
-                if (prefs.minimizeToTray && traySupported) {
-                    mainWindowVisible = false
-                } else {
-                    shutdownApp()
-                }
-            },
+            onCloseRequest = ::handleCloseRequest,
             state = windowState,
-            title = "Collecto — Music Tracker"
+            title = "Collecto — Music Tracker",
+            icon = windowIcon,
+            undecorated = true,
+            transparent = true
         ) {
             window.minimumSize = Dimension(860, 600)
-            DesktopApp(controller = controller)
-        }
-    }
+            val isMaximized = windowState.placement == WindowPlacement.Maximized
+            val windowShape = RoundedCornerShape(if (isMaximized) 0.dp else 16.dp)
+            val isPlaying = !isPaused && nowTracking?.isPlaying == true
 
-    if (prefs.miniWidgetEnabled) {
-        MiniWidgetWindow(
-            controller = controller,
-            onOpenMainWindow = { mainWindowVisible = true }
-        )
+            CollectoDesktopTheme(
+                themeMode = prefs.themeMode,
+                accentHex = prefs.accentHex
+            ) {
+                val colors = DesktopTheme.colors
+                val borderColor = if (colors.isDark) {
+                    colors.rimBorder.copy(alpha = 0.55f)
+                } else {
+                    colors.standardCardBorder.copy(alpha = 0.90f)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(windowShape)
+                        .background(colors.contentBackground)
+                        .then(
+                            if (isMaximized) Modifier
+                            else Modifier.border(0.75.dp, borderColor, windowShape)
+                        )
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        DesktopTitleBar(
+                            windowState = windowState,
+                            isPlaying = isPlaying,
+                            onCloseRequest = ::handleCloseRequest
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
+                            DesktopApp(controller = controller)
+                        }
+                    }
+
+                    WindowResizeHandles(
+                        windowState = windowState,
+                        enabled = !isMaximized,
+                        minWidth = 860,
+                        minHeight = 600
+                    )
+                }
+            }
+        }
     }
 }
 

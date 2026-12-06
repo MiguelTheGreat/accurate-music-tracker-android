@@ -1,6 +1,13 @@
 package com.musictracker.desktop.ui
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
@@ -33,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -43,6 +50,8 @@ import com.musictracker.desktop.data.DesktopThemeMode
 import com.musictracker.desktop.tracking.DesktopTrackingController
 import com.musictracker.desktop.ui.glass.DesktopGlassSurface
 import com.musictracker.desktop.ui.glass.DesktopGlassVariant
+import com.musictracker.desktop.ui.motion.DesktopMotionSpecs
+import com.musictracker.desktop.ui.motion.desktopTactileBounce
 
 enum class DesktopNavDestination(
     val label: String,
@@ -73,7 +82,7 @@ fun DesktopApp(
                 .fillMaxSize()
                 .background(colors.contentBackground)
         ) {
-            // Calm ambient radial aura behind the desktop window canvas so frosted glass refracts rich color
+            // Cached ambient radial aura behind the desktop window canvas (allocated once per resize/theme change)
             DesktopAmbientAura(
                 accent = colors.accent,
                 emerald = colors.accentGreen,
@@ -94,7 +103,8 @@ fun DesktopApp(
                             .width(88.dp)
                             .fillMaxHeight(),
                         shape = RoundedCornerShape(24.dp),
-                        variant = DesktopGlassVariant.REGULAR
+                        variant = DesktopGlassVariant.REGULAR,
+                        enableShaderRefraction = true
                     ) {
                         Column(
                             modifier = Modifier
@@ -104,29 +114,22 @@ fun DesktopApp(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             // Brand mark
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(colors.accent),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.GraphicEq,
-                                    contentDescription = "Collecto",
-                                    tint = colors.onAccent,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
+                            CollectoBrandIcon(modifier = Modifier.size(44.dp))
 
                             Spacer(Modifier.height(12.dp))
 
                             for (dest in DesktopNavDestination.entries) {
                                 val isSelected = dest == selected
+                                val contentColor by animateColorAsState(
+                                    targetValue = if (isSelected) colors.accent else colors.labelSecondary,
+                                    animationSpec = tween(durationMillis = DesktopMotionSpecs.CalmCrossfadeMs),
+                                    label = "navItemColor_${dest.name}"
+                                )
                                 if (isSelected) {
                                     DesktopGlassSurface(
                                         modifier = Modifier
                                             .width(68.dp)
+                                            .desktopTactileBounce()
                                             .clickable { selected = dest },
                                         shape = RoundedCornerShape(16.dp),
                                         tintColor = colors.accent
@@ -141,14 +144,14 @@ fun DesktopApp(
                                             Icon(
                                                 imageVector = dest.icon,
                                                 contentDescription = dest.label,
-                                                tint = colors.accent,
+                                                tint = contentColor,
                                                 modifier = Modifier.size(22.dp)
                                             )
                                             Text(
                                                 text = dest.label,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = colors.accent
+                                                color = contentColor
                                             )
                                         }
                                     }
@@ -156,6 +159,7 @@ fun DesktopApp(
                                     Column(
                                         modifier = Modifier
                                             .width(68.dp)
+                                            .desktopTactileBounce()
                                             .clip(RoundedCornerShape(16.dp))
                                             .clickable { selected = dest }
                                             .padding(vertical = 10.dp),
@@ -165,14 +169,14 @@ fun DesktopApp(
                                         Icon(
                                             imageVector = dest.icon,
                                             contentDescription = dest.label,
-                                            tint = colors.labelSecondary,
+                                            tint = contentColor,
                                             modifier = Modifier.size(22.dp)
                                         )
                                         Text(
                                             text = dest.label,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Normal,
-                                            color = colors.labelSecondary
+                                            color = contentColor
                                         )
                                     }
                                 }
@@ -189,17 +193,42 @@ fun DesktopApp(
                     }
                 }
 
-                // Main content pane
+                // Main content pane with smooth 220ms slide + fade screen transitions
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
                 ) {
-                    when (selected) {
-                        DesktopNavDestination.HOME -> DesktopHomeScreen(controller = controller)
-                        DesktopNavDestination.STATS -> DesktopStatsScreen(controller = controller)
-                        DesktopNavDestination.SYNC -> DesktopSyncScreen(controller = controller)
-                        DesktopNavDestination.SETTINGS -> DesktopSettingsScreen(controller = controller)
+                    AnimatedContent(
+                        targetState = selected,
+                        transitionSpec = {
+                            val forward = targetState.ordinal >= initialState.ordinal
+                            val enterOffset: (Int) -> Int = { fullHeight ->
+                                if (forward) fullHeight / 28 else -fullHeight / 28
+                            }
+                            val exitOffset: (Int) -> Int = { fullHeight ->
+                                if (forward) -fullHeight / 36 else fullHeight / 36
+                            }
+                            (fadeIn(
+                                animationSpec = tween(durationMillis = DesktopMotionSpecs.CalmCrossfadeMs)
+                            ) + slideInVertically(
+                                animationSpec = tween(durationMillis = DesktopMotionSpecs.CalmCrossfadeMs),
+                                initialOffsetY = enterOffset
+                            )) togetherWith (fadeOut(
+                                animationSpec = tween(durationMillis = DesktopMotionSpecs.CalmCrossfadeMs - 40)
+                            ) + slideOutVertically(
+                                animationSpec = tween(durationMillis = DesktopMotionSpecs.CalmCrossfadeMs - 40),
+                                targetOffsetY = exitOffset
+                            ))
+                        },
+                        label = "desktopScreenTransition"
+                    ) { destination ->
+                        when (destination) {
+                            DesktopNavDestination.HOME -> DesktopHomeScreen(controller = controller)
+                            DesktopNavDestination.STATS -> DesktopStatsScreen(controller = controller)
+                            DesktopNavDestination.SYNC -> DesktopSyncScreen(controller = controller)
+                            DesktopNavDestination.SETTINGS -> DesktopSettingsScreen(controller = controller)
+                        }
                     }
                 }
             }
@@ -232,13 +261,14 @@ private fun DesktopAmbientAura(
         else -> 0.11f
     }
 
-    Canvas(modifier = modifier) {
-        if (size.width <= 0f || size.height <= 0f) return@Canvas
-        val maxDim = maxOf(size.width, size.height)
+    Box(
+        modifier = modifier.drawWithCache {
+            if (size.width <= 0f || size.height <= 0f) {
+                return@drawWithCache onDrawBehind {}
+            }
+            val maxDim = maxOf(size.width, size.height)
 
-        // Primary accent radial wash (top-left)
-        drawRect(
-            brush = Brush.radialGradient(
+            val primaryBrush = Brush.radialGradient(
                 colorStops = arrayOf(
                     0.0f to accent.copy(alpha = accentPeak),
                     0.45f to accent.copy(alpha = accentPeak * 0.32f),
@@ -247,11 +277,8 @@ private fun DesktopAmbientAura(
                 center = Offset(size.width * 0.16f, size.height * 0.16f),
                 radius = maxDim * 0.58f
             )
-        )
 
-        // Complementary violet wash (upper-right)
-        drawRect(
-            brush = Brush.radialGradient(
+            val violetBrush = Brush.radialGradient(
                 colorStops = arrayOf(
                     0.0f to violet.copy(alpha = violetPeak),
                     0.45f to violet.copy(alpha = violetPeak * 0.30f),
@@ -260,11 +287,8 @@ private fun DesktopAmbientAura(
                 center = Offset(size.width * 0.86f, size.height * 0.20f),
                 radius = maxDim * 0.54f
             )
-        )
 
-        // Subtle emerald wash (lower-center/right)
-        drawRect(
-            brush = Brush.radialGradient(
+            val emeraldBrush = Brush.radialGradient(
                 colorStops = arrayOf(
                     0.0f to emerald.copy(alpha = emeraldPeak),
                     0.45f to emerald.copy(alpha = emeraldPeak * 0.28f),
@@ -273,6 +297,12 @@ private fun DesktopAmbientAura(
                 center = Offset(size.width * 0.64f, size.height * 0.90f),
                 radius = maxDim * 0.50f
             )
-        )
-    }
+
+            onDrawBehind {
+                drawRect(brush = primaryBrush)
+                drawRect(brush = violetBrush)
+                drawRect(brush = emeraldBrush)
+            }
+        }
+    )
 }

@@ -20,10 +20,17 @@ class SyncPairingPayloadTest {
         )
 
         val uri = original.toQrUri()
-        assertTrue(uri.startsWith("COLLECTO-SYNC1:v1?"))
+        assertTrue(uri.startsWith("collecto1://sync?v=1&"))
+        assertTrue(SyncPairingPayload.isSyncPayload(uri))
+        assertFalse(SyncPairingPayload.isSyncPayload("COLLECTO1:eyJ2IjoxfQ"))
 
         val decoded = SyncPairingPayload.decode(uri)
         assertEquals(original, decoded)
+
+        // Backwards-compatible legacy COLLECTO-SYNC1:v1?... format still decodes cleanly
+        val legacyUri = "COLLECTO-SYNC1:v1?deviceId=pc-workstation-01&name=Miguel%27s+Gaming+PC&host=192.168.1.42&port=8765&secret=$secret"
+        assertTrue(SyncPairingPayload.isSyncPayload(legacyUri))
+        assertEquals(original, SyncPairingPayload.decode(legacyUri))
     }
 
     @Test

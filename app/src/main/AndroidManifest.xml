@@ -43,6 +43,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="collecto1" />
                 <data android:scheme="COLLECTO1" />
+                <data android:scheme="collecto-sync1" />
+                <data android:scheme="COLLECTO-SYNC1" />
             </intent-filter>
         </activity>
 

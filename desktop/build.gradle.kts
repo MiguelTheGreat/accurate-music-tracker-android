@@ -40,17 +40,34 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.musictracker.desktop.MainKt"
-        jvmArgs("-Dfile.encoding=UTF-8")
+        jvmArgs(
+            "-Xms16m",
+            "-Xmx128m",
+            "-XX:+UseSerialGC",
+            "-XX:+CompactStrings",
+            "-Dfile.encoding=UTF-8"
+        )
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
-            includeAllModules = true
+            modules(
+                "java.base",
+                "java.desktop",
+                "java.sql",
+                "java.naming",
+                "java.logging",
+                "java.management",
+                "java.instrument",
+                "jdk.unsupported",
+                "jdk.crypto.ec"
+            )
             packageName = "Collecto"
             packageVersion = "1.0.0"
             description = "Collecto - Accurate Local-First Music Tracker for Windows"
             appResourcesRootDir.set(project.layout.projectDirectory.dir("appResources"))
 
             windows {
+                iconFile.set(project.file("src/main/resources/collecto-icon.ico"))
                 menuGroup = "Collecto"
                 shortcut = true
                 perUserInstall = true
