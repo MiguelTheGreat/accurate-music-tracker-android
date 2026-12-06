@@ -1,26 +1,34 @@
-# Collecto (v3.5.0) — Now, More You.
+# Collecto (v4.0.0) — Fidget and Widget
 
 **Collecto** is a **local-first** native Android application built with **Kotlin**, **Jetpack Compose**, and **Room (SQLite)** that accurately tracks your true music listening time across YouTube Music, Spotify, Apple Music, and any other Android music player — **without root, Accessibility Services, cloud accounts, or modifying other apps**.
 
-> **Seamless Upgrade Continuity:** Collecto `v3.5.0` retains `applicationId = "com.musictracker.app"`, Room database `music_tracker.db` (schema version `2` with verified `MIGRATION_1_2`), DataStore preferences, and the `MusicNotificationListenerService` component name so existing installs update in place without losing history or permissions.
+> **Seamless Upgrade Continuity:** Collecto `v4.0.0` retains `applicationId = "com.musictracker.app"`, Room database `music_tracker.db` (schema version `3` with verified `MIGRATION_1_2` and `MIGRATION_2_3`), DataStore preferences, and the `MusicNotificationListenerService` component name so existing installs update in place without losing history or permissions.
 
 ---
 
-## What's New in Collecto 3.5 — Now, More You.
+## What's New in Collecto 4.0 — Fidget and Widget
 
-### Appearance Studio (Settings → Appearance → Open Appearance Studio)
-- **Expressive, Calm Personalization:** Full-screen Appearance Studio with a sticky **Live Preview** card, 4 one-tap **Vibe Presets** (**Midnight Vinyl**, **Botanical Calm**, **Editorial Paper**, **Analog Dusk**), and **Reset to Defaults**.
-- **Color & Atmosphere:** 6 curated calm accents (**Ocean**, **Sage**, **Amber**, **Lavender**, **Rose**, **Graphite**), a smooth **Custom Hue** slider, **Artwork Aura** (softly tints the app from your currently playing track's cover art), and **System** (Android 12+ Material You) — with WCAG luminance-aware contrast.
-- **Card Surfaces, Roundness & Typography:** 4 Card Surface styles (**Frosted**, **Soft Matte**, **Tinted Outline**, **Pure Minimal**), 3 Corner Roundness options (**Compact**, **Balanced**, **Pillowy**), and 4 elegant Typography Personalities (**Soft Rounded**, **Modern Sans**, **Editorial Serif**, **Liner Notes**).
-- **Home Layout & Now Tracking Styles:** Reorder or show/hide Home sections and switch **Now Tracking** between **Classic**, **Artwork Focus**, and **Minimal Pill**.
+### Fidget — Expressive-Yet-Calm Motion & Tactile Micro-Interactions
+- **Motion & Feel Controls (Appearance Studio):** Choose between **Expressive**, **Subtle**, and **Reduced** motion (always honoring Android system Reduced Motion), toggle **Tactile Haptics**, and test the feel live with the inline **Fidget Feel Tester**.
+- **Spinnable Now Tracking Artwork & Live Equalizer:** Tap or flick the Now Tracking artwork across **Classic**, **Artwork Focus**, and **Minimal Pill** styles for smooth spring momentum spin and soft quarter-turn haptics, paired with a calm 3-bar breathing equalizer and smooth track-change crossfades.
+- **Rolling Tabular Counters & Interactive Stats:** Zero-jitter rolling digit counters for Now Tracking, Today's Summary, and Stats timeframe totals; horizontal tap/scrub tooltip with haptic ticks across the 24-hour **Listening Rhythm** chart; spring-scaled **52-Week Listening Calendar** tiles; and haptic pop + diagonal shimmer flash on **Trophy Cabinet** badges.
+- **Silky, Snap-Free Dock Minimization:** Phase-locked spring minimization on the floating bottom navigation capsule eliminates icon snapping during scroll transitions.
 
-### 52-Week Listening Calendar & Local-First Discover
-- **52-Week Activity Calendar Heatmap (Stats → Calendar →):** Smooth edge-to-edge 52-week listening calendar tinted with your active accent, `3M / 6M / 1Y` quick-jump pills, auto-selected latest active day, and full day-by-day track history.
-- **Local-First Discover & 30s Previews (Home → Discover):** Taste-matched picks from artists related to your top local artists (zero API keys) with inline **30-second audio previews**, plus automatic offline **Forgotten Favorites (60+ Days)** rediscovery.
+### Widget — OEM-Agnostic, Theme-Synced Home Screen Widgets
+- **Fluid Main Widget (`CollectoGlanceWidget`):** Adapts cleanly to any launcher grid (One UI, HyperOS, Pixel, custom launchers) via `SizeMode.Exact` and launcher-native corner radii — spanning `4×1` Slim, `2×2` Compact, `3×2`/`4×2` Medium, and `4×3+` Large with an interactive `Recent` ↔ `Top (7D)` toggle pill, crisp vector Play/Pause button, and direct `Home` / `Stats` / `Discover` deep links.
+- **Listening Streak & Mini-Heatmap Widget (`CollectoStreakWidget`):** Dedicated fluid widget scaling across 7-day (`2×2`), 14-day (`3×2`), and 28-day (`4×2+`) accent-tinted activity grids that opens the **52-Week Listening Calendar** directly.
+- **Auto Theme, AMOLED & Artwork Aura Sync + One-Tap Pinning:** Both widgets stay synced with your Appearance Studio accent, Artwork Aura, and Theme Mode (including AMOLED) with zero periodic polling — plus live themed previews and one-tap **Pin** buttons in **Settings → Home Screen Widgets**.
 
-### Multi-Day Idle & OEM Background Tracking Reliability (Samsung One UI & Xiaomi HyperOS)
-- **Live State Polling & Dropped-Callback Recovery:** Recovers automatically when OEM power managers (Samsung Sleeping Apps / Cached App Freezer, Xiaomi HyperOS) throttle or drop `MediaController.Callback` after days of idle pause.
-- **Self-Healing Listener Rebind & Watchdog:** Permission-gated `requestRebind()`, cooldown-guarded auto-escalation to `forceRebind()`, direct background `MediaSessionManager` fallback, `ListenerRebindReceiver` (`BOOT_COMPLETED` / `MY_PACKAGE_REPLACED`), 30-minute `TrackingWatchdogWorker`, and a calm Home **Tracking Paused by System → Reconnect** banner.
+### Native Play/Pause & Quick-Launch Music Apps
+- **Instant Play/Pause Controls:** Pause and resume playback directly from Home **Now Tracking** (frosted circular button with 0ms optimistic toggle) or the **Main Home Screen Widget** using the active `MediaController` (zero extra permissions).
+- **Quick-Launch When "Nothing Playing":** Tap quick-launch pills for your installed allowlisted music apps (prioritizing your most recently tracked player) right inside the idle **Nothing Playing** card.
+
+---
+
+## Previous Releases (v3.5.0 — Now, More You.)
+- **Appearance Studio:** Full-screen personalization with sticky Live Preview, 4 Vibe Presets (**Midnight Vinyl**, **Botanical Calm**, **Editorial Paper**, **Analog Dusk**), 6 curated accents + Custom Hue + **Artwork Aura** + Material You, 4 Card Surface styles, 3 Corner Roundness options, 4 Typography Personalities, 3 Now Tracking styles, and Home section reordering.
+- **52-Week Listening Calendar & Local-First Discover:** Edge-to-edge 52-week heatmap with `3M / 6M / 1Y` quick-jump and day-by-day history, plus local-first Discover recommendations with 30-second audio previews and offline Forgotten Favorites (60+ days).
+- **Multi-Day Idle & OEM Reliability:** Live state polling, dropped-callback recovery, self-healing listener rebind, 30-minute `TrackingWatchdogWorker`, HyperOS Autostart shortcut, and Samsung Sleeping Apps guidance.
 
 ---
 
