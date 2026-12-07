@@ -1,8 +1,10 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Music } from "lucide-react";
 import {
   formatDuration,
+  getStats,
   normalizeArtworkSrc,
+  onLibraryUpdated,
   type RankedStatItem,
   type StatsPayload,
   type Timeframe,
@@ -36,20 +38,56 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({
   onChangeTimeframe,
 }) => {
   const [category, setCategory] = useState<CategoryTab>("tracks");
+  const [localStats, setLocalStats] = useState<StatsPayload>(stats);
 
-  const rhythm = stats.hourlyRhythm.length === 24
-    ? stats.hourlyRhythm
-    : Array.from({ length: 24 }, (_, i) => stats.hourlyRhythm[i] ?? 0);
+  useEffect(() => {
+    setLocalStats(stats);
+  }, [stats]);
+
+  // Offline-first direct load from local SQLite via get_stats + live refresh on library://updated
+  useEffect(() => {
+    let active = true;
+    const loadLocalStats = async () => {
+      try {
+        const fresh = await getStats(timeframe);
+        if (active) setLocalStats(fresh);
+      } catch {
+        // Ignore transient IPC errors in non-Tauri browser preview
+      }
+    };
+
+    void loadLocalStats();
+
+    let unlisten: (() => void) | undefined;
+    void onLibraryUpdated(() => {
+      void loadLocalStats();
+    }).then((fn) => {
+      if (active) {
+        unlisten = fn;
+      } else {
+        fn();
+      }
+    });
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, [timeframe]);
+
+  const rhythm = localStats.hourlyRhythm.length === 24
+    ? localStats.hourlyRhythm
+    : Array.from({ length: 24 }, (_, i) => localStats.hourlyRhythm[i] ?? 0);
   const maxHour = Math.max(1, ...rhythm);
 
   const items: RankedStatItem[] =
     category === "tracks"
-      ? stats.topTracks
+      ? localStats.topTracks
       : category === "artists"
-        ? stats.topArtists
+        ? localStats.topArtists
         : category === "albums"
-          ? stats.topAlbums
-          : stats.topGenres;
+          ? localStats.topAlbums
+          : localStats.topGenres;
 
   const maxListenMs = Math.max(1, ...items.map((item) => item.totalListenMs));
 
@@ -59,7 +97,7 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({
         <div>
           <h1 className="screen-title">Stats</h1>
           <p className="screen-subtitle">
-            {formatDuration(stats.summary.totalListenMs)} across {stats.summary.totalPlays} plays
+            {formatDuration(localStats.summary.totalListenMs)} across {localStats.summary.totalPlays} plays
           </p>
         </div>
 

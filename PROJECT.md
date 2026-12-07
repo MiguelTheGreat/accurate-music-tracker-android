@@ -93,8 +93,8 @@ Every Survey feature assigned a milestone (none unassigned).
 | M1 | Rust Core, Domain, DB & Tracking | `domain/`, `db/`, `tracking/` in `desktop-tauri/src-tauri/` + unit tests | none | DONE |
 | M2 | Rust LAN Sync & Golden Wire-Compat | `sync/` (`crypto`, `pairing`, `models`, `server`, `client`, mDNS) + Kotlin golden vectors | M1 | DONE |
 | M3 | Liquid Glass React/TS Frontend | `desktop-tauri/src/` (styles, components, 4 screens, typed IPC) + `npm run build` | none | DONE |
-| M4 | Tauri v2 Shell, Tray, Startup & MSI Config | `main.rs`, `lib.rs`, `tray.rs`, `startup.rs`, `tauri.conf.json`, `icons/` | M1, M2, M3 | IN_PROGRESS |
-| M5 | Final Milestone: E2E Tiers 1-4, Tier 5 & CI Cutover | Pass 100% E2E tests, Tier 5 hardening, update `.github/workflows/release-desktop.yml` | M4, TEST_READY.md | PLANNED |
+| M4 | Tauri v2 Shell, Tray, Startup & MSI Config | `main.rs`, `lib.rs`, `tray.rs`, `startup.rs`, `tauri.conf.json`, `icons/` | M1, M2, M3 | DONE |
+| M5 | Final Milestone: E2E Tiers 1-4, Tier 5 & CI Cutover | Pass 100% E2E tests, Tier 5 hardening, update `.github/workflows/release-desktop.yml` | M4, TEST_READY.md | DONE |
 | E2E | E2E Testing Track | Opaque-box E2E test suite (`TEST_INFRA.md`, Tiers 1–4, `TEST_READY.md`) | none | DONE |
 
 ## Interface Contracts

@@ -17,7 +17,11 @@ import {
   formatClock,
   formatDuration,
   formatShortTime,
+  getRecentAlbums,
+  getRecentListens,
+  getTodaySummary,
   normalizeArtworkSrc,
+  onLibraryUpdated,
   skipNext,
   skipPrevious,
   togglePlayPause,
@@ -60,9 +64,63 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onRefresh,
 }) => {
   const [livePositionMs, setLivePositionMs] = useState(snapshot.positionMs);
+  const [localSummary, setLocalSummary] = useState<SummaryStats>(todaySummary);
+  const [localAlbums, setLocalAlbums] = useState<AlbumSummary[]>(recentAlbums);
+  const [localListens, setLocalListens] = useState<RecentListenItem[]>(recentListens);
   const carouselRef = useRef<HTMLDivElement | null>(null);
   const dragState = useRef({ active: false, startX: 0, scrollLeft: 0 });
   const [isDragging, setIsDragging] = useState(false);
+
+  // Keep local state synchronized when parent props update
+  useEffect(() => {
+    setLocalSummary(todaySummary);
+  }, [todaySummary]);
+
+  useEffect(() => {
+    setLocalAlbums(recentAlbums);
+  }, [recentAlbums]);
+
+  useEffect(() => {
+    setLocalListens(recentListens);
+  }, [recentListens]);
+
+  // Offline-first immediate local DB load on mount + live refresh on library://updated
+  useEffect(() => {
+    let active = true;
+    const loadLocalHistory = async () => {
+      try {
+        const [summary, albums, listens] = await Promise.all([
+          getTodaySummary(),
+          getRecentAlbums(10),
+          getRecentListens(30),
+        ]);
+        if (!active) return;
+        setLocalSummary(summary);
+        setLocalAlbums(albums);
+        setLocalListens(listens);
+      } catch {
+        // Ignore transient IPC errors in non-Tauri browser preview
+      }
+    };
+
+    void loadLocalHistory();
+
+    let unlisten: (() => void) | undefined;
+    void onLibraryUpdated(() => {
+      void loadLocalHistory();
+    }).then((fn) => {
+      if (active) {
+        unlisten = fn;
+      } else {
+        fn();
+      }
+    });
+
+    return () => {
+      active = false;
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   // Sync live timer baseline whenever snapshot updates
   useEffect(() => {
@@ -134,7 +192,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     ? "Tracking paused"
     : snapshot.bridgeStatus || "Ready to track local playback";
 
-  const skipRatePct = `${Math.round((todaySummary.skipRate || 0) * 100)}%`;
+  const skipRatePct = `${Math.round((localSummary.skipRate || 0) * 100)}%`;
 
   return (
     <div className="screen-stack">
@@ -283,15 +341,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       <section className="bento-grid" aria-label="Today's listening summary">
         <div className="lg-surface bento-tile">
           <span className="bento-label">Listened Today</span>
-          <span className="bento-value">{formatDuration(todaySummary.totalListenMs)}</span>
+          <span className="bento-value">{formatDuration(localSummary.totalListenMs)}</span>
         </div>
         <div className="lg-surface bento-tile">
           <span className="bento-label">Tracks Played</span>
-          <span className="bento-value">{todaySummary.totalPlays}</span>
+          <span className="bento-value">{localSummary.totalPlays}</span>
         </div>
         <div className="lg-surface bento-tile">
           <span className="bento-label">Skipped</span>
-          <span className="bento-value">{todaySummary.skippedCount}</span>
+          <span className="bento-value">{localSummary.skippedCount}</span>
         </div>
         <div className="lg-surface bento-tile">
           <span className="bento-label">Skip Rate</span>
@@ -303,7 +361,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       <section>
         <div className="section-header">
           <h3 className="section-title">Recently Listened Albums</h3>
-          {recentAlbums.length > 0 && (
+          {localAlbums.length > 0 && (
             <div style={{ display: "flex", gap: 6 }}>
               <button
                 type="button"
@@ -325,7 +383,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           )}
         </div>
 
-        {recentAlbums.length === 0 ? (
+        {localAlbums.length === 0 ? (
           <div className="lg-surface" style={{ padding: 18, color: "var(--text-secondary)", fontSize: 13 }}>
             No albums recorded yet. Your local listening history will appear here automatically.
           </div>
@@ -339,7 +397,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             onPointerUp={handleDragEnd}
             onPointerLeave={handleDragEnd}
           >
-            {recentAlbums.map((alb) => {
+            {localAlbums.map((alb) => {
               const art = normalizeArtworkSrc(alb.artworkBase64);
               return (
                 <div key={`${alb.album}-${alb.artist}`} className="lg-surface album-card">
@@ -368,13 +426,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <h3 className="section-title">Recent Listening</h3>
         </div>
 
-        {recentListens.length === 0 ? (
+        {localListens.length === 0 ? (
           <div className="lg-surface" style={{ padding: 18, color: "var(--text-secondary)", fontSize: 13 }}>
             No recent plays yet. Plays saved in your local database load immediately on startup.
           </div>
         ) : (
           <div className="recent-list">
-            {recentListens.slice(0, 30).map((item) => {
+            {localListens.slice(0, 30).map((item) => {
               const art = normalizeArtworkSrc(item.artworkBase64);
               return (
                 <div key={item.id} className="lg-surface recent-row">

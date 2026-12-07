@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Collecto",
+  "version": "1.0.0",
+  "identifier": "com.musictracker.collecto",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Collecto — Music Tracker",
+        "width": 1120,
+        "height": 760,
+        "minWidth": 860,
+        "minHeight": 600,
+        "decorations": false,
+        "transparent": false,
+        "resizable": true,
+        "visible": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["msi"],
+    "shortDescription": "Collecto - Accurate Local-First Music Tracker (perUser)",
+    "icon": [
+      "icons/collecto-icon.ico",
+      "icons/collecto-icon.png"
+    ],
+    "windows": {
+      "wix": {
+        "upgradeCode": "9f4b2c7d-6a8e-4c1b-9e3f-5a2d8c7b4e10"
+      },
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      }
+    }
+  }
+}

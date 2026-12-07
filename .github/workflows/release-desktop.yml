@@ -42,50 +42,66 @@ jobs:
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "Resolved release tag: $tag"
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-
       - name: Set up Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Rust build artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: native/win-smtc
+          workspaces: desktop-tauri/src-tauri
 
-      - name: Test and build Rust WinRT GSMTC sidecar
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: desktop-tauri/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: desktop-tauri
         shell: pwsh
-        run: |
-          cargo test --manifest-path native/win-smtc/Cargo.toml
-          cargo build --release --manifest-path native/win-smtc/Cargo.toml
+        run: npm ci
 
-      - name: Stage collecto-win-smtc.exe into Compose Desktop appResources
+      - name: Run Rust unit tests
+        working-directory: desktop-tauri/src-tauri
         shell: pwsh
-        run: |
-          $sidecarSrc = "native/win-smtc/target/release/collecto-win-smtc.exe"
-          if (-not (Test-Path -Path $sidecarSrc -PathType Leaf)) {
-            throw "Expected Rust sidecar binary not found at $sidecarSrc"
-          }
-          $destDir = "desktop/appResources/windows-x64"
-          New-Item -ItemType Directory -Force -Path $destDir | Out-Null
-          Copy-Item -Path $sidecarSrc -Destination "$destDir/collecto-win-smtc.exe" -Force
-          Get-Item -Path "$destDir/collecto-win-smtc.exe" | Format-Table FullName, Length
+        run: cargo test
 
-      - name: Run Gradle unit tests
+      - name: Build frontend bundle
+        working-directory: desktop-tauri
         shell: pwsh
-        run: |
-          .\gradlew.bat :shared:domain:test :shared:sync:test :desktop:test --no-daemon
+        run: npm run build
 
-      - name: Build Windows MSI installer and portable bundle
+      - name: Run E2E verification suite
+        shell: pwsh
+        run: node desktop-tauri/tests-e2e/run-e2e.mjs
+
+      - name: Compute monotonic MSI version and build Tauri v2 MSI
         shell: pwsh
         run: |
           $commitCount = [int](git rev-list --count HEAD)
           $msiVersion = "1.0.$commitCount"
-          Write-Host "Building Collecto PC MSI with in-place upgrade version: $msiVersion"
-          .\gradlew.bat :desktop:packageMsi :desktop:createDistributable "-PdesktopPackageVersion=$msiVersion" --no-daemon
+          Write-Host "Building Collecto PC Tauri v2 MSI with in-place upgrade version: $msiVersion"
+
+          $tauriConfPath = "desktop-tauri/src-tauri/tauri.conf.json"
+          $tauriConf = Get-Content -Path $tauriConfPath -Raw | ConvertFrom-Json
+          $tauriConf.version = $msiVersion
+          $tauriConf | ConvertTo-Json -Depth 10 | Set-Content -Path $tauriConfPath -Encoding utf8
+
+          $cargoTomlPath = "desktop-tauri/src-tauri/Cargo.toml"
+          $cargoToml = Get-Content -Path $cargoTomlPath -Raw
+          $cargoToml = [regex]::Replace($cargoToml, '(?m)^version\s*=\s*"[^"]+"', "version = `"$msiVersion`"", 1)
+          Set-Content -Path $cargoTomlPath -Value $cargoToml -Encoding utf8
+
+          Push-Location desktop-tauri
+          try {
+            npx --yes @tauri-apps/cli@2 build --bundles msi --features tauri-app
+            if ($LASTEXITCODE -ne 0) {
+              throw "Tauri build failed with exit code $LASTEXITCODE"
+            }
+          } finally {
+            Pop-Location
+          }
 
       - name: Package release artifacts
         shell: pwsh
@@ -94,22 +110,29 @@ jobs:
         run: |
           $tag = $env:RELEASE_TAG
 
-          $msiFile = Get-ChildItem -Path "desktop/build/compose/binaries/main/msi" -Filter "*.msi" | Select-Object -First 1
+          $msiFile = Get-ChildItem -Path "desktop-tauri/src-tauri/target/release/bundle/msi" -Filter "*.msi" | Select-Object -First 1
           if (-not $msiFile) {
-            throw "No .msi installer found under desktop/build/compose/binaries/main/msi/"
+            throw "No .msi installer found under desktop-tauri/src-tauri/target/release/bundle/msi/"
           }
           $msiDest = "collecto-pc-${tag}-windows-x64.msi"
           Copy-Item -Path $msiFile.FullName -Destination $msiDest -Force
 
-          $appDir = "desktop/build/compose/binaries/main/app/Collecto"
-          if (-not (Test-Path -Path $appDir -PathType Container)) {
-            throw "Portable distributable directory not found at $appDir"
+          $exePath = "desktop-tauri/src-tauri/target/release/collecto-desktop.exe"
+          if (-not (Test-Path -Path $exePath -PathType Leaf)) {
+            throw "Compiled release binary not found at $exePath"
           }
+          $portableDir = "portable/Collecto"
+          if (Test-Path -Path $portableDir) {
+            Remove-Item -Path $portableDir -Recurse -Force
+          }
+          New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
+          Copy-Item -Path $exePath -Destination "$portableDir/Collecto.exe" -Force
+
           $zipDest = "collecto-pc-${tag}-windows-x64-portable.zip"
           if (Test-Path -Path $zipDest) {
             Remove-Item -Path $zipDest -Force
           }
-          Compress-Archive -Path $appDir -DestinationPath $zipDest -Force
+          Compress-Archive -Path $portableDir -DestinationPath $zipDest -Force
 
           Get-Item -Path $msiDest, $zipDest | Format-Table Name, Length
 

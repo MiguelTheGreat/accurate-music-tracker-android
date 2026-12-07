@@ -231,7 +231,7 @@ export const App: React.FC = () => {
               recentAlbums={recentAlbums}
               recentListens={recentListens}
               onPointerMove={handlePointerMove}
-              onRefresh={() => void refreshAll()}
+              onRefresh={refreshAll}
             />
           )}
 

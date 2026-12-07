@@ -31,6 +31,9 @@ struct ServerState {
     latest_presence: Arc<RwLock<Option<LivePresenceSnapshot>>>,
 }
 
+/// Canonical mDNS service type advertised by `LanSyncServer` (`_collecto._tcp.local.`).
+pub const MDNS_SERVICE_TYPE: &str = "_collecto._tcp.local.";
+
 /// Pure-Rust LAN Sync HTTP + WebSocket server (`axum` + `tokio`), wire-compatible with
 /// Kotlin `LanSyncServer.kt` (`GET /sync/ping`, `POST /sync/delta`, `WS /sync/live`).
 pub struct LanSyncServer {

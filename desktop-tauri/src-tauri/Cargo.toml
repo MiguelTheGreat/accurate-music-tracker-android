@@ -10,7 +10,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
 default = []
-tauri-app = ["dep:tauri", "dep:tauri-plugin-dialog"]
+tauri-app = ["dep:tauri", "dep:tauri-plugin-dialog", "dep:tauri-build"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -49,6 +49,9 @@ windows = { version = "0.58", features = [
     "Storage_Streams",
     "Win32_System_Com",
 ] }
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true }
 
 [dev-dependencies]
 tempfile = "3"
