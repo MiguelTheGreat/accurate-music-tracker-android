@@ -117,13 +117,13 @@ fn run_smtc_loop(
         while let Ok(cmd) = cmd_rx.try_recv() {
             match cmd {
                 MediaCommand::Shutdown => return Ok(()),
-                MediaCommand::TogglePlayPause(target)
-                | MediaCommand::SkipNext(target)
-                | MediaCommand::SkipPrevious(target) => {
+                MediaCommand::TogglePlayPause(ref target)
+                | MediaCommand::SkipNext(ref target)
+                | MediaCommand::SkipPrevious(ref target) => {
                     if let Ok(sessions) = manager.GetSessions() {
                         let count = sessions.Size().unwrap_or(0);
                         let mut chosen = manager.GetCurrentSession().ok();
-                        if let Some(ref target_id) = target {
+                        if let Some(target_id) = target.as_ref() {
                             for i in 0..count {
                                 if let Ok(s) = sessions.GetAt(i) {
                                     let aumid = s
