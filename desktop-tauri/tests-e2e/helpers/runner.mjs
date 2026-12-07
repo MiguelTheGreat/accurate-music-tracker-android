@@ -65,6 +65,7 @@ export function runFrontendBuildOnce() {
   }
   cachedFrontendBuildResult = runCommand('npm', ['run', 'build'], {
     cwd: DESKTOP_TAURI_DIR,
+    shell: process.platform === 'win32',
   });
   return cachedFrontendBuildResult;
 }

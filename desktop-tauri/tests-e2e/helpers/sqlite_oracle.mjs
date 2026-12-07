@@ -64,13 +64,48 @@ export function runSqlite(dbPath, sql) {
     encoding: 'utf8',
     maxBuffer: 10 * 1024 * 1024,
   });
-  if (res.error) {
+  if (!res.error) {
+    if (res.status !== 0) {
+      throw new Error(`sqlite3 exited with ${res.status}: ${res.stderr || res.stdout}`);
+    }
+    return res.stdout.trim();
+  }
+  if (res.error.code !== 'ENOENT') {
     throw new Error(`Failed to run sqlite3: ${res.error.message}`);
   }
-  if (res.status !== 0) {
-    throw new Error(`sqlite3 exited with ${res.status}: ${res.stderr || res.stdout}`);
+
+  const pyScript = `
+import sqlite3, sys
+db_path, sql = sys.argv[1], sys.argv[2]
+conn = sqlite3.connect(db_path)
+try:
+    cur = conn.cursor()
+    stripped = sql.strip()
+    stmts = [s.strip() for s in stripped.split(';') if s.strip()]
+    if len(stmts) > 1:
+        conn.executescript(sql)
+    else:
+        cur.execute(sql)
+        rows = cur.fetchall()
+        for row in rows:
+            print('|'.join('' if v is None else str(v) for v in row))
+        conn.commit()
+finally:
+    conn.close()
+`;
+  for (const pyCmd of ['python', 'python3']) {
+    const pyRes = spawnSync(pyCmd, ['-c', pyScript, dbPath, sql], {
+      encoding: 'utf8',
+      maxBuffer: 10 * 1024 * 1024,
+    });
+    if (!pyRes.error) {
+      if (pyRes.status !== 0) {
+        throw new Error(`${pyCmd} sqlite3 exited with ${pyRes.status}: ${pyRes.stderr || pyRes.stdout}`);
+      }
+      return pyRes.stdout.trim();
+    }
   }
-  return res.stdout.trim();
+  throw new Error(`Failed to run sqlite3: ${res.error.message} (and python/python3 fallback unavailable)`);
 }
 
 export function createTempCollectoDir(prefix = 'collecto-e2e-') {
