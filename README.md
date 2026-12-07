@@ -1,27 +1,39 @@
-# Collecto (v4.0.0) — Fidget and Widget
+# Collecto (v5.0.0) — Everything Glass, Everywhere
 
-**Collecto** is a **local-first** native Android application built with **Kotlin**, **Jetpack Compose**, and **Room (SQLite)** that accurately tracks your true music listening time across YouTube Music, Spotify, Apple Music, and any other Android music player — **without root, Accessibility Services, cloud accounts, or modifying other apps**.
+**Collecto** is a **local-first**, cross-platform music tracker for **Android** (**Kotlin**, **Jetpack Compose + AGSL**, **Room**) and **Windows PC** (**Pure Rust + Tauri v2**, **React + TypeScript**, **WinRT SMTC**, **SQLite**) that accurately tracks your true music listening time across YouTube Music, Spotify, Apple Music, browsers, and local players — **without root, Accessibility Services, cloud accounts, or modifying other apps**.
 
-> **Seamless Upgrade Continuity:** Collecto `v4.0.0` retains `applicationId = "com.musictracker.app"`, Room database `music_tracker.db` (schema version `3` with verified `MIGRATION_1_2` and `MIGRATION_2_3`), DataStore preferences, and the `MusicNotificationListenerService` component name so existing installs update in place without losing history or permissions.
+> **Seamless Upgrade Continuity:** Collecto `v5.0.0` retains `applicationId = "com.musictracker.app"`, Room database `music_tracker.db` (schema version `4` with verified `MIGRATION_1_2`, `MIGRATION_2_3`, and `MIGRATION_3_4`), DataStore preferences, and the `MusicNotificationListenerService` component name on Android — and the same `%LOCALAPPDATA%\Collecto\collecto.db` + MSI `upgradeCode` on Windows — so existing installs update in place without losing history, permissions, or paired devices.
 
 ---
 
-## What's New in Collecto 4.0 — Fidget and Widget
+## What's New in Collecto 5.0.0 — Everything Glass, Everywhere
 
-### Fidget — Expressive-Yet-Calm Motion & Tactile Micro-Interactions
-- **Motion & Feel Controls (Appearance Studio):** Choose between **Expressive**, **Subtle**, and **Reduced** motion (always honoring Android system Reduced Motion), toggle **Tactile Haptics**, and test the feel live with the inline **Fidget Feel Tester**.
-- **Spinnable Now Tracking Artwork & Live Equalizer:** Tap or flick the Now Tracking artwork across **Classic**, **Artwork Focus**, and **Minimal Pill** styles for smooth spring momentum spin and soft quarter-turn haptics, paired with a calm 3-bar breathing equalizer and smooth track-change crossfades.
-- **Rolling Tabular Counters & Interactive Stats:** Zero-jitter rolling digit counters for Now Tracking, Today's Summary, and Stats timeframe totals; horizontal tap/scrub tooltip with haptic ticks across the 24-hour **Listening Rhythm** chart; spring-scaled **52-Week Listening Calendar** tiles; and haptic pop + diagonal shimmer flash on **Trophy Cabinet** badges.
-- **Silky, Snap-Free Dock Minimization:** Phase-locked spring minimization on the floating bottom navigation capsule eliminates icon snapping during scroll transitions.
+### Collecto PC — Pure Rust + Tauri v2 (Windows x64)
+- **Native Rust + Tauri v2 Rewrite:** Zero JVM, instant startup, ~8–12 MB `.msi` installer, ~25–40 MB RAM while open, **<15 MB RAM** minimized to the system tray, and locked 60–144 FPS GPU-accelerated UI.
+- **Everything Glass on Desktop:** 3-aura ambient canvas (and pure `#000000` AMOLED mode), **Clear Liquid Glass** hero control deck over full-bleed album artwork (with the 35% bright-media dimming rule), 315° opposing dual-corner specular Fresnel bevel rims, gliding liquid pill navigation rail, calm frosted content cards, and instant zero-lag theme switching.
+- **Instant (<100ms) WinRT Media Tracking:** Event-driven Windows SMTC callbacks (`SessionsChanged`, `MediaPropertiesChanged`, `PlaybackInfoChanged`) detect new tracks, play/pause, and skips in under 100ms — with native Play/Pause/Skip controls, browser & modded YouTube Music tracking, soft-pause protection for browser tabs, and offline-first immediate local history load on launch.
 
-### Widget — OEM-Agnostic, Theme-Synced Home Screen Widgets
-- **Fluid Main Widget (`CollectoGlanceWidget`):** Adapts cleanly to any launcher grid (One UI, HyperOS, Pixel, custom launchers) via `SizeMode.Exact` and launcher-native corner radii — spanning `4×1` Slim, `2×2` Compact, `3×2`/`4×2` Medium, and `4×3+` Large with an interactive `Recent` ↔ `Top (7D)` toggle pill, crisp vector Play/Pause button, and direct `Home` / `Stats` / `Discover` deep links.
-- **Listening Streak & Mini-Heatmap Widget (`CollectoStreakWidget`):** Dedicated fluid widget scaling across 7-day (`2×2`), 14-day (`3×2`), and 28-day (`4×2+`) accent-tinted activity grids that opens the **52-Week Listening Calendar** directly.
-- **Auto Theme, AMOLED & Artwork Aura Sync + One-Tap Pinning:** Both widgets stay synced with your Appearance Studio accent, Artwork Aura, and Theme Mode (including AMOLED) with zero periodic polling — plus live themed previews and one-tap **Pin** buttons in **Settings → Home Screen Widgets**.
+### Encrypted Android ↔ PC LAN Sync & Live Presence
+- **Zero-Cloud Local Wi-Fi Sync:** Pair Android and Windows PC with a single QR scan (`collecto1://sync`) or pasteable code (`COLLECTO-CODE1:`) — all delta sync payloads use **AES-256-GCM + HMAC-SHA256** with automatic mDNS discovery and clock-skew-safe overlap deduplication.
+- **Real-Time Live Presence (`WS /sync/live`):** View what's playing on your PC right from your Android Home screen in real time.
+- **Durable Identity & Auto-Sync:** Sync keys and device identity persist across PC reboots and app updates (no re-scanning QR codes), with automatic background sync on launch.
 
-### Native Play/Pause & Quick-Launch Music Apps
-- **Instant Play/Pause Controls:** Pause and resume playback directly from Home **Now Tracking** (frosted circular button with 0ms optimistic toggle) or the **Main Home Screen Widget** using the active `MediaController` (zero extra permissions).
-- **Quick-Launch When "Nothing Playing":** Tap quick-launch pills for your installed allowlisted music apps (prioritizing your most recently tracked player) right inside the idle **Nothing Playing** card.
+### Everything Glass on Android
+- **Pre-Blurred Ambient Material Pipeline (`LiquidGlassBackdropHost` & `ContentMaterialSurface`):** Content-layer cards and controls sample a cached pre-blurred ambient background layer with zero per-card `RenderEffect` overhead across Light, Dark, and pure `#000000` AMOLED themes.
+- **Clear Glass Over Media (`LiquidGlassMediaBackdrop`):** Home hero badges and control decks refract the live album artwork behind them with a compact inline timer so long track titles shine.
+- **Cohesive Pill Language & Polish:** Full-pill segmented controls, pill-clipped radial touch illumination everywhere, auto-contrast foreground text on bright Artwork Aura accents, dynamic status-bar scroll scrims, real album artwork in the Listening Calendar, calm vibrancy Trophy Cabinet cards, and screen-space aligned bottom sheets.
+
+### Accuracy, Ad Filtering & All-Day Battery Hardening
+- **Smarter Ad Filtering (Android & PC):** Blocks Spotify Free and YouTube Music promotional audio ads (including `"Listen to music, ad-free."`, `"Sponsored by ..."`, and short empty-artist audio ads).
+- **Lean Android Background Battery & RAM:** Adaptive OEM watchdog cadence (2h on aggressive OEMs / 6h on stock & Samsung with flex + battery-not-low), zero background HTTP tracklist wakeups, `onTrimMemory` bitmap eviction, and a tuned Coil `ImageLoader` (`RGB_565`, 15% memory cap, 32 MB disk cap).
+- **120fps Foreground Smoothness:** Restored `LazyColumn` recycling for Full Listening History, leaf-isolated 1s live counter, off-main-thread artwork lookups, downsampled Share/Recap bitmaps, and 5-challenger stability hardening across crypto, sync, tracking, UI contrast, and crash safety.
+
+---
+
+## Previous Releases (v4.0.0 — Fidget and Widget)
+- **Fidget — Expressive-Yet-Calm Motion & Tactile Micro-Interactions:** Motion & Feel controls (**Expressive / Subtle / Reduced**), spinnable Now Tracking artwork with quarter-turn haptics, rolling tabular counters, interactive 24h Listening Rhythm scrub tooltip, and phase-locked dock minimization.
+- **Widget — OEM-Agnostic, Theme-Synced Home Screen Widgets:** Fluid `CollectoGlanceWidget` (`4×1` to `4×3+` with `Recent` ↔ `Top (7D)` toggle and Play/Pause) and `CollectoStreakWidget` mini-heatmap synced to your theme, AMOLED, and Artwork Aura.
+- **Native Play/Pause & Quick-Launch:** Instant Play/Pause controls on Home & Widget plus quick-launch pills in the idle **Nothing Playing** card.
 
 ---
 
