@@ -1,0 +1,54 @@
+[package]
+name = "collecto-desktop"
+version = "1.0.0"
+edition = "2021"
+description = "Collecto PC — Pure Rust + Tauri v2 Music Listening Tracker"
+
+[lib]
+name = "collecto_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = []
+tauri-app = ["dep:tauri", "dep:tauri-plugin-dialog"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+sha2 = "0.10"
+base64 = "0.22"
+regex = "1"
+unicode-normalization = "0.1"
+rand = "0.8"
+
+# M2: LAN Sync (async runtime, HTTP/WS server & client, crypto, mDNS)
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+axum = { version = "0.7", features = ["ws"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "http2"] }
+tokio-tungstenite = "0.24"
+futures-util = "0.3"
+url = "2"
+aes-gcm = "0.10"
+hmac = "0.12"
+hex = "0.4"
+subtle = "2"
+mdns-sd = "0.11"
+
+# Optional Tauri dependencies (enabled in M4 / Windows builds via --features tauri-app)
+tauri = { version = "2", features = ["tray-icon"], optional = true }
+tauri-plugin-dialog = { version = "2", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Media_Control",
+    "Storage_Streams",
+    "Win32_System_Com",
+] }
+
+[dev-dependencies]
+tempfile = "3"

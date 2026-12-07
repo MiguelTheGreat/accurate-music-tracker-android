@@ -23,5 +23,8 @@ local.properties
 *.ap_
 *.dex
 
-# Rust build artifacts
+# Rust & Tauri build artifacts
 native/win-smtc/target/
+desktop-tauri/src-tauri/target/
+desktop-tauri/node_modules/
+desktop-tauri/dist/

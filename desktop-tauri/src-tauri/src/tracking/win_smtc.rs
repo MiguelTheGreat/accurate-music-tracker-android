@@ -1,0 +1,285 @@
+use crate::tracking::{MediaBridgeEvent, MediaCommand};
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender};
+
+#[cfg(not(windows))]
+pub fn spawn_smtc_bridge(
+    _artwork_cache_dir: PathBuf,
+    event_tx: Sender<MediaBridgeEvent>,
+    _cmd_rx: Receiver<MediaCommand>,
+) -> std::io::Result<()> {
+    let _ = event_tx.send(MediaBridgeEvent::BridgeStatus(
+        "WinRT SMTC unavailable on non-Windows".to_string(),
+    ));
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn spawn_smtc_bridge(
+    artwork_cache_dir: PathBuf,
+    event_tx: Sender<MediaBridgeEvent>,
+    cmd_rx: Receiver<MediaCommand>,
+) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("collecto-win-smtc".to_string())
+        .spawn(move || {
+            if let Err(err) = run_smtc_loop(artwork_cache_dir, &event_tx, &cmd_rx) {
+                let _ = event_tx.send(MediaBridgeEvent::BridgeStatus(format!(
+                    "SMTC error: {err}"
+                )));
+            }
+        })?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn run_smtc_loop(
+    artwork_cache_dir: PathBuf,
+    event_tx: &Sender<MediaBridgeEvent>,
+    cmd_rx: &Receiver<MediaCommand>,
+) -> Result<(), String> {
+    use crate::domain::session_engine::PlaybackStatus;
+    use crate::tracking::{
+        derive_session_id, short_sha256_hex, SessionDeduplicator, SessionSnapshot,
+        MAX_THUMBNAIL_BYTES,
+    };
+    use std::collections::{HashMap, HashSet};
+    use std::fs;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use windows::Media::Control::{
+        GlobalSystemMediaTransportControlsSession,
+        GlobalSystemMediaTransportControlsSessionManager,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+    };
+    use windows::Storage::Streams::{Buffer, InputStreamOptions};
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+
+    struct ComGuard;
+    impl Drop for ComGuard {
+        fn drop(&mut self) {
+            unsafe {
+                CoUninitialize();
+            }
+        }
+    }
+
+    unsafe {
+        let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
+        if hr.is_err() {
+            return Err(format!("CoInitializeEx failed: {hr:?}"));
+        }
+    }
+    let _com = ComGuard;
+
+    let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+        .map_err(|e| e.to_string())?
+        .get()
+        .map_err(|e| e.to_string())?;
+
+    let _ = event_tx.send(MediaBridgeEvent::BridgeStatus("Connected".to_string()));
+
+    let mut dedup = SessionDeduplicator::new();
+    let mut known_sessions: HashMap<String, String> = HashMap::new(); // session_id -> aumid
+    let mut saved_hashes: HashSet<String> = HashSet::new();
+
+    let map_status = |s: GlobalSystemMediaTransportControlsSessionPlaybackStatus| match s {
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing => PlaybackStatus::Playing,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus::Paused => PlaybackStatus::Paused,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus::Stopped => PlaybackStatus::Stopped,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus::Changing => {
+            PlaybackStatus::Buffering
+        }
+        _ => PlaybackStatus::None,
+    };
+
+    let read_thumbnail = |session: &GlobalSystemMediaTransportControlsSession| -> Option<Vec<u8>> {
+        let props = session.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
+        let thumb_ref = props.Thumbnail().ok()?;
+        let stream = thumb_ref.OpenReadAsync().ok()?.get().ok()?;
+        let size = stream.Size().ok()? as usize;
+        if size == 0 || size > MAX_THUMBNAIL_BYTES {
+            return None;
+        }
+        let buf = Buffer::Create(size as u32).ok()?;
+        stream
+            .ReadAsync(&buf, size as u32, InputStreamOptions::None)
+            .ok()?
+            .get()
+            .ok()?;
+        let reader = windows::Storage::Streams::DataReader::FromBuffer(&buf).ok()?;
+        let mut bytes = vec![0u8; size];
+        reader.ReadBytes(&mut bytes).ok()?;
+        Some(bytes)
+    };
+
+    loop {
+        // Drain pending media commands
+        while let Ok(cmd) = cmd_rx.try_recv() {
+            match cmd {
+                MediaCommand::Shutdown => return Ok(()),
+                MediaCommand::TogglePlayPause(target)
+                | MediaCommand::SkipNext(target)
+                | MediaCommand::SkipPrevious(target) => {
+                    if let Ok(sessions) = manager.GetSessions() {
+                        let count = sessions.Size().unwrap_or(0);
+                        let mut chosen = manager.GetCurrentSession().ok();
+                        if let Some(ref target_id) = target {
+                            for i in 0..count {
+                                if let Ok(s) = sessions.GetAt(i) {
+                                    let aumid = s
+                                        .SourceAppUserModelId()
+                                        .map(|h| h.to_string())
+                                        .unwrap_or_default();
+                                    if derive_session_id(&aumid) == *target_id
+                                        || aumid.eq_ignore_ascii_case(target_id)
+                                    {
+                                        chosen = Some(s);
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(session) = chosen {
+                            match cmd {
+                                MediaCommand::TogglePlayPause(_) => {
+                                    let _ = session.TryTogglePlayPauseAsync();
+                                }
+                                MediaCommand::SkipNext(_) => {
+                                    let _ = session.TrySkipNextAsync();
+                                }
+                                MediaCommand::SkipPrevious(_) => {
+                                    let _ = session.TrySkipPreviousAsync();
+                                }
+                                MediaCommand::Shutdown => return Ok(()),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Poll active sessions
+        let mut seen_ids = HashSet::new();
+        if let Ok(sessions) = manager.GetSessions() {
+            let count = sessions.Size().unwrap_or(0);
+            for i in 0..count {
+                let Ok(session) = sessions.GetAt(i) else {
+                    continue;
+                };
+                let aumid = session
+                    .SourceAppUserModelId()
+                    .map(|h| h.to_string())
+                    .unwrap_or_default();
+                if aumid.trim().is_empty() {
+                    continue;
+                }
+                let session_id = derive_session_id(&aumid);
+                seen_ids.insert(session_id.clone());
+                known_sessions.insert(session_id.clone(), aumid.clone());
+
+                let Ok(props) = session
+                    .TryGetMediaPropertiesAsync()
+                    .and_then(|op| op.get())
+                else {
+                    continue;
+                };
+                let title = props.Title().map(|h| h.to_string()).unwrap_or_default();
+                let artist = props.Artist().map(|h| h.to_string()).unwrap_or_default();
+                let album = props
+                    .AlbumTitle()
+                    .map(|h| h.to_string())
+                    .unwrap_or_default();
+                let album_artist = props
+                    .AlbumArtist()
+                    .map(|h| h.to_string())
+                    .ok()
+                    .filter(|s| !s.trim().is_empty());
+                let track_number = props.TrackNumber().ok().filter(|&n| n > 0);
+                let album_track_count = props.AlbumTrackCount().ok().filter(|&n| n > 0);
+
+                let (status, speed) = session
+                    .GetPlaybackInfo()
+                    .map(|info| {
+                        let st = info
+                            .PlaybackStatus()
+                            .map(map_status)
+                            .unwrap_or(PlaybackStatus::None);
+                        let sp = info
+                            .PlaybackRate()
+                            .and_then(|r| r.Value())
+                            .map(|v| v as f32)
+                            .unwrap_or(1.0);
+                        (st, sp)
+                    })
+                    .unwrap_or((PlaybackStatus::None, 1.0));
+
+                let (pos_ms, dur_ms) = session
+                    .GetTimelineProperties()
+                    .map(|tl| {
+                        let pos = tl.Position().map(|d| d.Duration / 10_000).unwrap_or(0);
+                        let end = tl.EndTime().map(|d| d.Duration / 10_000).unwrap_or(0);
+                        (pos.max(0), end.max(0))
+                    })
+                    .unwrap_or((0, 0));
+
+                let (thumbnail_hash, artwork_path) = if let Some(bytes) = read_thumbnail(&session) {
+                    let hash = short_sha256_hex(&bytes);
+                    let path = artwork_cache_dir.join(format!("{hash}.img"));
+                    if !saved_hashes.contains(&hash) {
+                        let _ = fs::create_dir_all(&artwork_cache_dir);
+                        if fs::write(&path, &bytes).is_ok() {
+                            saved_hashes.insert(hash.clone());
+                        }
+                    }
+                    (Some(hash), Some(path.to_string_lossy().into_owned()))
+                } else {
+                    (None, None)
+                };
+
+                let now_ms = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
+
+                let snap = SessionSnapshot {
+                    session_id: session_id.clone(),
+                    aumid,
+                    title,
+                    artist,
+                    album,
+                    album_artist,
+                    track_number,
+                    album_track_count,
+                    playback_status: status,
+                    position_ms: pos_ms,
+                    duration_ms: dur_ms,
+                    playback_speed: speed,
+                    thumbnail_hash,
+                    artwork_path,
+                    last_position_update_ms: now_ms,
+                };
+
+                if dedup.should_emit(&snap) {
+                    let _ = event_tx.send(MediaBridgeEvent::SessionUpdated(snap));
+                }
+            }
+        }
+
+        // Emit removals for disappeared sessions
+        let removed: Vec<(String, String)> = known_sessions
+            .iter()
+            .filter(|(id, _)| !seen_ids.contains(*id))
+            .map(|(id, aumid)| (id.clone(), aumid.clone()))
+            .collect();
+        for (id, aumid) in removed {
+            known_sessions.remove(&id);
+            dedup.remove_session(&id);
+            let _ = event_tx.send(MediaBridgeEvent::SessionRemoved {
+                session_id: id,
+                aumid,
+            });
+        }
+
+        std::thread::sleep(Duration::from_secs(2));
+    }
+}
