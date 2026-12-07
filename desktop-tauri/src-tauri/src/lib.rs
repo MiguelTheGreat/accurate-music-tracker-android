@@ -80,8 +80,8 @@ pub fn run() {
             let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
             core_setup.set_media_command_sender(cmd_tx);
             let artwork_dir = core_setup.paths.artwork_cache_dir.clone();
-            let _bridge_thread =
-                crate::tracking::win_smtc::spawn_media_bridge(event_tx, cmd_rx, artwork_dir);
+            let _ =
+                crate::tracking::win_smtc::spawn_smtc_bridge(artwork_dir, event_tx, cmd_rx);
 
             let core_tracker = Arc::clone(&core_setup);
             let handle_tracker = handle.clone();
