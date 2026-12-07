@@ -102,7 +102,7 @@ finally:
       if (pyRes.status !== 0) {
         throw new Error(`${pyCmd} sqlite3 exited with ${pyRes.status}: ${pyRes.stderr || pyRes.stdout}`);
       }
-      return pyRes.stdout.trim();
+      return pyRes.stdout.replace(/\r\n/g, '\n').trim();
     }
   }
   throw new Error(`Failed to run sqlite3: ${res.error.message} (and python/python3 fallback unavailable)`);
