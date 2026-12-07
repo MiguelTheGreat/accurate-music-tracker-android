@@ -164,29 +164,59 @@ export const App: React.FC = () => {
     };
   }, [refreshLibraryData]);
 
-  // Apply theme & accent tokens to documentElement
+  // Apply theme & accent tokens to documentElement with zero-lag transition suppression
   useEffect(() => {
     const root = document.documentElement;
     const accentHex = argbToCssHex(prefs.accentHex);
-    root.style.setProperty("--accent", accentHex);
-    root.style.setProperty("--accent-rgb", hexToRgbTuple(accentHex));
+    const rgbTuple = hexToRgbTuple(accentHex);
+    const [r, g, b] = rgbTuple.split(",").map((n) => Number(n.trim()) || 0);
+    // Relative luminance (sRGB) for auto-contrast ink on bright accents
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    const accentInk = luminance > 0.62 ? "#090C14" : "#FFFFFF";
+
+    let rafId: number | null = null;
+    const applyWithZeroLag = (fn: () => void) => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      root.classList.add("theme-switching");
+      fn();
+      void root.offsetHeight;
+      rafId = requestAnimationFrame(() => {
+        root.classList.remove("theme-switching");
+        rafId = null;
+      });
+    };
 
     const applyTheme = () => {
-      if (prefs.themeMode === "SYSTEM") {
-        const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-        root.setAttribute("data-theme", prefersDark ? "dark" : "light");
-      } else {
-        root.setAttribute("data-theme", prefs.themeMode.toLowerCase());
-      }
+      applyWithZeroLag(() => {
+        root.style.setProperty("--accent", accentHex);
+        root.style.setProperty("--accent-rgb", rgbTuple);
+        root.style.setProperty("--accent-ink", accentInk);
+        if (prefs.themeMode === "SYSTEM") {
+          const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          root.setAttribute("data-theme", prefersDark ? "dark" : "light");
+        } else {
+          root.setAttribute("data-theme", prefs.themeMode.toLowerCase());
+        }
+      });
     };
 
     applyTheme();
     if (prefs.themeMode === "SYSTEM") {
       const mq = window.matchMedia("(prefers-color-scheme: dark)");
       mq.addEventListener("change", applyTheme);
-      return () => mq.removeEventListener("change", applyTheme);
+      return () => {
+        mq.removeEventListener("change", applyTheme);
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        root.classList.remove("theme-switching");
+      };
     }
-    return undefined;
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      root.classList.remove("theme-switching");
+    };
   }, [prefs.themeMode, prefs.accentHex]);
 
   const handleChangeTimeframe = useCallback(async (nextTf: Timeframe) => {
@@ -218,6 +248,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
+      <div className="ambient-aura-canvas" aria-hidden="true" />
       <TitleBar trackingStatus={snapshot.status} />
 
       <div className="workspace-body">

@@ -369,6 +369,10 @@ impl PlaySessionStateMachine {
             &metadata.artist,
             &metadata.album,
             metadata.is_advertisement,
+        ) || AdAndPlaceholderFilter::is_short_unknown_artist_ad(
+            &metadata.title,
+            &metadata.artist,
+            metadata.duration_ms,
         ) {
             if let Some(done) = self.finalize_current(now_elapsed, now_epoch, false) {
                 completed.push(done);
@@ -573,8 +577,8 @@ impl PlaySessionStateMachine {
                     && cur.phase == SessionPhase::Active
                     && cur.duration_ms > 0
                     && state.position_ms >= cur.duration_ms
-                    && (cur.accumulated_ms as f64 / cur.duration_ms as f64)
-                        >= SKIP_COMPLETION_THRESHOLD as f64
+                    && ((cur.accumulated_ms as f64 / cur.duration_ms as f64) >= 0.90
+                        || (cur.duration_ms - cur.accumulated_ms) <= NEAR_END_PAUSE_WINDOW_MS)
             } else {
                 false
             };
@@ -960,5 +964,34 @@ mod tests {
             &mut Vec::new(),
         );
         assert!(!sm.now_tracking().unwrap().is_playing);
+    }
+
+    #[test]
+    fn mid_song_pause_with_position_equal_duration_stays_paused() {
+        let clock = Arc::new(FakeClock::new(10_000, 1_700_000_000_000));
+        let mut sm = PlaySessionStateMachine::new(clock.clone());
+        sm.on_playback_event(PlaybackEvent::SessionSnapshot {
+            source_package: "chrome.exe".into(),
+            metadata: Some(meta("MSE Track", "Browser Artist", 200_000)),
+            state: Some(playing(0, 10_000)),
+        });
+
+        // Listen for 120s (60% of 200s — above 50% skip threshold, below 90% near-end)
+        clock.advance(120_000);
+
+        // Browser MSE stream reports position_ms == duration_ms on pause
+        let done = sm.on_playback_event(PlaybackEvent::StateChanged {
+            source_package: "chrome.exe".into(),
+            state: PlaybackStateSnapshot {
+                status: PlaybackStatus::Paused,
+                position_ms: 200_000,
+                playback_speed: 0.0,
+                last_position_update_time_ms: 130_000,
+            },
+        });
+        assert!(done.is_empty(), "mid-song MSE pause must not prematurely finalize");
+        let nt = sm.now_tracking().expect("session must stay active while paused");
+        assert!(!nt.is_playing);
+        assert_eq!(nt.accumulated_ms, 120_000);
     }
 }

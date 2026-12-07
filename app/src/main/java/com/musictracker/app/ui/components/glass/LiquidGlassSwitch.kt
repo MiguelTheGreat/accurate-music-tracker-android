@@ -110,6 +110,16 @@ fun LiquidGlassSwitch(
             Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.6f), Color.Black.copy(alpha = 0.08f)))
         }
 
+        val thumbShadowModifier = if (!colors.isDark) {
+            Modifier.shadow(
+                elevation = if (isLifted) 8.dp else 3.dp,
+                shape = CircleShape,
+                clip = false
+            )
+        } else {
+            Modifier
+        }
+
         Box(
             modifier = Modifier
                 .offset(x = thumbOffset)
@@ -118,11 +128,7 @@ fun LiquidGlassSwitch(
                     scaleX = thumbScaleX
                     scaleY = thumbScaleY
                 }
-                .shadow(
-                    elevation = if (isLifted) 8.dp else 3.dp,
-                    shape = CircleShape,
-                    clip = false
-                )
+                .then(thumbShadowModifier)
                 .clip(CircleShape)
                 .background(thumbFill)
                 .border(

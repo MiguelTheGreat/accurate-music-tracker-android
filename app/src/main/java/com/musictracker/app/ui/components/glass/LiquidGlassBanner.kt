@@ -19,7 +19,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,15 +47,9 @@ fun LiquidGlassBanner(
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
-    val accessibility = LiquidGlassTheme.accessibility
     val semanticTint = if (isError) colors.accentRed else colors.accentBlue
     val icon = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.NotificationsActive
-    val isSolidAction = accessibility.reduceTransparency || accessibility.highContrast
-    val actionTextColor = when {
-        isSolidAction -> colors.onProminent
-        colors.isDark -> Color.White
-        else -> colors.labelPrimary
-    }
+    val actionTextColor = if (semanticTint.luminance() > 0.52f) Color(0xFF111318) else Color.White
 
     LiquidGlassSurface(
         modifier = modifier
@@ -103,6 +99,7 @@ fun LiquidGlassBanner(
                 LiquidGlassSurface(
                     modifier = tagModifier
                         .defaultMinSize(minHeight = 36.dp)
+                        .clip(LiquidGlassShapes.Capsule)
                         .clickable(role = Role.Button, onClick = onActionClick),
                     variant = LiquidGlassVariant.Prominent,
                     shape = LiquidGlassShapes.Capsule,

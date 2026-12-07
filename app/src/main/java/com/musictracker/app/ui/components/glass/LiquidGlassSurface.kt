@@ -151,7 +151,7 @@ fun LiquidGlassSurface(
 
     if (renderTier == GlassRenderTier.ContentMaterial) {
         ContentMaterialSurface(
-            modifier = modifier.touchPointIllumination(enabled = interactive),
+            modifier = modifier.touchPointIllumination(enabled = interactive, shape = shape),
             thickness = ContentMaterialThickness.Regular,
             shape = shape,
             contentPadding = contentPadding,
@@ -320,7 +320,7 @@ fun LiquidGlassSurface(
                     Modifier
                 }
             )
-            .touchPointIllumination(enabled = interactive)
+            .touchPointIllumination(enabled = interactive, shape = shape)
     ) {
         // Layer 1: backdrop → blur → AGSL lens refraction → saturation (background only, never nested)
         if (canUseBackdropBlur && backdrop != null) {

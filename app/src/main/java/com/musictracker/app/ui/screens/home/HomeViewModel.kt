@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -116,7 +117,7 @@ class HomeViewModel(
             }
             .stateIn(
                 scope = viewModelScope,
-                started = SharingStarted.Lazily,
+                started = SharingStarted.WhileSubscribed(5_000L),
                 initialValue = emptyList()
             )
 
@@ -214,15 +215,17 @@ class HomeViewModel(
         remoteLivePresenceFlow
     ) { state, remotePresence ->
         state.copy(remoteLivePresence = remotePresence)
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = HomeUiState(
-            isNotificationAccessGranted = isNotificationAccessGrantedFlow.value,
-            nowTracking = playSessionEngine.nowTracking.value,
-            isLoading = true
+    }
+        .flowOn(Dispatchers.IO)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = HomeUiState(
+                isNotificationAccessGranted = isNotificationAccessGrantedFlow.value,
+                nowTracking = playSessionEngine.nowTracking.value,
+                isLoading = true
+            )
         )
-    )
 
     private fun prefetchHomeArtwork(
         nowTracking: NowTrackingState?,

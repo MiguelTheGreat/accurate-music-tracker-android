@@ -17,6 +17,7 @@ import com.musictracker.app.MainActivity
 import com.musictracker.app.MusicTrackerApplication
 import com.musictracker.app.R
 import com.musictracker.app.domain.model.WeeklyDigestSummary
+import kotlinx.coroutines.CancellationException
 
 class WeeklyDigestWorker(
     appContext: Context,
@@ -24,45 +25,51 @@ class WeeklyDigestWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val sinceEpochMs = (nowEpochMsProvider() - SEVEN_DAYS_MS).coerceAtLeast(0L)
-        val summary = loadWeeklySummary(sinceEpochMs) ?: return Result.success()
-        val content = WeeklyDigestFormatter.format(summary) ?: return Result.success()
+        return try {
+            val sinceEpochMs = (nowEpochMsProvider() - SEVEN_DAYS_MS).coerceAtLeast(0L)
+            val summary = loadWeeklySummary(sinceEpochMs) ?: return Result.success()
+            val content = WeeklyDigestFormatter.format(summary) ?: return Result.success()
 
-        ensureNotificationChannel(applicationContext)
+            ensureNotificationChannel(applicationContext)
 
-        if (!hasNotificationPermission(applicationContext)) {
-            return Result.success()
+            if (!hasNotificationPermission(applicationContext)) {
+                return Result.success()
+            }
+
+            val launchIntent = Intent(applicationContext, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_OPEN_ROUTE, ROUTE_STATS)
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                applicationContext,
+                NOTIFICATION_ID,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                .setContentTitle(content.title)
+                .setContentText(content.body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(content.body))
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+                .build()
+
+            try {
+                NotificationManagerCompat.from(applicationContext).notify(NOTIFICATION_ID, notification)
+            } catch (_: SecurityException) {
+                return Result.success()
+            }
+
+            Result.success()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            Result.retry()
         }
-
-        val launchIntent = Intent(applicationContext, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_OPEN_ROUTE, ROUTE_STATS)
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            applicationContext,
-            NOTIFICATION_ID,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
-            .setContentTitle(content.title)
-            .setContentText(content.body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(content.body))
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setContentIntent(pendingIntent)
-            .setAutoCancel(true)
-            .build()
-
-        try {
-            NotificationManagerCompat.from(applicationContext).notify(NOTIFICATION_ID, notification)
-        } catch (_: SecurityException) {
-            return Result.success()
-        }
-
-        return Result.success()
     }
 
     private suspend fun loadWeeklySummary(sinceEpochMs: Long): WeeklyDigestSummary? {

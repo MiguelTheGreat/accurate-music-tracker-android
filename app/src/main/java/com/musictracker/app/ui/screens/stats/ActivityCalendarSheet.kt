@@ -81,7 +81,9 @@ import com.musictracker.app.ui.theme.rememberCollectoHaptic
 import com.musictracker.app.ui.theme.rememberEffectiveMotionFeel
 import com.musictracker.app.ui.theme.tactileSpring
 import com.musictracker.app.ui.theme.withTabularNumerals
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -467,6 +469,20 @@ fun ActivityCalendarSheet(
                 val artworkRepository = remember(context) {
                     (context.applicationContext as? MusicTrackerApplication)?.appContainer?.artworkRepository
                 }
+                var resolvedArtworkPaths by remember { mutableStateOf<Map<Long, String?>>(emptyMap()) }
+                LaunchedEffect(selectedDayEvents, artworkRepository) {
+                    if (selectedDayEvents.isEmpty()) {
+                        resolvedArtworkPaths = emptyMap()
+                    } else {
+                        resolvedArtworkPaths = withContext(Dispatchers.IO) {
+                            selectedDayEvents.associate { event ->
+                                val dedupKey = MusicMetadataNormalizer.buildDedupKey(event.artist, event.title)
+                                val cachedPath = artworkRepository?.getCachedTrackArtworkFile(dedupKey)?.absolutePath
+                                event.eventId to (cachedPath ?: event.artworkUri)
+                            }
+                        }
+                    }
+                }
                 val cardBorderWidth = if (accessibility.highContrast) LiquidGlassMetrics.RimWidthHighContrast else 0.8.dp
                 val cardBorderColor = if (accessibility.highContrast) colors.standardCardBorderHighContrast else colors.standardCardBorder
 
@@ -565,10 +581,7 @@ fun ActivityCalendarSheet(
                                         Instant.ofEpochMilli(event.startedAtEpoch).atZone(zoneId)
                                     )
                                 }
-                                val resolvedArtworkUri = remember(event.artist, event.title, event.artworkUri, artworkRepository) {
-                                    val dedupKey = MusicMetadataNormalizer.buildDedupKey(event.artist, event.title)
-                                    artworkRepository?.getCachedTrackArtworkFile(dedupKey)?.absolutePath ?: event.artworkUri
-                                }
+                                val resolvedArtworkUri = resolvedArtworkPaths[event.eventId] ?: event.artworkUri
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()

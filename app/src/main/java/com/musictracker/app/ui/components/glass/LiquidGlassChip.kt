@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -39,6 +40,7 @@ fun LiquidGlassChip(
 ) {
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
+    val isNested = LocalInsideLiquidGlass.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
@@ -48,6 +50,9 @@ fun LiquidGlassChip(
 
     val contentTint = when {
         isSolidSelected -> colors.onProminent
+        selected && isNested -> {
+            if ((tintColor ?: colors.accentBlue).luminance() > 0.52f) Color(0xFF111318) else Color.White
+        }
         selected -> if (colors.isDark) Color.White else colors.labelPrimary
         else -> colors.labelPrimary
     }

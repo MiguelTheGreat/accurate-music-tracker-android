@@ -83,6 +83,72 @@ pub fn run() {
             let _ =
                 crate::tracking::win_smtc::spawn_smtc_bridge(artwork_dir, event_tx, cmd_rx);
 
+            let publish_live_presence = |core_ref: &Arc<AppCore>| {
+                let prefs = core_ref.prefs.get();
+                let snap = core_ref.tracking.lock().unwrap().snapshot();
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
+                let presence = if snap.is_paused_by_user {
+                    crate::sync::models::LivePresenceSnapshot {
+                        device_id: prefs.device_id,
+                        device_name: prefs.device_name,
+                        device_type: "PC".to_string(),
+                        is_playing: false,
+                        track_title: None,
+                        artist: None,
+                        album: None,
+                        source_app: None,
+                        position_ms: 0,
+                        duration_ms: 0,
+                        updated_at_epoch_ms: now_ms,
+                    }
+                } else if let Some(nt) = snap.now_tracking {
+                    crate::sync::models::LivePresenceSnapshot {
+                        device_id: prefs.device_id,
+                        device_name: prefs.device_name,
+                        device_type: "PC".to_string(),
+                        is_playing: nt.is_playing,
+                        track_title: Some(nt.normalized_title),
+                        artist: Some(nt.normalized_artist),
+                        album: if nt.album.trim().is_empty() {
+                            None
+                        } else {
+                            Some(nt.album)
+                        },
+                        source_app: if nt.source_package.trim().is_empty() {
+                            None
+                        } else {
+                            Some(nt.source_package)
+                        },
+                        position_ms: nt.accumulated_ms.max(0),
+                        duration_ms: nt.duration_ms.max(0),
+                        updated_at_epoch_ms: now_ms,
+                    }
+                } else {
+                    crate::sync::models::LivePresenceSnapshot {
+                        device_id: prefs.device_id,
+                        device_name: prefs.device_name,
+                        device_type: "PC".to_string(),
+                        is_playing: false,
+                        track_title: None,
+                        artist: None,
+                        album: None,
+                        source_app: None,
+                        position_ms: 0,
+                        duration_ms: 0,
+                        updated_at_epoch_ms: now_ms,
+                    }
+                };
+                let sync_server = Arc::clone(&core_ref.sync_server);
+                tauri::async_runtime::spawn(async move {
+                    if let Some(server) = sync_server.read().await.as_ref() {
+                        server.publish_live_presence(presence).await;
+                    }
+                });
+            };
+
             let core_tracker = Arc::clone(&core_setup);
             let handle_tracker = handle.clone();
             std::thread::spawn(move || loop {
@@ -94,7 +160,9 @@ pub fn run() {
                             .unwrap()
                             .on_session_updated(snap);
                         refresh_tray_tooltip(&handle_tracker, &core_tracker);
+                        // Emit immediately on every update (even while is_debouncing == true)
                         emit_tracking_state(&handle_tracker, &core_tracker);
+                        publish_live_presence(&core_tracker);
                         if !completed.is_empty() {
                             emit_library_updated(&handle_tracker);
                         }
@@ -107,6 +175,7 @@ pub fn run() {
                             .on_session_removed(&aumid);
                         refresh_tray_tooltip(&handle_tracker, &core_tracker);
                         emit_tracking_state(&handle_tracker, &core_tracker);
+                        publish_live_presence(&core_tracker);
                         if !completed.is_empty() {
                             emit_library_updated(&handle_tracker);
                         }
@@ -134,6 +203,21 @@ pub fn run() {
             let handle_sync = handle.clone();
             tauri::async_runtime::spawn(async move {
                 let result = core_sync.start_sync_server_and_auto_sync(true).await;
+                {
+                    let guard = core_sync.sync_server.read().await;
+                    if let Some(server) = guard.as_ref() {
+                        let handle_cb = handle_sync.clone();
+                        let core_cb = Arc::clone(&core_sync);
+                        server.set_on_sync_event(Arc::new(move || {
+                            let h = handle_cb.clone();
+                            let c = Arc::clone(&core_cb);
+                            tauri::async_runtime::spawn(async move {
+                                emit_sync_status(&h, &c).await;
+                                emit_library_updated(&h);
+                            });
+                        }));
+                    }
+                }
                 emit_sync_status(&handle_sync, &core_sync).await;
                 if result.pulled_events > 0 {
                     emit_library_updated(&handle_sync);

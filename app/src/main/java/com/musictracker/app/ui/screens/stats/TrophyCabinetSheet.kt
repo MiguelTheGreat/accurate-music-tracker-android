@@ -265,7 +265,7 @@ private fun TrophyCategoryPill(
                         .border(borderWidth, borderColor, LiquidGlassShapes.Capsule)
                 }
             )
-            .touchPointIllumination()
+            .touchPointIllumination(shape = LiquidGlassShapes.Capsule)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

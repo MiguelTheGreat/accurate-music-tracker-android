@@ -213,44 +213,47 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         )}
       </div>
 
-      {/* Hero Now Tracking Card (Clear Liquid Glass over album art) */}
+      {/* Hero Now Tracking Card (Full-bleed artwork + 35% scrim + Clear Liquid Glass control deck) */}
       <section
-        className="hero-card lg-clear lg-interactive"
+        className={`hero-card lg-interactive ${artworkSrc ? "has-artwork" : "lg-clear"}`}
         onPointerMove={onPointerMove}
       >
         {artworkSrc && (
-          <div
-            className="hero-bg-art"
-            style={{ backgroundImage: `url(${artworkSrc})` }}
-            aria-hidden="true"
-          />
+          <>
+            <div
+              className="hero-bg-art"
+              style={{ backgroundImage: `url(${artworkSrc})` }}
+              aria-hidden="true"
+            />
+            <div className="hero-scrim" aria-hidden="true" />
+          </>
         )}
 
-        <div className="hero-content">
+        <div className="hero-top-bar">
+          <span className={`hero-status-pill lg-clear ${snapshot.status === "PLAYING" ? "is-live" : ""}`}>
+            {snapshot.status === "PLAYING" && (
+              <span className="equalizer" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+            )}
+            {statusLabel(snapshot.status)}
+          </span>
+
+          {(snapshot.sourceAppName || snapshot.sourceApp) && (
+            <span className="hero-source-pill lg-clear">
+              {snapshot.sourceAppName || snapshot.sourceApp}
+            </span>
+          )}
+        </div>
+
+        <div className="hero-deck lg-clear">
           <div className="hero-artwork">
             {artworkSrc ? <img src={artworkSrc} alt="Album art" /> : <Music size={28} />}
           </div>
 
           <div className="hero-meta">
-            <div className="hero-pills">
-              <span className="hero-status-pill">
-                {snapshot.status === "PLAYING" && (
-                  <span className="equalizer" aria-hidden="true">
-                    <span />
-                    <span />
-                    <span />
-                  </span>
-                )}
-                {statusLabel(snapshot.status)}
-              </span>
-
-              {(snapshot.sourceAppName || snapshot.sourceApp) && (
-                <span className="hero-source-pill">
-                  {snapshot.sourceAppName || snapshot.sourceApp}
-                </span>
-              )}
-            </div>
-
             <h2 className="hero-title">
               {snapshot.title || "Nothing playing right now"}
             </h2>
@@ -273,7 +276,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <div className="hero-controls">
             <button
               type="button"
-              className="btn btn-icon"
+              className="btn btn-icon hero-ctrl-btn"
               onClick={() => skipPrevious().catch(() => {})}
               aria-label="Previous track"
               title="Previous"
@@ -282,7 +285,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </button>
             <button
               type="button"
-              className="btn btn-primary btn-icon"
+              className="btn btn-primary btn-icon hero-ctrl-play"
               onClick={() => togglePlayPause().catch(() => {})}
               aria-label={snapshot.status === "PLAYING" ? "Pause" : "Play"}
               title={snapshot.status === "PLAYING" ? "Pause" : "Play"}
@@ -291,7 +294,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </button>
             <button
               type="button"
-              className="btn btn-icon"
+              className="btn btn-icon hero-ctrl-btn"
               onClick={() => skipNext().catch(() => {})}
               aria-label="Next track"
               title="Next"

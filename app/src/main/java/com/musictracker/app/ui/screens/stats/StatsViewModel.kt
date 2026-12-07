@@ -19,6 +19,7 @@ import com.musictracker.app.domain.normalization.MusicMetadataNormalizer
 import com.musictracker.app.domain.stats.ListeningInsightsCalculator
 import com.musictracker.app.ui.common.computePreviousPeriodWindow
 import com.musictracker.app.ui.common.computeTimeframeSinceEpochMs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -334,11 +336,13 @@ class StatsViewModel(
                 trackArtworkPaths = trackPaths
             )
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = StatsUiState(isLoading = true)
-    )
+    }
+        .flowOn(Dispatchers.IO)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = StatsUiState(isLoading = true)
+        )
 
     private fun prefetchArtwork(
         topTracks: List<TopTrackStat>,

@@ -1513,6 +1513,16 @@ private fun RecapArtworkFrame(
 private fun decodeBitmapSafe(file: File?): Bitmap? {
     if (file == null || !file.exists() || !file.isFile) return null
     return runCatching {
-        BitmapFactory.decodeFile(file.absolutePath)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        var sampleSize = 1
+        if (maxDim > 512) {
+            while (maxDim / (sampleSize * 2) >= 512) {
+                sampleSize *= 2
+            }
+        }
+        val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        BitmapFactory.decodeFile(file.absolutePath, decodeOptions)
     }.getOrNull()
 }

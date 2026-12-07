@@ -122,27 +122,39 @@ impl TrackingController {
 
         self.active_session_id = Some(event.session_id.clone());
 
-        // Soft-pause: translate STOPPED -> PAUSED when matching active now_tracking
+        // Soft-pause: translate STOPPED / NONE -> PAUSED when matching active now_tracking
+        let matches_active_source = self
+            .state_machine
+            .now_tracking()
+            .map(|nt| nt.source_package.eq_ignore_ascii_case(&event.aumid))
+            .unwrap_or(false);
         let mut status = event.playback_status;
-        if status == PlaybackStatus::Stopped {
-            if let Some(nt) = self.state_machine.now_tracking() {
-                if nt.source_package.eq_ignore_ascii_case(&event.aumid) {
-                    status = PlaybackStatus::Paused;
-                }
-            }
+        if matches_active_source
+            && matches!(status, PlaybackStatus::Stopped | PlaybackStatus::None)
+        {
+            status = PlaybackStatus::Paused;
         }
 
-        let meta = MediaMetadataSnapshot {
-            title: event.title.clone(),
-            artist: event.artist.clone(),
-            album: event.album.clone(),
-            duration_ms: event.duration_ms,
-            artwork_uri: event.artwork_path.clone(),
-            is_advertisement: false,
-            album_artist: event.album_artist.clone(),
-            track_number: event.track_number,
-            album_track_count: event.album_track_count,
-            disc_number: None,
+        // Ignore transient blank metadata when a paused/stopped browser session temporarily
+        // drops its title while matching the active now_tracking source.
+        let metadata = if matches_active_source
+            && status == PlaybackStatus::Paused
+            && event.title.trim().is_empty()
+        {
+            None
+        } else {
+            Some(MediaMetadataSnapshot {
+                title: event.title.clone(),
+                artist: event.artist.clone(),
+                album: event.album.clone(),
+                duration_ms: event.duration_ms,
+                artwork_uri: event.artwork_path.clone(),
+                is_advertisement: false,
+                album_artist: event.album_artist.clone(),
+                track_number: event.track_number,
+                album_track_count: event.album_track_count,
+                disc_number: None,
+            })
         };
         let state = PlaybackStateSnapshot {
             status,
@@ -156,7 +168,7 @@ impl TrackingController {
             .state_machine
             .on_playback_event(PlaybackEvent::SessionSnapshot {
                 source_package: event.aumid,
-                metadata: Some(meta),
+                metadata,
                 state: Some(state),
             });
         self.persist_completed(&completed);
@@ -590,5 +602,97 @@ mod tests {
             ctrl.normalize_position_update_elapsed_ms(clock.current_time_millis() - 100_000),
             -100_000
         );
+    }
+
+    #[test]
+    fn browser_stopped_none_and_blank_title_pause_then_resume_continues_same_session() {
+        let dir = TempDir::new().unwrap();
+        let db = Arc::new(
+            Database::open(dir.path().join("collecto.db"), dir.path().join("artwork")).unwrap(),
+        );
+        let prefs = Arc::new(PreferencesStore::load_or_create(dir.path().join("prefs.json")).unwrap());
+        let clock = Arc::new(FakeClock::new(10_000, 1_700_000_000_000));
+        let mut ctrl = TrackingController::new(clock.clone(), db, prefs);
+
+        // Allow chrome.exe browser tracking
+        ctrl.on_session_updated(snap_at(
+            "chrome.exe",
+            "Bohemian Rhapsody",
+            "Queen",
+            PlaybackStatus::Playing,
+            0,
+            240_000,
+            clock.current_time_millis(),
+        ));
+        ctrl.approve_suggested_app("chrome.exe");
+        assert!(ctrl.snapshot().now_tracking.as_ref().unwrap().is_playing);
+
+        // Play for 20s
+        clock.advance(20_000);
+
+        // 1. Browser emits Stopped -> soft-paused, NOT finalized
+        let done_stopped = ctrl.on_session_updated(snap_at(
+            "chrome.exe",
+            "Bohemian Rhapsody",
+            "Queen",
+            PlaybackStatus::Stopped,
+            20_000,
+            240_000,
+            clock.current_time_millis(),
+        ));
+        assert!(done_stopped.is_empty());
+        let nt = ctrl.snapshot().now_tracking.unwrap();
+        assert!(!nt.is_playing);
+        assert_eq!(nt.accumulated_ms, 20_000);
+
+        // 2. Browser emits None (WinRT Closed/Opened) -> still soft-paused, NOT finalized
+        clock.advance(2_000);
+        let done_none = ctrl.on_session_updated(snap_at(
+            "chrome.exe",
+            "Bohemian Rhapsody",
+            "Queen",
+            PlaybackStatus::None,
+            20_000,
+            240_000,
+            clock.current_time_millis(),
+        ));
+        assert!(done_none.is_empty());
+        assert!(!ctrl.snapshot().now_tracking.unwrap().is_playing);
+
+        // 3. Browser emits Paused with transient blank title -> must NOT finalize as placeholder
+        clock.advance(2_000);
+        let done_blank = ctrl.on_session_updated(snap_at(
+            "chrome.exe",
+            "",
+            "",
+            PlaybackStatus::Paused,
+            20_000,
+            240_000,
+            clock.current_time_millis(),
+        ));
+        assert!(done_blank.is_empty());
+        let nt_blank = ctrl.snapshot().now_tracking.unwrap();
+        assert!(!nt_blank.is_playing);
+        assert_eq!(nt_blank.raw_title, "Bohemian Rhapsody");
+
+        // 4. Resume playing for another 15s -> continues the SAME session (20s + 15s = 35s)
+        clock.advance(2_000);
+        let done_resume = ctrl.on_session_updated(snap_at(
+            "chrome.exe",
+            "Bohemian Rhapsody",
+            "Queen",
+            PlaybackStatus::Playing,
+            20_000,
+            240_000,
+            clock.current_time_millis(),
+        ));
+        assert!(done_resume.is_empty());
+        assert!(ctrl.snapshot().now_tracking.unwrap().is_playing);
+
+        clock.advance(15_000);
+        let done_flush = ctrl.set_paused(true);
+        assert_eq!(done_flush.len(), 1);
+        assert_eq!(done_flush[0].raw_title, "Bohemian Rhapsody");
+        assert_eq!(done_flush[0].actual_listened_ms, 35_000);
     }
 }

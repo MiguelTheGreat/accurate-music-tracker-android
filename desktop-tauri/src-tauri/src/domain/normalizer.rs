@@ -324,6 +324,7 @@ static CONTEXTUAL_AD_TITLES: LazyLock<HashSet<&'static str>> = LazyLock::new(|| 
         "promo",
         "promotion",
         "sponsor",
+        "sponsored",
         "spotify",
         "spotify free",
         "spotify premium",
@@ -338,14 +339,20 @@ static CONTEXTUAL_AD_TITLES: LazyLock<HashSet<&'static str>> = LazyLock::new(|| 
         "apple music",
         "upgrade to premium",
         "try premium",
+        "get premium",
         "learn more",
+        "ad-free",
+        "ad free",
+        "listen to music, ad-free",
+        "thanks for listening to spotify",
+        "30 minutes of ad-free",
     ]
     .into_iter()
     .collect()
 });
 
 static WORD_BOUNDARY_AD_PHRASE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:advertisement|audio\s+ad|video\s+ad|sponsored|ad\s+break|commercial\s+break|paid\s+promotion|ad[\s-]free\s+(?:music|listening))\b").unwrap()
+    Regex::new(r"(?i)\b(?:advertisement|audio\s+ad|video\s+ad|sponsored|ad\s+break|commercial\s+break|paid\s+promotion|ad[\s-]free|listen\s+to\s+music,?\s+ad[\s-]free|spotify\s+premium|youtube\s+premium|try\s+premium|get\s+premium|upgrade\s+to\s+premium|thanks\s+for\s+listening\s+to\s+spotify|30\s+minutes\s+of\s+ad[\s-]free|learn\s+more)\b").unwrap()
 });
 static AD_COUNT_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:ad|ads|advertisement|audio\s+ad|sponsored)\s*(?:[·•∙●‧|:\-–—(]\s*)?\d+\s*(?:of|/)\s*\d+\b").unwrap()
@@ -392,10 +399,13 @@ impl AdAndPlaceholderFilter {
         if nt.is_empty() {
             return true;
         }
+        let nt_trimmed = nt.trim_end_matches(|c: char| matches!(c, '.' | '!' | '?' | '…'));
         let na = Self::normalize_field(raw_artist);
         let nalb = Self::normalize_field(album);
 
-        if EXACT_AD_OR_PLACEHOLDER_TITLES.contains(nt.as_str()) {
+        if EXACT_AD_OR_PLACEHOLDER_TITLES.contains(nt.as_str())
+            || EXACT_AD_OR_PLACEHOLDER_TITLES.contains(nt_trimmed)
+        {
             return true;
         }
         if EXACT_AD_ALBUMS.contains(nalb.as_str()) {
@@ -413,11 +423,25 @@ impl AdAndPlaceholderFilter {
         let generic_or_platform = GENERIC_OR_PLATFORM_ARTISTS.contains(na.as_str());
         if generic_or_platform
             && (CONTEXTUAL_AD_TITLES.contains(nt.as_str())
+                || CONTEXTUAL_AD_TITLES.contains(nt_trimmed)
                 || WORD_BOUNDARY_AD_PHRASE_REGEX.is_match(&nt))
         {
             return true;
         }
         false
+    }
+
+    /// Rejects short audio-ad tracks (`1..=45_000`ms) with a blank or `"Unknown Artist"` artist.
+    pub fn is_short_unknown_artist_ad(title: &str, artist: &str, duration_ms: i64) -> bool {
+        if !(1..=45_000).contains(&duration_ms) {
+            return false;
+        }
+        let nt = Self::normalize_field(title);
+        if nt.is_empty() {
+            return true;
+        }
+        let na = Self::normalize_field(artist);
+        na.is_empty() || na == "unknown artist"
     }
 }
 
@@ -521,6 +545,90 @@ mod tests {
             "Real Artist",
             "Real Album",
             false
+        ));
+    }
+
+    #[test]
+    fn ad_filter_catches_spotify_free_and_youtube_music_promo_ads() {
+        assert!(AdAndPlaceholderFilter::is_ad_or_placeholder(
+            "Listen to music, ad-free.",
+            "",
+            "",
+            false
+        ));
+        assert!(AdAndPlaceholderFilter::is_ad_or_placeholder(
+            "Listen to music, ad-free.",
+            "Unknown Artist",
+            "",
+            false
+        ));
+        assert!(AdAndPlaceholderFilter::is_ad_or_placeholder(
+            "Thanks for listening to Spotify",
+            "Spotify",
+            "",
+            false
+        ));
+        assert!(AdAndPlaceholderFilter::is_ad_or_placeholder(
+            "Enjoy 30 minutes of ad-free music",
+            "Spotify",
+            "",
+            false
+        ));
+        assert!(AdAndPlaceholderFilter::is_ad_or_placeholder(
+            "Get Premium",
+            "YouTube Music",
+            "",
+            false
+        ));
+        assert!(AdAndPlaceholderFilter::is_ad_or_placeholder(
+            "Try Premium today",
+            "Unknown Artist",
+            "",
+            false
+        ));
+        assert!(AdAndPlaceholderFilter::is_ad_or_placeholder(
+            "Upgrade to Premium",
+            "Spotify",
+            "",
+            false
+        ));
+        assert!(AdAndPlaceholderFilter::is_ad_or_placeholder(
+            "Learn more",
+            "YouTube",
+            "",
+            false
+        ));
+    }
+
+    #[test]
+    fn short_unknown_artist_ad_filter_works() {
+        assert!(AdAndPlaceholderFilter::is_short_unknown_artist_ad(
+            "Some Promo",
+            "",
+            30_000
+        ));
+        assert!(AdAndPlaceholderFilter::is_short_unknown_artist_ad(
+            "Some Promo",
+            "Unknown Artist",
+            45_000
+        ));
+        // Longer than 45s is not rejected as a short ad
+        assert!(!AdAndPlaceholderFilter::is_short_unknown_artist_ad(
+            "Long Track",
+            "Unknown Artist",
+            180_000
+        ));
+        // Unknown duration (0) is not rejected
+        assert!(!AdAndPlaceholderFilter::is_short_unknown_artist_ad(
+            "Stream Track",
+            "",
+            0
+        ));
+        // Real artist with short interlude is preserved
+        assert!(!AdAndPlaceholderFilter::is_short_unknown_artist_ad(
+            "Interlude",
+            "Pink Floyd",
+            30_000
         ));
     }
 }

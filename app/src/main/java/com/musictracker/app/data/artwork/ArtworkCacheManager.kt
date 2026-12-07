@@ -74,11 +74,15 @@ class ArtworkCacheManager(
         return getOrLoadBitmap(artistCacheKey(artistKey), getArtistFile(artistKey))
     }
 
-    fun saveTrackBitmap(dedupKey: String, bitmap: Bitmap): File? {
+    fun saveTrackBitmap(
+        dedupKey: String,
+        bitmap: Bitmap,
+        putInMemoryCache: Boolean = true
+    ): File? {
         if (dedupKey.isBlank() || bitmap.isRecycled) return null
         val target = trackTargetFile(dedupKey)
         val cacheKey = trackCacheKey(dedupKey)
-        return saveBitmapInternal(cacheKey, target, bitmap)
+        return saveBitmapInternal(cacheKey, target, bitmap, putInMemoryCache = putInMemoryCache)
     }
 
     fun saveArtistBitmap(artistKey: String, bitmap: Bitmap): File? {
@@ -158,7 +162,12 @@ class ArtworkCacheManager(
         return decoded
     }
 
-    private fun saveBitmapInternal(cacheKey: String, target: File, source: Bitmap): File? {
+    private fun saveBitmapInternal(
+        cacheKey: String,
+        target: File,
+        source: Bitmap,
+        putInMemoryCache: Boolean = true
+    ): File? {
         val scaled = downscaleIfNeeded(source, maxDimensionPx)
         val parentDir = target.parentFile ?: return null
         if (!parentDir.exists() && !parentDir.mkdirs()) {
@@ -186,7 +195,9 @@ class ArtworkCacheManager(
                 }
             }
 
-            memoryCache.put(cacheKey, scaled)
+            if (putInMemoryCache) {
+                memoryCache.put(cacheKey, scaled)
+            }
             negativeMissTimestamps.remove(cacheKey)
             target
         } catch (_: Throwable) {

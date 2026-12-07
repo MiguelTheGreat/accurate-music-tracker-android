@@ -57,9 +57,17 @@ class ArtworkRepository(
         cacheManager.getCachedArtistBitmap(artistKey)
     }
 
-    suspend fun saveTrackArtworkBitmap(dedupKey: String, bitmap: Bitmap): File? =
+    suspend fun saveTrackArtworkBitmap(
+        dedupKey: String,
+        bitmap: Bitmap,
+        putInMemoryCache: Boolean = true
+    ): File? =
         withContext(ioDispatcher) {
-            val saved = cacheManager.saveTrackBitmap(dedupKey, bitmap)
+            val saved = cacheManager.saveTrackBitmap(
+                dedupKey = dedupKey,
+                bitmap = bitmap,
+                putInMemoryCache = putInMemoryCache
+            )
             if (saved != null) {
                 notifyArtworkUpdated()
             }

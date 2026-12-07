@@ -23,7 +23,7 @@ pub fn spawn_smtc_bridge(
     std::thread::Builder::new()
         .name("collecto-win-smtc".to_string())
         .spawn(move || {
-            if let Err(err) = run_smtc_loop(artwork_cache_dir, &event_tx, &cmd_rx) {
+            if let Err(err) = run_smtc_loop(artwork_cache_dir, &event_tx, cmd_rx) {
                 let _ = event_tx.send(MediaBridgeEvent::BridgeStatus(format!(
                     "SMTC error: {err}"
                 )));
@@ -36,7 +36,7 @@ pub fn spawn_smtc_bridge(
 fn run_smtc_loop(
     artwork_cache_dir: PathBuf,
     event_tx: &Sender<MediaBridgeEvent>,
-    cmd_rx: &Receiver<MediaCommand>,
+    cmd_rx: Receiver<MediaCommand>,
 ) -> Result<(), String> {
     use crate::domain::session_engine::PlaybackStatus;
     use crate::tracking::{
@@ -45,7 +45,9 @@ fn run_smtc_loop(
     };
     use std::collections::{HashMap, HashSet};
     use std::fs;
+    use std::sync::mpsc;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use windows::Foundation::{EventRegistrationToken, TypedEventHandler};
     use windows::Media::Control::{
         GlobalSystemMediaTransportControlsSession,
         GlobalSystemMediaTransportControlsSessionManager,
@@ -76,10 +78,45 @@ fn run_smtc_loop(
         .get()
         .map_err(|e| e.to_string())?;
 
+    let (wake_tx, wake_rx) = mpsc::channel::<()>();
+
+    // Forward incoming MediaCommands into an internal queue while immediately waking the loop.
+    let (inner_cmd_tx, inner_cmd_rx) = mpsc::channel::<MediaCommand>();
+    let wake_tx_cmd = wake_tx.clone();
+    let _ = std::thread::Builder::new()
+        .name("collecto-smtc-cmd".to_string())
+        .spawn(move || {
+            while let Ok(cmd) = cmd_rx.recv() {
+                let is_shutdown = matches!(cmd, MediaCommand::Shutdown);
+                let _ = inner_cmd_tx.send(cmd);
+                let _ = wake_tx_cmd.send(());
+                if is_shutdown {
+                    break;
+                }
+            }
+        });
+
+    // Subscribe to manager-level SessionsChanged for instant detection of new/closed players.
+    let wake_tx_mgr = wake_tx.clone();
+    let _sessions_changed_token: Option<EventRegistrationToken> = manager
+        .SessionsChanged(&TypedEventHandler::new(move |_sender, _args| {
+            let _ = wake_tx_mgr.send(());
+            Ok(())
+        }))
+        .ok();
+
     let _ = event_tx.send(MediaBridgeEvent::BridgeStatus("Connected".to_string()));
 
     let mut dedup = SessionDeduplicator::new();
     let mut known_sessions: HashMap<String, String> = HashMap::new(); // session_id -> aumid
+    let mut session_tokens: HashMap<
+        String,
+        (
+            GlobalSystemMediaTransportControlsSession,
+            Option<EventRegistrationToken>,
+            Option<EventRegistrationToken>,
+        ),
+    > = HashMap::new();
     let mut saved_hashes: HashSet<String> = HashSet::new();
 
     let map_status = |s: GlobalSystemMediaTransportControlsSessionPlaybackStatus| match s {
@@ -114,7 +151,7 @@ fn run_smtc_loop(
 
     loop {
         // Drain pending media commands
-        while let Ok(cmd) = cmd_rx.try_recv() {
+        while let Ok(cmd) = inner_cmd_rx.try_recv() {
             match cmd {
                 MediaCommand::Shutdown => return Ok(()),
                 MediaCommand::TogglePlayPause(ref target)
@@ -176,6 +213,25 @@ fn run_smtc_loop(
                 let session_id = derive_session_id(&aumid);
                 seen_ids.insert(session_id.clone());
                 known_sessions.insert(session_id.clone(), aumid.clone());
+
+                // Subscribe to per-session MediaPropertiesChanged & PlaybackInfoChanged once per session_id
+                if !session_tokens.contains_key(&session_id) {
+                    let wake_mp = wake_tx.clone();
+                    let mp_token = session
+                        .MediaPropertiesChanged(&TypedEventHandler::new(move |_s, _a| {
+                            let _ = wake_mp.send(());
+                            Ok(())
+                        }))
+                        .ok();
+                    let wake_pi = wake_tx.clone();
+                    let pi_token = session
+                        .PlaybackInfoChanged(&TypedEventHandler::new(move |_s, _a| {
+                            let _ = wake_pi.send(());
+                            Ok(())
+                        }))
+                        .ok();
+                    session_tokens.insert(session_id.clone(), (session.clone(), mp_token, pi_token));
+                }
 
                 let Ok(props) = session
                     .TryGetMediaPropertiesAsync()
@@ -265,7 +321,7 @@ fn run_smtc_loop(
             }
         }
 
-        // Emit removals for disappeared sessions
+        // Emit removals for disappeared sessions and clean up event tokens
         let removed: Vec<(String, String)> = known_sessions
             .iter()
             .filter(|(id, _)| !seen_ids.contains(*id))
@@ -273,6 +329,14 @@ fn run_smtc_loop(
             .collect();
         for (id, aumid) in removed {
             known_sessions.remove(&id);
+            if let Some((sess, mp_tok, pi_tok)) = session_tokens.remove(&id) {
+                if let Some(tok) = mp_tok {
+                    let _ = sess.RemoveMediaPropertiesChanged(tok);
+                }
+                if let Some(tok) = pi_tok {
+                    let _ = sess.RemovePlaybackInfoChanged(tok);
+                }
+            }
             dedup.remove_session(&id);
             let _ = event_tx.send(MediaBridgeEvent::SessionRemoved {
                 session_id: id,
@@ -280,6 +344,8 @@ fn run_smtc_loop(
             });
         }
 
-        std::thread::sleep(Duration::from_secs(2));
+        // Wait for WinRT event, MediaCommand, or 250ms fallback tick, then coalesce any burst.
+        let _ = wake_rx.recv_timeout(Duration::from_millis(250));
+        while wake_rx.try_recv().is_ok() {}
     }
 }

@@ -40,15 +40,24 @@ fun LiquidGlassButton(
     content: @Composable RowScope.() -> Unit
 ) {
     val colors = LiquidGlassTheme.colors
+    val accessibility = LiquidGlassTheme.accessibility
+    val isNested = LocalInsideLiquidGlass.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val resolvedTint = tintColor ?: if (variant == LiquidGlassVariant.Prominent) colors.accentBlue else null
     val effectiveBg = resolvedTint ?: colors.accentBlue
+    val isSolidProminent = accessibility.reduceTransparency || accessibility.highContrast
 
     val foregroundColor = when {
         variant == LiquidGlassVariant.Prominent -> {
-            if (effectiveBg.luminance() > 0.52f) Color(0xFF111318) else Color.White
+            when {
+                isSolidProminent || isNested -> {
+                    if (effectiveBg.luminance() > 0.52f) Color(0xFF111318) else Color.White
+                }
+                !colors.isDark -> colors.labelPrimary
+                else -> Color.White
+            }
         }
         else -> colors.labelPrimary
     }

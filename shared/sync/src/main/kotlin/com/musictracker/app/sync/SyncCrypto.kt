@@ -155,7 +155,8 @@ object SyncCrypto {
         maxSkewSeconds: Long = DEFAULT_MAX_CLOCK_SKEW_SEC
     ): Boolean {
         if (providedSignature.isBlank()) return false
-        if (abs(nowEpochSec - timestampEpochSec) > maxSkewSeconds) return false
+        val diff = nowEpochSec - timestampEpochSec
+        if (diff == Long.MIN_VALUE || abs(diff) > maxSkewSeconds) return false
 
         val keyBytes = try {
             SyncPairingPayload.decodeSharedSecret(secretBase64Url)

@@ -502,9 +502,9 @@ fun StreaksAndMilestonesSection(
                     val triggerPressed by triggerInteraction.collectIsPressedAsState()
                     Box(
                         modifier = Modifier
-                            .liquidBounce(pressed = triggerPressed)
+                            .liquidBounce(pressed = triggerPressed, shape = LiquidGlassShapes.Capsule)
                             .colorTintedGlass(colors.accentBlue, LiquidGlassShapes.Capsule)
-                            .touchPointIllumination()
+                            .touchPointIllumination(shape = LiquidGlassShapes.Capsule)
                             .clickable(
                                 interactionSource = triggerInteraction,
                                 indication = null,

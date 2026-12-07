@@ -63,14 +63,25 @@ object AdAndPlaceholderFilter {
         "commercial break",
         "paid promotion",
         "paid partnership",
-        "recommended for you"
+        "recommended for you",
+        "listen to music, ad-free",
+        "spotify premium",
+        "youtube premium",
+        "try premium",
+        "get premium",
+        "upgrade to premium",
+        "thanks for listening to spotify",
+        "30 minutes of ad-free"
     )
 
     private val CONTEXTUAL_AD_TITLES: Set<String> = setOf(
         "ad",
+        "ad-free",
+        "ad free",
         "commercial",
         "promo",
         "promotion",
+        "learn more",
         "spotify",
         "youtube",
         "youtube music",
@@ -107,7 +118,7 @@ object AdAndPlaceholderFilter {
 
     private val WORD_BOUNDARY_AD_PHRASE_REGEX =
         Regex(
-            "\\b(?:advertisement|audio\\s+ad|video\\s+ad|sponsored|ad\\s+break|commercial\\s+break|paid\\s+promotion|ad[\\s-]free\\s+(?:music|listening))\\b",
+            "\\b(?:advertisement|audio\\s+ad|video\\s+ad|sponsored|ad\\s+break|commercial\\s+break|paid\\s+promotion|ad[\\s-]free(?:\\s+(?:music|listening))?|listen\\s+to\\s+music,\\s*ad[\\s-]free|spotify\\s+premium|youtube\\s+premium|(?:try|get|upgrade\\s+to)\\s+premium|thanks\\s+for\\s+listening\\s+to\\s+spotify|30\\s+minutes\\s+of\\s+ad[\\s-]free|learn\\s+more)\\b",
             RegexOption.IGNORE_CASE
         )
 
@@ -169,6 +180,7 @@ object AdAndPlaceholderFilter {
         if (
             AD_COUNT_REGEX.containsMatchIn(normalizedTitle) ||
             AD_TIMER_REGEX.containsMatchIn(normalizedTitle) ||
+            AD_LABEL_PREFIX_REGEX.containsMatchIn(normalizedTitle) ||
             PLAY_AFTER_AD_REGEX.containsMatchIn(normalizedTitle)
         ) {
             return true

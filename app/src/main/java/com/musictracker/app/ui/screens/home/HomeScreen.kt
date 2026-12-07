@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -488,20 +489,18 @@ fun HomeScreenContent(
                             )
                         }
                     } else {
-                        item(key = "home_recent_items") {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                uiState.recentHistory.forEach { item ->
-                                    RecentListenRow(
-                                        item = item,
-                                        resolvedArtworkPath = uiState.recentArtworkPaths[item.eventId],
-                                        nowEpochMs = nowEpochMs,
-                                        modifier = Modifier.testTag(TestTags.homeRecentItem(item.eventId))
-                                    )
-                                }
-                            }
+                        itemsIndexed(
+                            items = uiState.recentHistory,
+                            key = { _, item -> item.eventId }
+                        ) { index, item ->
+                            RecentListenRow(
+                                item = item,
+                                resolvedArtworkPath = uiState.recentArtworkPaths[item.eventId],
+                                nowEpochMs = nowEpochMs,
+                                modifier = Modifier
+                                    .then(if (index > 0) Modifier.padding(top = 8.dp) else Modifier)
+                                    .testTag(TestTags.homeRecentItem(item.eventId))
+                            )
                         }
 
                         if (canUnlockMore) {
@@ -1045,8 +1044,8 @@ private fun NowTrackingGlassCard(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = foregroundSecondary
                                     )
-                                    RollingNumberText(
-                                        text = formatLiveCounter(liveListenedMsState.value),
+                                    InlineLiveCounterText(
+                                        liveListenedMsState = liveListenedMsState,
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                                         color = foregroundPrimary,
                                         modifier = Modifier.testTag(TestTags.HOME_LIVE_COUNTER)
@@ -1961,4 +1960,19 @@ internal fun Modifier.homeLiftedNestedGlass(
         .background(liftedBase)
         .background(liftOverlay)
         .border(width = borderWidth, brush = fresnelRim, shape = shape)
+}
+
+@Composable
+private fun InlineLiveCounterText(
+    liveListenedMsState: State<Long>,
+    style: androidx.compose.ui.text.TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    RollingNumberText(
+        text = formatLiveCounter(liveListenedMsState.value),
+        style = style,
+        color = color,
+        modifier = modifier
+    )
 }

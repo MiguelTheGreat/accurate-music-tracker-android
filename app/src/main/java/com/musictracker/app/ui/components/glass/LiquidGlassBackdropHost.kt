@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -39,6 +40,8 @@ class LiquidGlassBackdropState(
     var hostPositionOnScreen: Offset = Offset.Zero
     var hasRecordedContent: Boolean = false
     var hasRecordedBackground: Boolean = false
+    var lastRecordedBgSize: Size = Size.Unspecified
+    var lastRecordedBgKey: Any? = null
 }
 
 val LocalLiquidGlassBackdrop = compositionLocalOf<LiquidGlassBackdropState?> { null }
@@ -70,6 +73,7 @@ val LocalContentMaterialBackdrop = compositionLocalOf<LiquidGlassBackdropState?>
 @Composable
 fun LiquidGlassBackdropHost(
     modifier: Modifier = Modifier,
+    backgroundKey: Any? = null,
     background: @Composable BoxScope.() -> Unit = {},
     overlay: @Composable BoxScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit
@@ -127,17 +131,25 @@ fun LiquidGlassBackdropHost(
                     .fillMaxSize()
                     .drawWithContent {
                         if (shouldRecord && size.width >= 1f && size.height >= 1f) {
-                            backdropState.hasRecordedBackground = false
-                            backdropState.backgroundLayer.record {
-                                this@drawWithContent.drawContent()
+                            val needsRecord = !backdropState.hasRecordedBackground ||
+                                backdropState.lastRecordedBgSize != size ||
+                                backdropState.lastRecordedBgKey != backgroundKey
+                            if (needsRecord) {
+                                backdropState.hasRecordedBackground = false
+                                backdropState.backgroundLayer.record {
+                                    this@drawWithContent.drawContent()
+                                }
+                                backdropState.lastRecordedBgSize = size
+                                backdropState.lastRecordedBgKey = backgroundKey
+                                backdropState.hasRecordedBackground = true
                             }
-                            backdropState.hasRecordedBackground = true
                             // Draw the unblurred background into the screen/content layer,
                             // while backgroundLayer itself carries the pre-blurred RenderEffect
                             // for ContentMaterialSurface to sample.
                             drawContent()
                         } else {
                             backdropState.hasRecordedBackground = false
+                            backdropState.lastRecordedBgSize = Size.Unspecified
                             drawContent()
                         }
                     },

@@ -540,5 +540,15 @@ private fun localFileFromUri(uri: String): File? {
 
 private fun decodeFileSafely(file: File): Bitmap? = runCatching {
     if (!file.isFile || !file.canRead()) return@runCatching null
-    BitmapFactory.decodeFile(file.absolutePath)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+    var sampleSize = 1
+    if (maxDim > 512) {
+        while (maxDim / (sampleSize * 2) >= 512) {
+            sampleSize *= 2
+        }
+    }
+    val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    BitmapFactory.decodeFile(file.absolutePath, decodeOptions)
 }.getOrNull()

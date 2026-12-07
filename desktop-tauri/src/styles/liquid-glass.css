@@ -11,6 +11,7 @@
 :root {
   --accent: #0A84FF;
   --accent-rgb: 10, 132, 255;
+  --accent-ink: #FFFFFF;
   --success: #30D158;
   --warning: #FF9F0A;
   --danger: #FF453A;
@@ -26,8 +27,16 @@
   --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
 
   --spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --glass-chrome-filter: blur(20px) saturate(185%) brightness(1.06);
-  --glass-clear-filter: blur(18px) saturate(170%) brightness(1.04);
+  --glass-chrome-filter: blur(22px) saturate(190%) brightness(1.06);
+  --glass-clear-filter: blur(20px) saturate(180%) brightness(1.05);
+  --glass-card-filter: blur(16px) saturate(145%);
+}
+
+/* Zero-lag theme switching: disable CSS transitions while flipping theme tokens */
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
 }
 
 /* Dark Theme (Default) */
@@ -39,21 +48,23 @@ html[data-theme="dark"] {
   --text-secondary: #94A3B8;
   --text-muted: #64748B;
 
-  --glass-chrome-bg: rgba(20, 24, 34, 0.68);
-  --glass-clear-bg: rgba(255, 255, 255, 0.08);
+  --glass-chrome-bg: rgba(18, 22, 32, 0.48);
+  --glass-clear-bg: rgba(18, 22, 32, 0.32);
   --glass-border: rgba(255, 255, 255, 0.14);
-  --glass-specular: rgba(255, 255, 255, 0.22);
-  --glass-shadow: 0 12px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --glass-specular: rgba(255, 255, 255, 0.24);
+  --glass-shadow: 0 12px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 
-  /* Calm translucent content cards (non-blurred to avoid glass-on-glass) */
-  --surface-card: rgba(22, 26, 36, 0.72);
-  --surface-card-hover: rgba(30, 36, 50, 0.82);
-  --surface-subtle: rgba(255, 255, 255, 0.05);
-  --surface-border: rgba(255, 255, 255, 0.09);
+  /* Calm frosted top-level content cards */
+  --surface-card: rgba(22, 26, 36, 0.56);
+  --surface-card-hover: rgba(30, 36, 50, 0.72);
+  --surface-subtle: rgba(255, 255, 255, 0.06);
+  --surface-border: rgba(255, 255, 255, 0.10);
   --input-bg: rgba(10, 12, 18, 0.65);
 
   --pointer-glow: rgba(255, 255, 255, 0.14);
-  --ambient-tint-alpha: 0.14;
+  --aura-1: 0.26;
+  --aura-2: 0.17;
+  --aura-3: 0.14;
 }
 
 /* Light Theme */
@@ -64,20 +75,22 @@ html[data-theme="light"] {
   --text-secondary: #475569;
   --text-muted: #64748B;
 
-  --glass-chrome-bg: rgba(255, 255, 255, 0.72);
-  --glass-clear-bg: rgba(255, 255, 255, 0.48);
-  --glass-border: rgba(255, 255, 255, 0.85);
+  --glass-chrome-bg: rgba(255, 255, 255, 0.54);
+  --glass-clear-bg: rgba(255, 255, 255, 0.44);
+  --glass-border: rgba(255, 255, 255, 0.82);
   --glass-specular: rgba(255, 255, 255, 0.95);
   --glass-shadow: 0 10px 30px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
 
-  --surface-card: rgba(255, 255, 255, 0.78);
-  --surface-card-hover: rgba(255, 255, 255, 0.94);
-  --surface-subtle: rgba(15, 23, 42, 0.04);
-  --surface-border: rgba(15, 23, 42, 0.08);
+  --surface-card: rgba(255, 255, 255, 0.64);
+  --surface-card-hover: rgba(255, 255, 255, 0.86);
+  --surface-subtle: rgba(15, 23, 42, 0.05);
+  --surface-border: rgba(15, 23, 42, 0.09);
   --input-bg: rgba(255, 255, 255, 0.85);
 
   --pointer-glow: rgba(255, 255, 255, 0.55);
-  --ambient-tint-alpha: 0.07;
+  --aura-1: 0.20;
+  --aura-2: 0.14;
+  --aura-3: 0.11;
 }
 
 /* AMOLED Pure Black Theme */
@@ -88,8 +101,8 @@ html[data-theme="amoled"] {
   --text-secondary: #94A3B8;
   --text-muted: #64748B;
 
-  --glass-chrome-bg: rgba(12, 14, 18, 0.82);
-  --glass-clear-bg: rgba(255, 255, 255, 0.05);
+  --glass-chrome-bg: rgba(12, 14, 18, 0.78);
+  --glass-clear-bg: rgba(10, 12, 18, 0.45);
   --glass-border: rgba(255, 255, 255, 0.12);
   --glass-specular: rgba(255, 255, 255, 0.18);
   --glass-shadow: 0 12px 36px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.1);
@@ -101,7 +114,9 @@ html[data-theme="amoled"] {
   --input-bg: rgba(8, 9, 12, 0.9);
 
   --pointer-glow: rgba(255, 255, 255, 0.1);
-  --ambient-tint-alpha: 0;
+  --aura-1: 0;
+  --aura-2: 0;
+  --aura-3: 0;
 }
 
 /* Reset & Base */
@@ -126,7 +141,23 @@ body,
   user-select: none;
 }
 
-/* Ambient Aura Background (suppressed in AMOLED) */
+/* Rich 3-Aura Ambient Canvas (GPU-composited, hidden in pure #000000 AMOLED) */
+.ambient-aura-canvas {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  transform: translateZ(0);
+  background-image:
+    radial-gradient(720px circle at 12% 10%, rgba(var(--accent-rgb), var(--aura-1)), transparent 62%),
+    radial-gradient(640px circle at 88% 14%, rgba(124, 92, 255, var(--aura-2)), transparent 60%),
+    radial-gradient(680px circle at 80% 90%, rgba(42, 196, 196, var(--aura-3)), transparent 64%);
+}
+
+html[data-theme="amoled"] .ambient-aura-canvas {
+  display: none;
+}
+
 .app-shell {
   position: relative;
   display: flex;
@@ -134,18 +165,11 @@ body,
   width: 100%;
   height: 100%;
   background-color: var(--bg-base);
-  background-image:
-    radial-gradient(640px circle at 12% 8%, rgba(var(--accent-rgb), var(--ambient-tint-alpha)), transparent 60%),
-    radial-gradient(560px circle at 88% 12%, rgba(124, 92, 255, var(--ambient-tint-alpha)), transparent 60%),
-    radial-gradient(600px circle at 84% 90%, rgba(48, 209, 88, calc(var(--ambient-tint-alpha) * 0.75)), transparent 62%);
-}
-
-html[data-theme="amoled"] .app-shell {
-  background-image: none;
 }
 
 /* Liquid Glass Chrome (TitleBar, NavigationRail, Floating Modals/Pills) */
 .lg-regular {
+  position: relative;
   background: var(--glass-chrome-bg);
   backdrop-filter: var(--glass-chrome-filter);
   -webkit-backdrop-filter: var(--glass-chrome-filter);
@@ -153,8 +177,31 @@ html[data-theme="amoled"] .app-shell {
   box-shadow: var(--glass-shadow);
 }
 
-/* Clear Liquid Glass (Hero Now Tracking card over artwork, floating badges) */
+/* 315° Opposing Dual-Corner Specular Fresnel Bevel Rim on Chrome */
+.lg-regular::after,
+.lg-clear::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.42) 0%,
+    rgba(255, 255, 255, 0.05) 32%,
+    rgba(255, 255, 255, 0.04) 68%,
+    rgba(255, 255, 255, 0.20) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+/* Clear Liquid Glass (Hero Now Tracking deck & floating badges over artwork) */
 .lg-clear {
+  position: relative;
   background: var(--glass-clear-bg);
   backdrop-filter: var(--glass-clear-filter);
   -webkit-backdrop-filter: var(--glass-clear-filter);
@@ -162,12 +209,19 @@ html[data-theme="amoled"] .app-shell {
   box-shadow: var(--glass-shadow);
 }
 
-/* Calm Translucent Content Surface (no nested glass-on-glass) */
+/* Calm Frosted Top-Level Content Surface (zero nested glass-on-glass) */
 .lg-surface {
   background: var(--surface-card);
+  backdrop-filter: var(--glass-card-filter);
+  -webkit-backdrop-filter: var(--glass-card-filter);
   border: 1px solid var(--surface-border);
   border-radius: var(--radius-lg);
-  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.lg-surface .lg-surface {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: var(--surface-subtle);
 }
 
 /* Pointer Radial Illumination */
@@ -182,6 +236,7 @@ html[data-theme="amoled"] .app-shell {
   inset: 0;
   pointer-events: none;
   opacity: 0;
+  z-index: 2;
   transition: opacity 220ms ease;
   background: radial-gradient(
     240px circle at var(--lg-x, 50%) var(--lg-y, 50%),
@@ -198,6 +253,7 @@ html[data-theme="amoled"] .app-shell {
    TitleBar (42px frameless)
    ========================================================================== */
 .titlebar {
+  position: relative;
   height: 42px;
   min-height: 42px;
   display: flex;
@@ -292,6 +348,8 @@ html[data-theme="amoled"] .app-shell {
    Workspace Layout & NavigationRail (88px floating glass)
    ========================================================================== */
 .workspace-body {
+  position: relative;
+  z-index: 1;
   flex: 1;
   display: flex;
   min-height: 0;
@@ -333,11 +391,18 @@ html[data-theme="amoled"] .app-shell {
   left: 0;
   width: 100%;
   height: 58px;
-  border-radius: 16px;
-  background: rgba(var(--accent-rgb), 0.18);
-  border: 1px solid rgba(var(--accent-rgb), 0.36);
-  box-shadow: 0 4px 16px rgba(var(--accent-rgb), 0.22);
-  transition: transform 320ms var(--spring-ease);
+  border-radius: 18px;
+  background: linear-gradient(
+    145deg,
+    rgba(var(--accent-rgb), 0.24) 0%,
+    rgba(var(--accent-rgb), 0.12) 100%
+  );
+  border: 1px solid rgba(var(--accent-rgb), 0.42);
+  box-shadow:
+    0 6px 20px rgba(var(--accent-rgb), 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  transition: transform 360ms var(--spring-ease);
+  will-change: transform;
   pointer-events: none;
 }
 
@@ -474,7 +539,7 @@ html[data-theme="amoled"] .app-shell {
 .btn-primary {
   background: var(--accent);
   border-color: rgba(255, 255, 255, 0.2);
-  color: #FFFFFF;
+  color: var(--accent-ink);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -531,32 +596,129 @@ html[data-theme="amoled"] .app-shell {
   position: relative;
   border-radius: var(--radius-xl);
   overflow: hidden;
-  padding: 20px;
+  padding: 16px;
+  min-height: 196px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
 }
 
 .hero-bg-art {
   position: absolute;
-  inset: -24px;
+  inset: -12px;
   background-size: cover;
   background-position: center;
-  filter: blur(34px) saturate(1.4);
-  opacity: 0.28;
+  filter: blur(10px) saturate(1.25) brightness(0.95);
+  transform: scale(1.06);
   pointer-events: none;
+  z-index: 0;
 }
 
-.hero-content {
+/* Apple HIG 35% dark dimming scrim over bright album artwork */
+.hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(8, 10, 16, 0.24) 0%,
+    rgba(8, 10, 16, 0.35) 50%,
+    rgba(8, 10, 16, 0.66) 100%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
+.hero-top-bar {
   position: relative;
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: 18px;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.hero-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+}
+
+.hero-card.has-artwork .hero-status-pill,
+.hero-card.has-artwork .hero-source-pill {
+  color: #FFFFFF;
+  background: rgba(14, 18, 28, 0.36);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.hero-status-pill.is-live {
+  color: var(--accent);
+}
+
+.hero-card.has-artwork .hero-status-pill.is-live {
+  color: #FFFFFF;
+}
+
+.hero-source-pill {
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.hero-deck {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  border-radius: 20px;
+}
+
+.hero-card.has-artwork .hero-deck {
+  background: rgba(14, 18, 28, 0.42);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.hero-card.has-artwork .hero-title {
+  color: #FFFFFF;
+}
+
+.hero-card.has-artwork .hero-artist,
+.hero-card.has-artwork .hero-time {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.hero-card.has-artwork .progress-track {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.hero-card.has-artwork .hero-ctrl-btn {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #FFFFFF;
+}
+
+.hero-card.has-artwork .hero-ctrl-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.24);
 }
 
 .hero-artwork {
-  width: 80px;
-  height: 80px;
-  min-width: 80px;
-  border-radius: 16px;
+  width: 68px;
+  height: 68px;
+  min-width: 68px;
+  border-radius: 14px;
   overflow: hidden;
   background: var(--surface-subtle);
   border: 1px solid var(--glass-border);
@@ -564,6 +726,7 @@ html[data-theme="amoled"] .app-shell {
   align-items: center;
   justify-content: center;
   color: var(--text-muted);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
 }
 
 .hero-artwork img {
@@ -577,42 +740,12 @@ html[data-theme="amoled"] .app-shell {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-
-.hero-pills {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.hero-status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  background: rgba(var(--accent-rgb), 0.18);
-  color: var(--accent);
-}
-
-.hero-source-pill {
-  padding: 3px 9px;
-  border-radius: var(--radius-pill);
-  font-size: 11px;
-  font-weight: 600;
-  background: var(--surface-subtle);
-  color: var(--text-secondary);
-  border: 1px solid var(--surface-border);
+  gap: 4px;
 }
 
 .hero-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 19px;
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
@@ -872,15 +1005,15 @@ html[data-theme="amoled"] .app-shell {
   display: inline-flex;
   gap: 4px;
   padding: 4px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   background: var(--surface-subtle);
   border: 1px solid var(--surface-border);
 }
 
 .segmented-btn {
   border: none;
-  border-radius: 11px;
-  padding: 6px 13px;
+  border-radius: var(--radius-pill);
+  padding: 6px 14px;
   font-size: 12.5px;
   font-weight: 600;
   background: transparent;
@@ -891,7 +1024,7 @@ html[data-theme="amoled"] .app-shell {
 
 .segmented-btn.active {
   background: var(--accent);
-  color: #FFFFFF;
+  color: var(--accent-ink);
 }
 
 .rhythm-card {
@@ -1138,6 +1271,7 @@ html[data-theme="amoled"] .app-shell {
 @media (prefers-reduced-transparency: reduce) {
   .lg-regular,
   .lg-clear,
+  .lg-surface,
   .titlebar {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;

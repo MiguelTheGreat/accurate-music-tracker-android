@@ -277,6 +277,7 @@ fun MusicTrackerNavHost(
 
     LiquidGlassBackdropHost(
         modifier = modifier.fillMaxSize(),
+        backgroundKey = Triple(colors.contentBackground, colors.accentBlue, colors.isDark),
         background = {
             Box(
                 modifier = Modifier

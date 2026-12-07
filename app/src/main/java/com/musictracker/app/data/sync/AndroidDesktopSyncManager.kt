@@ -9,6 +9,7 @@ import com.musictracker.app.data.repository.ListeningRepository
 import com.musictracker.app.sync.DiscoveredSyncPeer
 import com.musictracker.app.sync.LanSyncClient
 import com.musictracker.app.sync.LivePresenceSnapshot
+import com.musictracker.app.sync.SyncCrypto
 import com.musictracker.app.sync.SyncPairingPayload
 import com.musictracker.app.sync.SyncPeerConfig
 import com.musictracker.app.sync.SyncTrackPayload
@@ -335,7 +336,10 @@ class AndroidDesktopSyncManager(
             try {
                 val localDeviceId = getLocalDeviceId()
                 val client = getOrCreateClient()
-                val localDelta = listeningRepository.getSyncEventsSince(peer.lastSyncCursorEpoch)
+                val localDeltaSinceCursor =
+                    (peer.lastSyncCursorEpoch - SyncCrypto.DEFAULT_MAX_CLOCK_SKEW_SEC * 1_000L)
+                        .coerceAtLeast(0L)
+                val localDelta = listeningRepository.getSyncEventsSince(localDeltaSinceCursor)
                 val response = client.syncDelta(
                     peer = peer.toPeerConfig(),
                     sinceCursor = peer.lastSyncCursorEpoch,
@@ -393,6 +397,9 @@ class AndroidDesktopSyncManager(
                 for (track in tracks) {
                     val dedupKey = track.dedupKey.trim()
                     if (dedupKey.isEmpty()) continue
+                    if (attemptedArtworkEnrichments.size > MAX_ATTEMPTED_ARTWORK_ENRICHMENTS) {
+                        attemptedArtworkEnrichments.clear()
+                    }
                     if (!attemptedArtworkEnrichments.add(dedupKey)) continue
 
                     // 1. Offline-first: decode <= 32 KB LAN thumbnail if no cached local artwork exists yet.
@@ -406,8 +413,12 @@ class AndroidDesktopSyncManager(
                             Base64.getDecoder().decode(thumbBase64)
                         }.getOrNull()
                         if (decoded != null && decoded.isNotEmpty() && decoded.size <= MAX_SYNC_THUMBNAIL_BYTES) {
-                            runCatching {
+                            try {
                                 artworkCacheManager.saveTrackBytes(dedupKey, decoded)
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Throwable) {
+                                // Ignore thumbnail cache errors.
                             }
                         }
                     }
@@ -418,7 +429,7 @@ class AndroidDesktopSyncManager(
                             it.startsWith("http://", ignoreCase = true) ||
                                 it.startsWith("https://", ignoreCase = true)
                         }
-                        runCatching {
+                        try {
                             artworkRepository.resolveTrackArtwork(
                                 dedupKey = dedupKey,
                                 artist = track.artist,
@@ -426,6 +437,10 @@ class AndroidDesktopSyncManager(
                                 rawArtworkUri = httpUrl,
                                 album = track.album.orEmpty()
                             )
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Throwable) {
+                            // Ignore online artwork resolution failures.
                         }
                     }
                 }
@@ -451,5 +466,6 @@ class AndroidDesktopSyncManager(
         private const val MAX_RECONNECT_BACKOFF_MS = 30_000L
         private const val MAX_SYNC_THUMBNAIL_BYTES = 32_768
         private const val MAX_SYNC_THUMBNAIL_BASE64_CHARS = 48_000
+        private const val MAX_ATTEMPTED_ARTWORK_ENRICHMENTS = 500
     }
 }

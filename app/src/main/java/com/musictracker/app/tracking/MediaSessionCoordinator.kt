@@ -324,20 +324,23 @@ class MediaSessionCoordinator(
         if (snapshot.title.isBlank() || AdAndPlaceholderFilter.isAdOrPlaceholder(snapshot)) return
         val dedupKey = metadataNormalizer.normalize(snapshot.title, snapshot.artist).dedupKey
         if (dedupKey.isBlank()) return
-        if (repo.getCachedTrackArtworkFile(dedupKey) != null) return
+        if (!inFlightArtworkCaptures.add(dedupKey)) return
 
         val bitmap = runCatching {
             rawMetadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: rawMetadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
                 ?: rawMetadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-        }.getOrNull() ?: return
+        }.getOrNull()
 
-        if (bitmap.isRecycled) return
-        if (!inFlightArtworkCaptures.add(dedupKey)) return
+        if (bitmap == null || bitmap.isRecycled) {
+            inFlightArtworkCaptures.remove(dedupKey)
+            return
+        }
 
         scope.launch(ioDispatcher) {
             try {
-                repo.saveTrackArtworkBitmap(dedupKey, bitmap)
+                if (repo.getCachedTrackArtworkFile(dedupKey) != null) return@launch
+                repo.saveTrackArtworkBitmap(dedupKey, bitmap, putInMemoryCache = false)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (t: Throwable) {
@@ -477,7 +480,6 @@ class MediaSessionCoordinator(
                 }
                 if (changed) {
                     updateSchedulersLocked()
-                    return emitted
                 }
                 if (focusedEntry.cachedState?.status == PlaybackStatus.PLAYING) {
                     return emitted
@@ -500,7 +502,7 @@ class MediaSessionCoordinator(
                         entry.controller.registerCallback(createListener(tokenId))
                     }
                 }
-                if (entry.cachedState?.status == PlaybackStatus.PLAYING) {
+                if (entry.cachedState.isActivelyPlaying()) {
                     anyPlaying = true
                 }
             }
@@ -581,9 +583,9 @@ class MediaSessionCoordinator(
         if (focusedTokenId == null || focusedTokenId !in attachedControllers) {
             focusedTokenId = null
             selectFallbackFocusLocked(emitted)
-        } else if (attachedControllers[focusedTokenId]?.cachedState?.status != PlaybackStatus.PLAYING) {
+        } else if (!attachedControllers[focusedTokenId]?.cachedState.isActivelyPlaying()) {
             val candidate = attachedControllers.entries.firstOrNull { (_, entry) ->
-                entry.cachedState?.status == PlaybackStatus.PLAYING
+                entry.cachedState.isActivelyPlaying()
             }
             if (candidate != null) {
                 val previousFocused = attachedControllers[focusedTokenId]
@@ -610,6 +612,12 @@ class MediaSessionCoordinator(
         updateSchedulersLocked()
         return emitted
     }
+
+    private fun PlaybackStateSnapshot?.isActivelyPlaying(): Boolean =
+        this != null &&
+            status == PlaybackStatus.PLAYING &&
+            playbackSpeed.isFinite() &&
+            playbackSpeed > 0f
 
     private fun hasIdenticalTokenOrder(eligible: List<TrackedMediaController>): Boolean {
         if (eligible.size != attachedControllers.size) return false
@@ -685,7 +693,7 @@ class MediaSessionCoordinator(
                     focusedTokenId = null
                     selectFallbackFocusLocked(results)
                 }
-            } else if (state.status == PlaybackStatus.PLAYING) {
+            } else if (state.isActivelyPlaying()) {
                 engineTouched = true
                 val previousFocused = focusedTokenId?.let { attachedControllers[it] }
                 focusedTokenId = tokenId
@@ -737,7 +745,7 @@ class MediaSessionCoordinator(
 
     private fun selectFallbackFocusLocked(emitted: MutableList<CompletedListenSession>) {
         val candidate = attachedControllers.entries.firstOrNull { (_, entry) ->
-            entry.cachedState?.status == PlaybackStatus.PLAYING
+            entry.cachedState.isActivelyPlaying()
         } ?: return
 
         focusedTokenId = candidate.key
@@ -919,13 +927,11 @@ class MediaSessionCoordinator(
     private suspend fun persistSessions(sessions: List<CompletedListenSession>) {
         if (sessions.isEmpty()) return
         var persistedAny = false
-        val persistedSessions = mutableListOf<CompletedListenSession>()
         persistenceMutex.withLock {
             for (session in sessions) {
                 try {
                     listeningRepository.recordCompletedSession(session)
                     persistedAny = true
-                    persistedSessions += session
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (t: Throwable) {
@@ -937,24 +943,6 @@ class MediaSessionCoordinator(
         }
         if (persistedAny) {
             onWidgetRefreshRequested?.invoke()
-            val repo = artworkRepository
-            if (repo != null) {
-                for (session in persistedSessions) {
-                    val album = session.album.trim()
-                    if (album.isEmpty()) continue
-                    val normalized = metadataNormalizer.normalize(session.rawTitle, session.rawArtist)
-                    val effectiveArtist = session.albumArtist.trim().ifEmpty { normalized.normalizedArtist }
-                    scope.launch(ioDispatcher) {
-                        runCatching {
-                            repo.syncAlbumTracklist(
-                                artist = effectiveArtist,
-                                album = album,
-                                forceRefresh = false
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 
