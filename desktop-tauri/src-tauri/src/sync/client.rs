@@ -249,6 +249,10 @@ impl LanSyncClient {
         };
         let mut outcomes = Vec::with_capacity(peers.len());
         for peer in peers {
+            if peer.device_id.starts_with("android-") {
+                // Android peers act as LAN sync clients and do not run an HTTP server on :8765.
+                continue;
+            }
             match self.sync_peer(db, prefs, &peer).await {
                 Ok(outcome) => outcomes.push(outcome),
                 Err(err) => outcomes.push(PeerSyncOutcome {

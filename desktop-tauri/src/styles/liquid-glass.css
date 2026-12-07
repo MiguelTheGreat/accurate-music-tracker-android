@@ -936,7 +936,7 @@ html[data-theme="amoled"] .ambient-aura-canvas {
   width: 44px;
   height: 44px;
   min-width: 44px;
-  border-radius: 10px;
+  border-radius: 14px;
   overflow: hidden;
   background: var(--surface-subtle);
   display: flex;

@@ -743,11 +743,31 @@ impl AppCore {
             .auto_sync_all_peers(&self.db, &self.prefs)
             .await;
         if outcomes.is_empty() {
+            let has_android_peers = self
+                .db
+                .get_sync_peers()
+                .map(|peers| peers.iter().any(|p| p.device_id.starts_with("android-")))
+                .unwrap_or(false);
+            let message = if has_android_peers {
+                let (local_ip, bound_port) = {
+                    let guard = self.sync_server.read().await;
+                    if let Some(server) = guard.as_ref() {
+                        (server.local_ip().to_string(), server.bound_port())
+                    } else {
+                        (detect_local_ipv4(), self.prefs.get().sync_port)
+                    }
+                };
+                format!(
+                    "Ready — tap Sync Now on your Android phone (listening on {local_ip}:{bound_port})"
+                )
+            } else {
+                "No paired devices to sync".to_string()
+            };
             return SyncResultPayloadDto {
                 synced_peers: 0,
                 pushed_events: 0,
                 pulled_events: 0,
-                message: "No paired devices to sync".to_string(),
+                message,
             };
         }
 

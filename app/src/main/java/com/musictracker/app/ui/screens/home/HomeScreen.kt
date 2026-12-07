@@ -328,7 +328,7 @@ fun HomeScreenContent(
             top = statusBarTop + 16.dp,
             bottom = navBarBottom + 112.dp
         ),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item(key = "home_header") {
             Row(
@@ -417,6 +417,7 @@ fun HomeScreenContent(
             when (sectionId) {
                 com.musictracker.app.data.preferences.HomeSectionId.NOW_TRACKING -> {
                     item(key = "home_now_tracking") {
+                        Spacer(modifier = Modifier.height(8.dp))
                         SectionTitle(text = "Now Tracking")
                         Spacer(modifier = Modifier.height(8.dp))
                         NowTrackingGlassCard(
@@ -433,6 +434,7 @@ fun HomeScreenContent(
 
                 com.musictracker.app.data.preferences.HomeSectionId.TODAY_SUMMARY -> {
                     item(key = "home_today_summary") {
+                        Spacer(modifier = Modifier.height(8.dp))
                         SectionTitle(text = "Today's Summary")
                         Spacer(modifier = Modifier.height(8.dp))
                         TodaySummaryBento(summary = uiState.todaySummary)
@@ -442,6 +444,7 @@ fun HomeScreenContent(
                 com.musictracker.app.data.preferences.HomeSectionId.RECENT_ALBUMS -> {
                     if (uiState.recentAlbums.isNotEmpty()) {
                         item(key = "home_recent_albums") {
+                            Spacer(modifier = Modifier.height(8.dp))
                             RecentAlbumsSection(
                                 albums = uiState.recentAlbums,
                                 onAlbumClick = { clicked ->
@@ -455,6 +458,7 @@ fun HomeScreenContent(
 
                 com.musictracker.app.data.preferences.HomeSectionId.RECENT_LISTENING -> {
                     item(key = "home_recent_header") {
+                        Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -492,13 +496,12 @@ fun HomeScreenContent(
                         itemsIndexed(
                             items = uiState.recentHistory,
                             key = { _, item -> item.eventId }
-                        ) { index, item ->
+                        ) { _, item ->
                             RecentListenRow(
                                 item = item,
                                 resolvedArtworkPath = uiState.recentArtworkPaths[item.eventId],
                                 nowEpochMs = nowEpochMs,
                                 modifier = Modifier
-                                    .then(if (index > 0) Modifier.padding(top = 8.dp) else Modifier)
                                     .testTag(TestTags.homeRecentItem(item.eventId))
                             )
                         }
@@ -1584,6 +1587,10 @@ private fun SummaryStatTile(
 }
 
 private fun shortSourceAppName(packageName: String): String {
+    val trimmed = packageName.trim()
+    if (trimmed.matches(Regex("^[0-9A-Fa-f]{10,}$")) || trimmed.contains("!App", ignoreCase = true)) {
+        return "PC"
+    }
     val formatted = formatSourceAppName(packageName)
     return when {
         formatted.equals("YouTube Music", ignoreCase = true) -> "YT Music"
@@ -1620,7 +1627,7 @@ private fun RecentListenRow(
                 fallbackSeed = "${item.title}|${item.artist}",
                 contentDescription = item.title,
                 size = 44.dp,
-                cornerRadius = LiquidGlassShapes.ContentGroupInnerRadius
+                cornerRadius = 14.dp
             )
 
             Column(

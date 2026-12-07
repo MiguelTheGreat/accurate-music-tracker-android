@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -145,7 +146,7 @@ fun AppearanceStudioScreen(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Grouped Settings-style cards with soft top & bottom scroll edge effects
+        // Grouped Settings-style cards with bottom scroll edge effect (no top edge seam under sticky preview)
         ScrollEdgeContainer(
             modifier = Modifier
                 .fillMaxWidth()
@@ -153,7 +154,7 @@ fun AppearanceStudioScreen(
             topEdgeHeight = 28.dp,
             bottomEdgeHeight = navBarBottom + 36.dp,
             style = ScrollEdgeStyle.Soft,
-            showTopEdge = true,
+            showTopEdge = false,
             showBottomEdge = true
         ) {
             LazyColumn(
@@ -448,7 +449,7 @@ fun AppearanceStudioScreen(
                 }
             }
 
-            // 5. Now Tracking Style (3-segment control)
+            // 5. Now Tracking Style (visual layout preview cards)
             item(key = "studio_now_tracking") {
                 StudioGroupTitle(text = "Now Tracking Style")
                 Spacer(modifier = Modifier.height(10.dp))
@@ -457,12 +458,19 @@ fun AppearanceStudioScreen(
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(14.dp)
                     ) {
-                        LiquidGlassSegmentedControl(
-                            options = NowTrackingStyle.entries,
-                            selectedOption = config.nowTrackingStyle,
-                            onOptionSelected = { style -> onUpdateConfig { it.copy(nowTrackingStyle = style) } },
-                            labelProvider = { it.label }
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            NowTrackingStyle.entries.forEach { style ->
+                                NowTrackingStylePreviewTile(
+                                    style = style,
+                                    isSelected = config.nowTrackingStyle == style,
+                                    onClick = { onUpdateConfig { it.copy(nowTrackingStyle = style) } },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -732,120 +740,547 @@ private fun StudioLivePreviewCard(config: AppearanceConfig) {
     val previewInnerRadius = (config.cornerRoundness.cardRadiusDp.dp - previewPadding).coerceAtLeast(8.dp)
     val previewOuterRadius = previewInnerRadius + previewPadding // exact concentric: outerRadius = innerRadius + padding
 
-    StandardMaterialCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(previewOuterRadius),
-        contentPadding = PaddingValues(previewPadding)
-    ) {
-        AnimatedContent(
-            targetState = config.nowTrackingStyle,
-            transitionSpec = {
-                val durationMs = calmCrossfadeMs(feel)
-                fadeIn(tween(durationMs)) togetherWith fadeOut(tween(durationMs))
-            },
-            label = "studio_live_preview_style"
-        ) { style ->
-            when (style) {
-                NowTrackingStyle.EXPANDED_ARTWORK -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+    val artworkBrush = Brush.linearGradient(
+        colors = listOf(
+            colors.accentBlue.copy(alpha = 0.85f),
+            colors.accentBlue.copy(alpha = 0.35f),
+            Color(0xFF121622)
+        )
+    )
+
+    AnimatedContent(
+        targetState = config.nowTrackingStyle,
+        transitionSpec = {
+            val durationMs = calmCrossfadeMs(feel)
+            fadeIn(tween(durationMs)) togetherWith fadeOut(tween(durationMs))
+        },
+        label = "studio_live_preview_style"
+    ) { style ->
+        when (style) {
+            NowTrackingStyle.EXPANDED_ARTWORK -> {
+                val cardShape = RoundedCornerShape(previewOuterRadius)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(148.dp)
+                        .clip(cardShape)
+                        .background(artworkBrush)
+                        .border(1.dp, colors.standardCardBorder, cardShape)
+                ) {
+                    // Subtle full-bleed artwork motif
+                    Icon(
+                        imageVector = Icons.Rounded.Album,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .size(92.dp)
+                            .align(Alignment.TopEnd)
+                            .padding(top = 8.dp, end = 12.dp)
+                    )
+
+                    // Top-left LIVE pill
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(10.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(previewInnerRadius))
-                                .background(colors.accentBlue.copy(alpha = 0.22f)),
-                            contentAlignment = Alignment.Center
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(colors.accentGreen)
+                        )
+                        Text(
+                            text = "LIVE",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+
+                    // Bottom Clear-glass control deck
+                    val deckShape = RoundedCornerShape(previewInnerRadius)
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(8.dp)
+                            .clip(deckShape)
+                            .background(Color.Black.copy(alpha = 0.44f))
+                            .border(0.75.dp, Color.White.copy(alpha = 0.24f), deckShape)
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.GraphicEq,
-                                contentDescription = null,
-                                tint = colors.accentBlue,
-                                modifier = Modifier.size(26.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Midnight City",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "M83",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.22f))
+                                    .border(0.75.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Pause,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                LiveEqualizerBars(
+                                    isPlaying = true,
+                                    color = colors.accentGreen
+                                )
+                                Text(
+                                    text = "Listened",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.78f)
+                                )
+                            }
+                            Text(
+                                text = "02:14",
+                                style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
                             )
                         }
-                        Text(
-                            text = "Midnight City",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.labelPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+
+                        // Progress bar
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.24f))
                         ) {
-                            LiveEqualizerBars(
-                                isPlaying = true,
-                                color = colors.accentGreen
-                            )
-                            Text(
-                                text = "M83 · 2:14",
-                                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                                color = colors.accentBlue
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.62f)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
                             )
                         }
                     }
                 }
+            }
 
-                NowTrackingStyle.CLASSIC_COMPACT,
-                NowTrackingStyle.MINIMAL_PILL -> {
+            NowTrackingStyle.CLASSIC_COMPACT -> {
+                StandardMaterialCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(previewOuterRadius),
+                    contentPadding = PaddingValues(previewPadding)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(previewInnerRadius))
+                                    .background(artworkBrush),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Album,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Midnight City",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.labelPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    LiveEqualizerBars(
+                                        isPlaying = true,
+                                        color = colors.accentGreen
+                                    )
+                                    Text(
+                                        text = "M83 · 02:14",
+                                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                                        color = colors.labelSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accentBlue.copy(alpha = 0.16f))
+                                    .border(1.dp, colors.accentBlue.copy(alpha = 0.35f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Pause,
+                                    contentDescription = null,
+                                    tint = colors.accentBlue,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        // Progress bar
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(colors.standardCardBorder.copy(alpha = 0.65f))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.62f)
+                                    .height(4.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accentBlue)
+                            )
+                        }
+                    }
+                }
+            }
+
+            NowTrackingStyle.MINIMAL_PILL -> {
+                StandardMaterialCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(if (style == NowTrackingStyle.MINIMAL_PILL) 34.dp else 42.dp)
-                                .clip(RoundedCornerShape(previewInnerRadius))
-                                .background(colors.accentBlue.copy(alpha = 0.20f)),
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(artworkBrush),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.GraphicEq,
                                 contentDescription = null,
-                                tint = colors.accentBlue,
-                                modifier = Modifier.size(20.dp)
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Midnight City",
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleSmall,
                                 color = colors.labelPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "M83 · Hurry Up, We're Dreaming",
-                                style = MaterialTheme.typography.bodySmall,
+                                text = "M83 · 02:14",
+                                style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
                                 color = colors.labelSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(colors.accentBlue.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
                         ) {
-                            LiveEqualizerBars(
-                                isPlaying = true,
-                                color = colors.accentGreen
-                            )
-                            Text(
-                                text = "2:14",
-                                style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.accentBlue
+                            Icon(
+                                imageVector = Icons.Rounded.Pause,
+                                contentDescription = null,
+                                tint = colors.accentBlue,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NowTrackingStylePreviewTile(
+    style: NowTrackingStyle,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = LiquidGlassTheme.colors
+    val tileShape = RoundedCornerShape(14.dp)
+    val accent = if (isSelected) colors.accentBlue else colors.labelSecondary
+
+    Column(
+        modifier = modifier
+            .clip(tileShape)
+            .background(
+                if (isSelected) colors.accentBlue.copy(alpha = 0.14f)
+                else colors.standardCardElevatedFill
+            )
+            .border(
+                width = if (isSelected) 1.5.dp else 1.dp,
+                color = if (isSelected) colors.accentBlue else colors.standardCardBorder,
+                shape = tileShape
+            )
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        // Miniature schematic preview matching Home NowTrackingGlassCard
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            when (style) {
+                NowTrackingStyle.EXPANDED_ARTWORK -> {
+                    val miniShape = RoundedCornerShape(10.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(miniShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        accent.copy(alpha = 0.55f),
+                                        accent.copy(alpha = 0.22f)
+                                    )
+                                )
+                            )
+                            .padding(4.dp)
+                    ) {
+                        // Mini top-left LIVE pill
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .width(16.dp)
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.45f))
+                        )
+                        // Mini bottom Clear-glass control deck
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color.Black.copy(alpha = 0.42f))
+                                .padding(horizontal = 4.dp, vertical = 3.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(28.dp)
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.9f))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.75f))
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.65f)
+                                    .height(2.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.85f))
+                            )
+                        }
+                    }
+                }
+
+                NowTrackingStyle.CLASSIC_COMPACT -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.standardCardFill)
+                            .border(0.75.dp, colors.standardCardBorder, RoundedCornerShape(10.dp))
+                            .padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .background(accent.copy(alpha = 0.45f))
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.85f)
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.labelPrimary.copy(alpha = 0.75f))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.55f)
+                                        .height(2.5.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.labelSecondary.copy(alpha = 0.55f))
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(accent.copy(alpha = 0.3f))
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.5.dp)
+                                .clip(CircleShape)
+                                .background(colors.standardCardBorder)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.6f)
+                                    .height(2.5.dp)
+                                    .clip(CircleShape)
+                                    .background(accent)
+                            )
+                        }
+                    }
+                }
+
+                NowTrackingStyle.MINIMAL_PILL -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CircleShape)
+                            .background(colors.standardCardFill)
+                            .border(0.75.dp, colors.standardCardBorder, CircleShape)
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.45f))
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.8f)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.labelPrimary.copy(alpha = 0.75f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.5f)
+                                    .height(2.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.labelSecondary.copy(alpha = 0.55f))
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(11.dp)
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.3f))
+                        )
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = style.label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (isSelected) colors.accentBlue else colors.labelPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
     }
 }
 

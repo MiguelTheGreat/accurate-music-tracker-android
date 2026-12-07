@@ -3,6 +3,7 @@ package com.musictracker.app.data.artwork
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.os.Build
 import android.util.LruCache
 import kotlinx.coroutines.CancellationException
@@ -162,13 +163,57 @@ class ArtworkCacheManager(
         return decoded
     }
 
+    internal fun trimBlackPillarbox(bitmap: Bitmap): Bitmap {
+        val width = bitmap.width
+        val height = bitmap.height
+        if (height < 32 || width <= (height * 1.15f).toInt()) {
+            return bitmap
+        }
+
+        val sampleYs = intArrayOf(
+            (height * 0.15f).toInt(),
+            (height * 0.32f).toInt(),
+            (height * 0.50f).toInt(),
+            (height * 0.68f).toInt(),
+            (height * 0.85f).toInt()
+        )
+
+        fun isBlackColumn(x: Int): Boolean {
+            var blackCount = 0
+            for (y in sampleYs) {
+                val pixel = bitmap.getPixel(x, y)
+                if (Color.red(pixel) <= 20 && Color.green(pixel) <= 20 && Color.blue(pixel) <= 20) {
+                    blackCount++
+                }
+            }
+            return blackCount >= 4
+        }
+
+        var leftCrop = 0
+        while (leftCrop < width && isBlackColumn(leftCrop)) {
+            leftCrop++
+        }
+
+        var rightCrop = 0
+        while (rightCrop < width - leftCrop && isBlackColumn(width - 1 - rightCrop)) {
+            rightCrop++
+        }
+
+        val croppedWidth = width - leftCrop - rightCrop
+        if (leftCrop > 0 && rightCrop > 0 && croppedWidth >= (height * 0.5f).toInt() && croppedWidth < width) {
+            return Bitmap.createBitmap(bitmap, leftCrop, 0, croppedWidth, height)
+        }
+        return bitmap
+    }
+
     private fun saveBitmapInternal(
         cacheKey: String,
         target: File,
         source: Bitmap,
         putInMemoryCache: Boolean = true
     ): File? {
-        val scaled = downscaleIfNeeded(source, maxDimensionPx)
+        val trimmed = trimBlackPillarbox(source)
+        val scaled = downscaleIfNeeded(trimmed, maxDimensionPx)
         val parentDir = target.parentFile ?: return null
         if (!parentDir.exists() && !parentDir.mkdirs()) {
             return null
