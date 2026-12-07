@@ -280,8 +280,15 @@ impl Database {
                 manual_host_override TEXT,
                 manual_port_override INTEGER
             );
+
+            CREATE TABLE IF NOT EXISTS local_identity (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                device_id TEXT NOT NULL,
+                shared_secret TEXT NOT NULL
+            );
             ",
         )?;
+        let _ = conn.execute_batch("PRAGMA wal_checkpoint(PASSIVE);");
 
         Ok(Self {
             db_path,
@@ -296,6 +303,28 @@ impl Database {
 
     pub fn artwork_cache_dir(&self) -> &Path {
         &self.artwork_cache_dir
+    }
+
+    pub fn get_local_identity(&self) -> Option<(String, String)> {
+        let conn = self.conn.lock().ok()?;
+        conn.query_row(
+            "SELECT device_id, shared_secret FROM local_identity WHERE id = 1",
+            [],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )
+        .optional()
+        .ok()
+        .flatten()
+    }
+
+    pub fn save_local_identity(&self, device_id: &str, shared_secret: &str) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO local_identity (id, device_id, shared_secret) VALUES (1, ?1, ?2)
+             ON CONFLICT(id) DO UPDATE SET device_id = excluded.device_id, shared_secret = excluded.shared_secret",
+            params![device_id, shared_secret],
+        )?;
+        Ok(())
     }
 
     fn now_epoch_ms() -> i64 {
@@ -1312,5 +1341,35 @@ mod tests {
 
         let clean = db.clean_invalid_or_duplicate_events().unwrap();
         assert_eq!(clean.removed_invalid_events, 0);
+    }
+
+    #[test]
+    fn save_and_get_local_identity_persists_and_overwrites() {
+        let dir = TempDir::new().unwrap();
+        let db_path = dir.path().join("collecto.db");
+        let artwork_dir = dir.path().join("artwork");
+
+        let db = Database::open(db_path.clone(), artwork_dir.clone()).unwrap();
+        assert_eq!(db.get_local_identity(), None);
+
+        db.save_local_identity("pc-abc-123", "secret-v1").unwrap();
+        assert_eq!(
+            db.get_local_identity(),
+            Some(("pc-abc-123".to_string(), "secret-v1".to_string()))
+        );
+
+        db.save_local_identity("pc-abc-123", "secret-v2").unwrap();
+        assert_eq!(
+            db.get_local_identity(),
+            Some(("pc-abc-123".to_string(), "secret-v2".to_string()))
+        );
+        drop(db);
+
+        // Reopen to verify durability
+        let db2 = Database::open(db_path, artwork_dir).unwrap();
+        assert_eq!(
+            db2.get_local_identity(),
+            Some(("pc-abc-123".to_string(), "secret-v2".to_string()))
+        );
     }
 }

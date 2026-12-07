@@ -131,6 +131,7 @@ export interface SyncStatusPayload {
   pasteableCode: string;
   statusMessage: string;
   peers: SyncPeerInfo[];
+  databasePath?: string | null;
 }
 
 export interface SyncResultPayload {

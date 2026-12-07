@@ -12,7 +12,7 @@ pub use controller::{
     DetectedDesktopSession, SuggestedDesktopApp, TrackingController, TrackingSnapshot,
 };
 
-pub const MAX_THUMBNAIL_BYTES: usize = 512 * 1024;
+pub const MAX_THUMBNAIL_BYTES: usize = 2 * 1024 * 1024;
 pub const POSITION_TOLERANCE_MS: i64 = 250;
 
 pub fn short_sha256_hex(bytes: &[u8]) -> String {
@@ -173,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn thumbnail_cache_dedups_and_enforces_512kib_limit() {
+    fn thumbnail_cache_dedups_and_enforces_2mib_limit() {
         let mut cache = ThumbnailCache::new();
         let data = b"fake-jpeg-bytes";
         let (h1, b1) = cache.prepare_thumbnail("s1", Some(data));

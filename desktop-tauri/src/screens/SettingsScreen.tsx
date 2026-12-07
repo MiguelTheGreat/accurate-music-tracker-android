@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Check, Database, Download, Plus, Trash2, Upload, X } from "lucide-react";
 import {
   ACCENT_SWATCHES,
@@ -8,6 +8,7 @@ import {
   exportCsv,
   exportJson,
   exportSqlite,
+  getSyncStatus,
   importJson,
   removeAllowedApp,
   type DesktopPreferences,
@@ -38,6 +39,21 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [customApp, setCustomApp] = useState("");
   const [importPath, setImportPath] = useState("");
   const [statusToast, setStatusToast] = useState<string | null>(null);
+  const [databasePath, setDatabasePath] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getSyncStatus()
+      .then((status) => {
+        if (active && status.databasePath) {
+          setDatabasePath(status.databasePath);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const activeAccentHex = argbToCssHex(prefs.accentHex);
 
@@ -351,6 +367,19 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <Upload size={14} /> Import JSON
           </button>
         </div>
+
+        {databasePath && (
+          <div
+            style={{
+              fontSize: 11.5,
+              color: "var(--text-muted)",
+              wordBreak: "break-all",
+              marginTop: 4,
+            }}
+          >
+            Database: <code>{databasePath}</code>
+          </div>
+        )}
       </section>
     </div>
   );

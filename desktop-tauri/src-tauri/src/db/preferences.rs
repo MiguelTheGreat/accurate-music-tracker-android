@@ -172,22 +172,27 @@ impl PreferencesStore {
 
         let (prefs, needs_persist) = if prefs_path.exists() {
             match fs::read_to_string(&prefs_path) {
-                Ok(content) if !content.trim().is_empty() => {
-                    match serde_json::from_str::<DesktopPreferences>(&content) {
-                        Ok(mut parsed) => {
-                            let mut changed = false;
-                            if parsed.device_id.trim().is_empty() {
-                                parsed.device_id = default_device_id();
-                                changed = true;
+                Ok(raw_content) => {
+                    let content = raw_content.strip_prefix('\u{feff}').unwrap_or(&raw_content);
+                    if content.trim().is_empty() {
+                        (DesktopPreferences::default(), true)
+                    } else {
+                        match serde_json::from_str::<DesktopPreferences>(content) {
+                            Ok(mut parsed) => {
+                                let mut changed = raw_content.starts_with('\u{feff}');
+                                if parsed.device_id.trim().is_empty() {
+                                    parsed.device_id = default_device_id();
+                                    changed = true;
+                                }
+                                if !is_valid_shared_secret(&parsed.shared_secret_base64_url) {
+                                    parsed.shared_secret_base64_url =
+                                        generate_shared_secret_base64_url();
+                                    changed = true;
+                                }
+                                (parsed, changed)
                             }
-                            if !is_valid_shared_secret(&parsed.shared_secret_base64_url) {
-                                parsed.shared_secret_base64_url =
-                                    generate_shared_secret_base64_url();
-                                changed = true;
-                            }
-                            (parsed, changed)
+                            Err(_) => (Self::rescue_from_partial_json(content), true),
                         }
-                        Err(_) => (DesktopPreferences::default(), true),
                     }
                 }
                 _ => (DesktopPreferences::default(), true),
@@ -204,6 +209,68 @@ impl PreferencesStore {
             prefs_path,
             current: RwLock::new(prefs),
         })
+    }
+
+    fn rescue_from_partial_json(content: &str) -> DesktopPreferences {
+        let mut rescued = DesktopPreferences::default();
+        let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(content)
+        else {
+            return rescued;
+        };
+
+        if let Some(id) = map.get("deviceId").and_then(|v| v.as_str()) {
+            let trimmed = id.trim();
+            if !trimmed.is_empty() {
+                rescued.device_id = trimmed.to_string();
+            }
+        }
+        if let Some(name) = map.get("deviceName").and_then(|v| v.as_str()) {
+            let trimmed = name.trim();
+            if !trimmed.is_empty() {
+                rescued.device_name = trimmed.to_string();
+            }
+        }
+        if let Some(secret) = map.get("sharedSecretBase64Url").and_then(|v| v.as_str()) {
+            if is_valid_shared_secret(secret) {
+                rescued.shared_secret_base64_url = secret.trim().to_string();
+            }
+        }
+        if let Some(val) = map.get("themeMode") {
+            if let Ok(mode) = serde_json::from_value::<DesktopThemeMode>(val.clone()) {
+                rescued.theme_mode = mode;
+            }
+        }
+        if let Some(accent) = map.get("accentHex").and_then(|v| v.as_i64()) {
+            rescued.accent_hex = accent;
+        }
+        if let Some(arr) = map.get("allowedApps").and_then(|v| v.as_array()) {
+            let apps: BTreeSet<String> = arr
+                .iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            rescued.allowed_apps = apps;
+        }
+        if let Some(b) = map.get("browserTrackingEnabled").and_then(|v| v.as_bool()) {
+            rescued.browser_tracking_enabled = b;
+        }
+        if let Some(b) = map.get("startOnWindowsBoot").and_then(|v| v.as_bool()) {
+            rescued.start_on_windows_boot = b;
+        }
+        if let Some(b) = map.get("minimizeToTray").and_then(|v| v.as_bool()) {
+            rescued.minimize_to_tray = b;
+        }
+        if let Some(port) = map
+            .get("syncPort")
+            .and_then(|v| v.as_u64())
+            .and_then(|p| u16::try_from(p).ok())
+            .filter(|&p| p > 0)
+        {
+            rescued.sync_port = port;
+        }
+
+        rescued
     }
 
     pub fn get(&self) -> DesktopPreferences {
@@ -245,6 +312,10 @@ impl PreferencesStore {
     fn write_atomic(path: &Path, prefs: &DesktopPreferences) -> std::io::Result<()> {
         let json = serde_json::to_string_pretty(prefs)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        if path.exists() {
+            let bak_path = path.with_extension("json.bak");
+            let _ = fs::copy(path, &bak_path);
+        }
         let tmp_path = path.with_extension("json.tmp");
         fs::write(&tmp_path, json.as_bytes())?;
         if fs::rename(&tmp_path, path).is_err() {
@@ -306,5 +377,29 @@ mod tests {
         assert_eq!(p.theme_mode, DesktopThemeMode::Amoled);
         assert!(p.allowed_apps.contains("chrome.exe"));
         assert!(p.browser_tracking_enabled);
+    }
+
+    #[test]
+    fn bom_and_malformed_non_identity_field_preserves_identity_and_writes_backup() {
+        let dir = TempDir::new().unwrap();
+        let prefs_path = dir.path().join("prefs.json");
+        let secret = generate_shared_secret_base64_url();
+        let malformed_with_bom = format!(
+            "\u{feff}{{\n  \"deviceId\": \"pc-bom-rescue-42\",\n  \"deviceName\": \"StudioPC\",\n  \"sharedSecretBase64Url\": \"{secret}\",\n  \"themeMode\": \"INVALID_THEME_ENUM\",\n  \"accentHex\": 4278879487,\n  \"allowedApps\": [\"Spotify.exe\"],\n  \"browserTrackingEnabled\": true,\n  \"startOnWindowsBoot\": true,\n  \"minimizeToTray\": false,\n  \"syncPort\": 9001\n}}"
+        );
+        fs::write(&prefs_path, malformed_with_bom).unwrap();
+
+        let store = PreferencesStore::load_or_create(prefs_path.clone()).unwrap();
+        let p = store.get();
+        assert_eq!(p.device_id, "pc-bom-rescue-42");
+        assert_eq!(p.device_name, "StudioPC");
+        assert_eq!(p.shared_secret_base64_url, secret);
+        assert_eq!(p.theme_mode, DesktopThemeMode::System);
+        assert!(p.allowed_apps.contains("Spotify.exe"));
+        assert!(p.browser_tracking_enabled);
+        assert!(p.start_on_windows_boot);
+        assert!(!p.minimize_to_tray);
+        assert_eq!(p.sync_port, 9001);
+        assert!(prefs_path.with_extension("json.bak").exists());
     }
 }

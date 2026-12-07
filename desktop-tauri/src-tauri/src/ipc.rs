@@ -34,7 +34,21 @@ fn now_epoch_ms() -> i64 {
         .unwrap_or(0)
 }
 
-fn load_artwork_base64(artwork_uri: Option<&str>) -> Option<String> {
+const MAX_ARTWORK_BYTES: usize = 2 * 1024 * 1024;
+
+fn read_artwork_file_base64(path: &Path) -> Option<String> {
+    if !path.is_file() {
+        return None;
+    }
+    let bytes = fs::read(path).ok()?;
+    if !bytes.is_empty() && bytes.len() <= MAX_ARTWORK_BYTES {
+        Some(BASE64_STANDARD.encode(bytes))
+    } else {
+        None
+    }
+}
+
+fn load_artwork_base64(artwork_uri: Option<&str>, artwork_cache_dir: Option<&Path>) -> Option<String> {
     let raw = artwork_uri?.trim();
     if raw.is_empty() {
         return None;
@@ -42,14 +56,30 @@ fn load_artwork_base64(artwork_uri: Option<&str>) -> Option<String> {
     if raw.starts_with("data:") || raw.starts_with("http://") || raw.starts_with("https://") {
         return Some(raw.to_string());
     }
-    let path = Path::new(raw);
-    if path.is_file() {
-        if let Ok(bytes) = fs::read(path) {
-            if !bytes.is_empty() && bytes.len() <= 512 * 1024 {
-                return Some(BASE64_STANDARD.encode(bytes));
+    if let Some(encoded) = read_artwork_file_base64(Path::new(raw)) {
+        return Some(encoded);
+    }
+
+    let fallback_dir;
+    let cache_dir = match artwork_cache_dir {
+        Some(dir) => dir,
+        None => {
+            fallback_dir = DesktopPaths::default_paths().artwork_cache_dir;
+            fallback_dir.as_path()
+        }
+    };
+
+    if let Some(basename) = raw.rsplit(['/', '\\']).next().filter(|s| !s.is_empty()) {
+        if let Some(encoded) = read_artwork_file_base64(&cache_dir.join(basename)) {
+            return Some(encoded);
+        }
+        if !basename.contains('.') {
+            if let Some(encoded) = read_artwork_file_base64(&cache_dir.join(format!("{basename}.img"))) {
+                return Some(encoded);
             }
         }
     }
+
     None
 }
 
@@ -145,7 +175,7 @@ impl From<AlbumSummary> for AlbumSummaryDto {
             artist: a.artist,
             play_count: a.play_count,
             total_listen_ms: a.total_listened_ms,
-            artwork_base64: load_artwork_base64(a.artwork_uri.as_deref()),
+            artwork_base64: load_artwork_base64(a.artwork_uri.as_deref(), None),
             last_played_at: a.last_played_epoch,
         }
     }
@@ -185,7 +215,7 @@ impl From<RecentListenItem> for RecentListenItemDto {
             source_app: r.source_package,
             source_app_name: friendly,
             played_at: r.started_at_epoch,
-            artwork_base64: load_artwork_base64(r.artwork_uri.as_deref()),
+            artwork_base64: load_artwork_base64(r.artwork_uri.as_deref(), None),
         }
     }
 }
@@ -212,7 +242,7 @@ impl From<RankedItem> for RankedStatItemDto {
             subtitle,
             play_count: item.play_count,
             total_listen_ms: item.total_listened_ms,
-            artwork_base64: load_artwork_base64(item.artwork_uri.as_deref()),
+            artwork_base64: load_artwork_base64(item.artwork_uri.as_deref(), None),
         }
     }
 }
@@ -273,6 +303,7 @@ pub struct SyncStatusPayloadDto {
     pub pasteable_code: String,
     pub status_message: String,
     pub peers: Vec<SyncPeerInfoDto>,
+    pub database_path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -444,7 +475,10 @@ impl AppCore {
                 } else {
                     Some(BrowserMediaGuard::friendly_fallback_name(&nt.source_package))
                 };
-                let artwork = load_artwork_base64(nt.artwork_uri.as_deref());
+                let artwork = load_artwork_base64(
+                    nt.artwork_uri.as_deref(),
+                    Some(self.paths.artwork_cache_dir.as_path()),
+                );
                 (
                     Some(nt.normalized_title),
                     Some(nt.normalized_artist),
@@ -699,6 +733,7 @@ impl AppCore {
             pasteable_code: pairing.to_pasteable_code(),
             status_message,
             peers,
+            database_path: Some(self.paths.database_path.to_string_lossy().into_owned()),
         })
     }
 

@@ -21,20 +21,65 @@ pub fn run() {
     use std::time::Duration;
     use tauri::{Manager, RunEvent};
 
+    let prefs_existed_before_startup =
+        crate::db::preferences::DesktopPaths::default_paths()
+            .prefs_path
+            .exists();
+
     let core = Arc::new(
         AppCore::open_default().expect("Failed to initialize Collecto database and preferences"),
     );
 
+    // Sync local_identity between SQLite and prefs.json so device_id + shared_secret survive prefs.json loss.
+    let initial_prefs = {
+        let current = core.prefs.get();
+        let has_listen_events = core
+            .db
+            .get_recent_listens(1)
+            .map(|v| !v.is_empty())
+            .unwrap_or(false);
+        if let Some((db_device_id, db_secret)) = core.db.get_local_identity() {
+            let identity_differs = current.device_id != db_device_id
+                || current.shared_secret_base64_url != db_secret;
+            if !prefs_existed_before_startup || (identity_differs && has_listen_events) {
+                core.prefs
+                    .update(|p| {
+                        p.device_id = db_device_id.clone();
+                        p.shared_secret_base64_url = db_secret.clone();
+                    })
+                    .unwrap_or(current)
+            } else {
+                let _ = core
+                    .db
+                    .save_local_identity(&current.device_id, &current.shared_secret_base64_url);
+                current
+            }
+        } else {
+            let _ = core
+                .db
+                .save_local_identity(&current.device_id, &current.shared_secret_base64_url);
+            current
+        }
+    };
+
     // Sync Windows Registry auto-start entry with persisted preference.
-    let initial_prefs = core.prefs.get();
     let _ = startup::set_start_on_boot(initial_prefs.start_on_windows_boot);
 
     let core_setup = Arc::clone(&core);
+    let core_win = Arc::clone(&core);
     let core_exit = Arc::clone(&core);
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Arc::clone(&core))
+        .on_window_event(move |window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" && core_win.prefs.get().minimize_to_tray {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_tracking_snapshot,
             commands::toggle_play_pause,
