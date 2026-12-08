@@ -445,6 +445,8 @@ export function applyChromaticTheme(
   if (typeof document === "undefined") return;
   const root = document.documentElement;
 
+  root.classList.add("theme-switching");
+
   const resolvedTheme = resolveTheme(prefs.themeMode);
   const isLight = resolvedTheme === "light";
   const isAmoled = resolvedTheme === "amoled";
@@ -511,4 +513,12 @@ export function applyChromaticTheme(
   root.style.setProperty("--chrome-glass", chromeGlass);
   root.style.setProperty("--bevel-glass", bevelGlass);
   root.style.setProperty("--wash-strength", washStrength);
+
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(() => {
+      root.classList.remove("theme-switching");
+    });
+  } else {
+    root.classList.remove("theme-switching");
+  }
 }

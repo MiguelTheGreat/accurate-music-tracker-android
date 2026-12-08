@@ -183,10 +183,6 @@ fn default_artwork_aura_enabled() -> bool {
     true
 }
 
-fn default_custom_hue() -> u16 {
-    262
-}
-
 fn default_mini_player_opacity() -> u8 {
     96
 }
@@ -221,8 +217,8 @@ pub struct DesktopPreferences {
     pub palette_id: String,
     #[serde(default = "default_artwork_aura_enabled")]
     pub artwork_aura_enabled: bool,
-    #[serde(default = "default_custom_hue")]
-    pub custom_hue: u16,
+    #[serde(default)]
+    pub custom_hue: Option<u16>,
     #[serde(default)]
     pub typography_style: TypographyStyle,
     #[serde(default)]
@@ -266,7 +262,7 @@ impl Default for DesktopPreferences {
             surface_skin: SurfaceSkin::default(),
             palette_id: default_palette_id(),
             artwork_aura_enabled: default_artwork_aura_enabled(),
-            custom_hue: default_custom_hue(),
+            custom_hue: None,
             typography_style: TypographyStyle::default(),
             corner_style: CornerStyle::default(),
             motion_level: MotionLevel::default(),
@@ -411,7 +407,7 @@ impl PreferencesStore {
             .and_then(|v| v.as_u64())
             .and_then(|h| u16::try_from(h).ok())
         {
-            rescued.custom_hue = hue;
+            rescued.custom_hue = Some(hue);
         }
         if let Some(val) = map.get("typographyStyle") {
             if let Ok(style) = serde_json::from_value::<TypographyStyle>(val.clone()) {
@@ -648,7 +644,7 @@ mod tests {
         assert_eq!(p.surface_skin, SurfaceSkin::Silk);
         assert_eq!(p.palette_id, "velvet-plum");
         assert!(p.artwork_aura_enabled);
-        assert_eq!(p.custom_hue, 262);
+        assert_eq!(p.custom_hue, None);
         assert_eq!(p.typography_style, TypographyStyle::Editorial);
         assert_eq!(p.corner_style, CornerStyle::Soft);
         assert_eq!(p.motion_level, MotionLevel::Expressive);
@@ -660,5 +656,35 @@ mod tests {
         assert!(p.allowed_browser_sites.is_empty());
         assert!(p.blocked_browser_sites.is_empty());
         assert!(!p.browser_site_onboarding_seen);
+    }
+
+    #[test]
+    fn deserializes_null_custom_hue_and_mini_player_opacity_cleanly() {
+        let secret = generate_shared_secret_base64_url();
+        let json = format!(
+            r#"{{
+  "deviceId": "pc-null-hue-1",
+  "deviceName": "DeskPC",
+  "sharedSecretBase64Url": "{secret}",
+  "customHue": null,
+  "miniPlayerOpacity": 92
+}}"#
+        );
+        let parsed: DesktopPreferences = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.custom_hue, None);
+        assert_eq!(parsed.mini_player_opacity, 92);
+
+        let with_hue_json = format!(
+            r#"{{
+  "deviceId": "pc-hue-2",
+  "deviceName": "DeskPC",
+  "sharedSecretBase64Url": "{secret}",
+  "customHue": 215,
+  "miniPlayerOpacity": 92
+}}"#
+        );
+        let parsed_hue: DesktopPreferences = serde_json::from_str(&with_hue_json).unwrap();
+        assert_eq!(parsed_hue.custom_hue, Some(215));
+        assert_eq!(parsed_hue.mini_player_opacity, 92);
     }
 }

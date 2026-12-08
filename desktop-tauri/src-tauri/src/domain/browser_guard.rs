@@ -78,12 +78,19 @@ const BROWSER_PATTERNS: &[(&str, &str)] = &[
     ("msedge", "Microsoft Edge"),
     ("microsoft.microsoftedge", "Microsoft Edge"),
     ("chrome", "Google Chrome"),
+    ("chromium", "Chromium"),
     ("firefox", "Firefox"),
     ("mozilla", "Firefox"),
     ("brave", "Brave"),
     ("opera", "Opera"),
     ("vivaldi", "Vivaldi"),
     ("arc", "Arc"),
+    ("zen", "Zen Browser"),
+    ("floorp", "Floorp"),
+    ("waterfox", "Waterfox"),
+    ("librewolf", "LibreWolf"),
+    ("thorium", "Thorium"),
+    ("helium", "Helium"),
 ];
 
 static BROWSER_GENERIC_ARTISTS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
@@ -146,10 +153,18 @@ pub const DEFAULT_BLOCKED_BROWSER_SITES: &[&str] = &[
 pub struct BrowserMediaGuard;
 
 impl BrowserMediaGuard {
+    pub fn is_gecko_hex_aumid(aumid: &str) -> bool {
+        let trimmed = aumid.trim();
+        trimmed.len() == 16 && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+    }
+
     pub fn classify_source(aumid: &str) -> (MediaSourceCategory, String) {
         let trimmed = aumid.trim();
         if trimmed.is_empty() {
             return (MediaSourceCategory::Other, "Unknown App".to_string());
+        }
+        if Self::is_gecko_hex_aumid(trimmed) {
+            return (MediaSourceCategory::Browser, "Firefox / Zen".to_string());
         }
         let lower = trimmed.to_lowercase();
 
@@ -563,5 +578,16 @@ mod tests {
         );
         assert!(d2.allowed);
         assert_eq!(d2.reason, "explicitly_allowed");
+    }
+
+    #[test]
+    fn gecko_hex_aumid_classifies_as_browser() {
+        assert!(BrowserMediaGuard::is_gecko_hex_aumid("E7CF176E110C211B"));
+        assert!(BrowserMediaGuard::is_gecko_hex_aumid("308046B0AF4A39CB"));
+        assert!(!BrowserMediaGuard::is_gecko_hex_aumid("Spotify.exe"));
+
+        let (cat, name) = BrowserMediaGuard::classify_source("E7CF176E110C211B");
+        assert_eq!(cat, MediaSourceCategory::Browser);
+        assert_eq!(name, "Firefox / Zen");
     }
 }

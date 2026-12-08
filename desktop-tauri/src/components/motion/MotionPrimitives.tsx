@@ -7,7 +7,7 @@ import {
   type Transition,
 } from "motion/react";
 import { Disc3 } from "lucide-react";
-import type { MotionLevel, StageStyle } from "../../api/tauri";
+import { formatDuration, type MotionLevel, type StageStyle } from "../../api/tauri";
 
 // ---------------------------------------------------------------------------
 // Spring Transition Helper
@@ -295,7 +295,7 @@ export const AnimatedRhythmChart: React.FC<AnimatedRhythmChartProps> = ({
             color: activeHour !== null ? "var(--accent)" : "var(--ink-secondary)",
           }}
         >
-          {activeHour !== null ? `${activeValue} plays` : "No plays yet"}
+          {activeHour !== null ? formatDuration(activeValue) : "No listens yet"}
         </span>
       </div>
 
@@ -324,7 +324,7 @@ export const AnimatedRhythmChart: React.FC<AnimatedRhythmChartProps> = ({
                 alignItems: "flex-end",
                 cursor: "pointer",
               }}
-              title={`${formatHourLabel(hour)}: ${val} plays`}
+              title={`${formatHourLabel(hour)}: ${formatDuration(val)}`}
             >
               <motion.div
                 initial={false}

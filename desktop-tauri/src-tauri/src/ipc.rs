@@ -1161,11 +1161,14 @@ impl AppCore {
     }
 
     pub fn cmd_update_preferences(&self, next: DesktopPreferences) -> Result<(), String> {
+        let prev_start = self.prefs.get().start_on_windows_boot;
         let start_on_boot = next.start_on_windows_boot;
         self.prefs
             .save(next)
             .map_err(|e| format!("Failed to save preferences: {e}"))?;
-        let _ = startup::set_start_on_boot(start_on_boot);
+        if start_on_boot != prev_start {
+            let _ = startup::set_start_on_boot(start_on_boot);
+        }
         Ok(())
     }
 
@@ -1787,24 +1790,11 @@ pub mod commands {
 
     #[tauri::command]
     pub fn toggle_mini_player(
-        app: AppHandle,
-        core: State<'_, Arc<AppCore>>,
-        enabled: Option<bool>,
+        _app: AppHandle,
+        _core: State<'_, Arc<AppCore>>,
+        _enabled: Option<bool>,
     ) -> Result<bool, String> {
-        let next = core.cmd_toggle_mini_player_pref(enabled)?;
-        if next {
-            let prefs = core.cmd_get_preferences();
-            crate::mini_window::open_mini_player(
-                &app,
-                prefs.mini_player_mode,
-                prefs.mini_widget_x,
-                prefs.mini_widget_y,
-            )?;
-        } else {
-            crate::mini_window::close_mini_player(&app);
-        }
-        emit_prefs_updated(&app, &core);
-        Ok(next)
+        Ok(false)
     }
 
     #[tauri::command]

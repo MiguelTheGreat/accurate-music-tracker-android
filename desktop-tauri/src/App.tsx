@@ -16,7 +16,6 @@ import {
   onTrackingStateChanged,
   setAllowedBrowserSites,
   syncNow,
-  toggleMiniPlayer,
   updatePreferences,
   type AlbumSummary,
   type DesktopPreferences,
@@ -73,9 +72,9 @@ const DEFAULT_PREFS: DesktopPreferences = {
   cornerStyle: "SOFT",
   motionLevel: "EXPRESSIVE",
   stageStyle: "GALLERY",
-  miniPlayerMode: "DOCKED",
-  miniPlayerOpacity: 0.92,
-  homeShelfOrder: ["stage", "kpis", "albums", "recent"],
+  miniPlayerMode: "PILL",
+  miniPlayerOpacity: 96,
+  homeShelfOrder: ["summary", "albums", "recent"],
   hiddenHomeSections: [],
   allowedBrowserSites: ["music.youtube.com", "open.spotify.com", "soundcloud.com"],
   blockedBrowserSites: [],
@@ -144,7 +143,6 @@ export const App: React.FC = () => {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [ambientStageOpen, setAmbientStageOpen] = useState(false);
   const [sitePickerOpen, setSitePickerOpen] = useState(false);
-  const [miniPlayerOpen, setMiniPlayerOpen] = useState(false);
   const [shareCardOpen, setShareCardOpen] = useState(false);
   const [shareSpotlight, setShareSpotlight] = useState<EntityDrilldown | null>(null);
 
@@ -194,7 +192,11 @@ export const App: React.FC = () => {
 
     Promise.all([
       onPreferencesUpdated((nextPrefs) => {
-        if (active) setPrefs(nextPrefs);
+        if (active) {
+          setPrefs((prev) =>
+            JSON.stringify(prev) === JSON.stringify(nextPrefs) ? prev : nextPrefs
+          );
+        }
       }),
       onTrackingStateChanged((next) => {
         if (active) setSnapshot(next);
@@ -252,26 +254,12 @@ export const App: React.FC = () => {
     }
   }, [prefs, extractedAura]);
 
-  const handleToggleMiniPlayer = useCallback(async () => {
-    try {
-      const open = await toggleMiniPlayer();
-      setMiniPlayerOpen(open);
-    } catch {
-      // Ignore outside Tauri runtime
-    }
-  }, []);
-
-  // Global keyboard shortcuts: Ctrl+K, Ctrl+M, F11, Esc
+  // Global keyboard shortcuts: Ctrl+K, F11, Esc
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCommandPaletteOpen((prev) => !prev);
-        return;
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "m") {
-        e.preventDefault();
-        void handleToggleMiniPlayer();
         return;
       }
       if (e.key === "F11") {
@@ -295,7 +283,6 @@ export const App: React.FC = () => {
     shareCardOpen,
     sitePickerOpen,
     inspectorOpen,
-    handleToggleMiniPlayer,
   ]);
 
   const handleChangeTimeframe = useCallback(async (nextTf: Timeframe) => {
@@ -362,9 +349,7 @@ export const App: React.FC = () => {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-        onToggleMiniPlayer={() => void handleToggleMiniPlayer()}
         onOpenAmbientStage={() => setAmbientStageOpen(true)}
-        miniPlayerOpen={miniPlayerOpen}
       />
 
       <main
@@ -463,7 +448,6 @@ export const App: React.FC = () => {
         onSelectEntity={(type, name, artist) => void handleInspectEntity(type, name, artist)}
         onSwitchSkin={(skin) => void handleUpdatePrefs({ ...prefs, surfaceSkin: skin })}
         onSwitchTheme={(theme) => void handleUpdatePrefs({ ...prefs, themeMode: theme })}
-        onToggleMiniPlayer={() => void handleToggleMiniPlayer()}
         onOpenAmbientStage={() => setAmbientStageOpen(true)}
         onSyncNow={() => {
           syncNow()

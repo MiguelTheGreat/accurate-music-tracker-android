@@ -48,21 +48,30 @@ export const FloatingMiniDeck: React.FC<FloatingMiniDeckProps> = ({
   return (
     <AnimatePresence>
       {visible && (
-        <motion.div
-          key="floating-mini-deck"
-          initial={{ y: 36, opacity: 0, scale: 0.96 }}
-          animate={{ y: 0, opacity: 1, scale: 1 }}
-          exit={{ y: 36, opacity: 0, scale: 0.96 }}
-          transition={getSpringTransition(motionLevel)}
+        <div
+          key="floating-mini-deck-wrapper"
           style={{
             position: "fixed",
-            left: "50%",
+            left: 0,
+            right: 0,
             bottom: 20,
-            transform: "translateX(-50%)",
+            display: "flex",
+            justifyContent: "center",
+            pointerEvents: "none",
             zIndex: 55,
-            width: "min(620px, calc(100vw - 40px))",
           }}
         >
+          <motion.div
+            key="floating-mini-deck"
+            initial={{ y: 36, opacity: 0, scale: 0.96 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            exit={{ y: 36, opacity: 0, scale: 0.96 }}
+            transition={getSpringTransition(motionLevel)}
+            style={{
+              pointerEvents: "auto",
+              width: "min(620px, calc(100vw - 40px))",
+            }}
+          >
           <div
             className="tahoe-glass"
             style={{
@@ -275,7 +284,8 @@ export const FloatingMiniDeck: React.FC<FloatingMiniDeckProps> = ({
               )}
             </div>
           </div>
-        </motion.div>
+          </motion.div>
+        </div>
       )}
     </AnimatePresence>
   );

@@ -331,6 +331,11 @@ static CONTEXTUAL_AD_TITLES: LazyLock<HashSet<&'static str>> = LazyLock::new(|| 
         "youtube",
         "youtube music",
         "youtube premium",
+        "facebook",
+        "instagram",
+        "tiktok",
+        "reddit",
+        "twitch",
         "soundcloud",
         "soundcloud go",
         "soundcloud go+",
@@ -629,6 +634,27 @@ mod tests {
             "Interlude",
             "Pink Floyd",
             30_000
+        ));
+    }
+
+    #[test]
+    fn ad_filter_rejects_site_name_only_titles_with_generic_artist() {
+        for site in ["Facebook", "YouTube", "Instagram", "TikTok", "Reddit", "Twitch"] {
+            assert!(
+                AdAndPlaceholderFilter::is_ad_or_placeholder(site, "Unknown Artist", "", false),
+                "expected {site} + Unknown Artist to be rejected"
+            );
+            assert!(
+                AdAndPlaceholderFilter::is_ad_or_placeholder(site, "", "", false),
+                "expected {site} + empty artist to be rejected"
+            );
+        }
+        // Real artist with a song named "Facebook" or "YouTube" is preserved
+        assert!(!AdAndPlaceholderFilter::is_ad_or_placeholder(
+            "Facebook",
+            "Real Artist",
+            "",
+            false
         ));
     }
 }

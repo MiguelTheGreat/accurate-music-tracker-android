@@ -48,7 +48,7 @@ fn run_smtc_loop(
     use std::collections::{HashMap, HashSet};
     use std::fs;
     use std::sync::mpsc;
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
     use windows::Foundation::{EventRegistrationToken, TypedEventHandler};
     use windows::Media::Control::{
         GlobalSystemMediaTransportControlsSession,
@@ -121,7 +121,7 @@ fn run_smtc_loop(
         ),
     > = HashMap::new();
     let mut saved_hashes: HashSet<String> = HashSet::new();
-    let mut site_cache: HashMap<(String, String, String), Option<ResolvedBrowserSite>> =
+    let mut site_cache: HashMap<(String, String, String), (Option<ResolvedBrowserSite>, Instant)> =
         HashMap::new();
 
     let map_status = |s: GlobalSystemMediaTransportControlsSessionPlaybackStatus| match s {
@@ -274,12 +274,18 @@ fn run_smtc_loop(
                         if site_cache.len() > 128 {
                             site_cache.clear();
                         }
-                        let resolved = site_cache
-                            .entry(cache_key)
-                            .or_insert_with(|| {
-                                win_browser_site::resolve_browser_site(&aumid, &title, &artist)
-                            })
-                            .clone();
+                        let should_lookup = match site_cache.get(&cache_key) {
+                            Some((Some(_), _)) => false,
+                            Some((None, ts)) => ts.elapsed() >= Duration::from_millis(1500),
+                            None => true,
+                        };
+                        let resolved = if should_lookup {
+                            let res = win_browser_site::resolve_browser_site(&aumid, &title, &artist);
+                            site_cache.insert(cache_key, (res.clone(), Instant::now()));
+                            res
+                        } else {
+                            site_cache.get(&cache_key).and_then(|(r, _)| r.clone())
+                        };
                         match resolved {
                             Some(site) => (Some(site.domain), Some(site.display_name)),
                             None => (None, None),

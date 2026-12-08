@@ -15,7 +15,7 @@ export type TypographyStyle = "EDITORIAL" | "EXPRESSIVE" | "CLASSIC" | "HUMANIST
 export type CornerStyle = "SOFT" | "ROUNDED" | "CRISP";
 export type MotionLevel = "EXPRESSIVE" | "SUBTLE" | "REDUCED";
 export type StageStyle = "GALLERY" | "VINYL" | "SLEEVE";
-export type MiniPlayerMode = "DOCKED" | "COMPACT" | "ARTWORK_ONLY";
+export type MiniPlayerMode = "PILL" | "SLEEVE";
 export type EntityType = "TRACK" | "ARTIST" | "ALBUM" | "GENRE";
 
 export interface DesktopPreferences {
@@ -347,9 +347,9 @@ let mockPrefs: DesktopPreferences = {
   cornerStyle: "SOFT",
   motionLevel: "EXPRESSIVE",
   stageStyle: "GALLERY",
-  miniPlayerMode: "DOCKED",
-  miniPlayerOpacity: 0.92,
-  homeShelfOrder: ["stage", "kpis", "albums", "recent"],
+  miniPlayerMode: "PILL",
+  miniPlayerOpacity: 96,
+  homeShelfOrder: ["summary", "albums", "recent"],
   hiddenHomeSections: [],
   allowedBrowserSites: ["music.youtube.com", "open.spotify.com", "soundcloud.com"],
   blockedBrowserSites: [],

@@ -46,11 +46,22 @@ fn strip_browser_suffix(raw: &str) -> String {
         " - microsoft edge",
         " — mozilla firefox",
         " - mozilla firefox",
+        " — zen browser",
+        " - zen browser",
+        " — floorp",
+        " - floorp",
+        " — waterfox",
+        " - waterfox",
+        " — librewolf",
+        " - librewolf",
         " - brave",
         " - opera",
         " - vivaldi",
         " - arc",
         " - chromium",
+        " - audio playing",
+        " - playing audio",
+        " (audio playing)",
     ];
 
     loop {
@@ -284,7 +295,20 @@ pub fn parse_site_from_tab_title(tab_title: &str) -> Option<ResolvedBrowserSite>
             domain: "bilibili.com".to_string(),
             display_name: "Bilibili".to_string(),
         }),
-        _ => None,
+        _ => {
+            // Spotify Web Player uses "<Title> • <Artist>" or "<Title> · <Artist>" while playing
+            for sep in [" • ", " · "] {
+                if let Some((left, right)) = trimmed.split_once(sep) {
+                    if !left.trim().is_empty() && !right.trim().is_empty() {
+                        return Some(ResolvedBrowserSite {
+                            domain: "open.spotify.com".to_string(),
+                            display_name: "Spotify".to_string(),
+                        });
+                    }
+                }
+            }
+            None
+        }
     }
 }
 
@@ -303,9 +327,15 @@ pub fn resolve_browser_site(
     title: &str,
     artist: &str,
 ) -> Option<ResolvedBrowserSite> {
+    use crate::domain::browser_guard::BrowserMediaGuard;
+    use std::sync::mpsc;
+    use std::time::Duration;
     use windows::core::VARIANT;
     use windows::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM};
-    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
+    };
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
         PROCESS_QUERY_LIMITED_INFORMATION,
@@ -319,22 +349,45 @@ pub fn resolve_browser_site(
         IsWindowVisible,
     };
 
-    fn browser_exe_hint(aumid: &str) -> Option<&'static str> {
+    fn browser_exe_hints(aumid: &str) -> Option<&'static [&'static str]> {
+        if BrowserMediaGuard::is_gecko_hex_aumid(aumid) {
+            return Some(&[
+                "firefox.exe",
+                "zen.exe",
+                "floorp.exe",
+                "waterfox.exe",
+                "librewolf.exe",
+            ]);
+        }
         let lower = aumid.to_lowercase();
         if lower.contains("msedge") || lower.contains("microsoftedge") {
-            Some("msedge.exe")
-        } else if lower.contains("chrome") {
-            Some("chrome.exe")
-        } else if lower.contains("firefox") || lower.contains("mozilla") {
-            Some("firefox.exe")
+            Some(&["msedge.exe"])
         } else if lower.contains("brave") {
-            Some("brave.exe")
+            Some(&["brave.exe"])
+        } else if lower.contains("chrome") {
+            Some(&["chrome.exe"])
+        } else if lower.contains("chromium") {
+            Some(&["chromium.exe"])
+        } else if lower.contains("zen") {
+            Some(&["zen.exe"])
+        } else if lower.contains("floorp") {
+            Some(&["floorp.exe"])
+        } else if lower.contains("waterfox") {
+            Some(&["waterfox.exe"])
+        } else if lower.contains("librewolf") {
+            Some(&["librewolf.exe"])
+        } else if lower.contains("thorium") {
+            Some(&["thorium.exe"])
+        } else if lower.contains("helium") {
+            Some(&["helium.exe"])
+        } else if lower.contains("firefox") || lower.contains("mozilla") {
+            Some(&["firefox.exe"])
         } else if lower.contains("opera") {
-            Some("opera.exe")
+            Some(&["opera.exe"])
         } else if lower.contains("vivaldi") {
-            Some("vivaldi.exe")
+            Some(&["vivaldi.exe"])
         } else if lower.contains("arc") {
-            Some("arc.exe")
+            Some(&["arc.exe"])
         } else {
             None
         }
@@ -375,7 +428,7 @@ pub fn resolve_browser_site(
     }
 
     struct EnumContext {
-        exe_hint: Option<&'static str>,
+        exe_hints: Option<&'static [&'static str]>,
         windows: Vec<(HWND, String)>,
     }
 
@@ -393,9 +446,9 @@ pub fn resolve_browser_site(
         if pid == 0 {
             return BOOL(1);
         }
-        if let Some(hint) = ctx.exe_hint {
+        if let Some(hints) = ctx.exe_hints {
             match process_exe_name(pid) {
-                Some(exe) if exe == hint => {}
+                Some(exe) if hints.iter().any(|h| *h == exe) => {}
                 _ => return BOOL(1),
             }
         }
@@ -409,7 +462,7 @@ pub fn resolve_browser_site(
     }
 
     let mut ctx = EnumContext {
-        exe_hint: browser_exe_hint(aumid),
+        exe_hints: browser_exe_hints(aumid),
         windows: Vec::new(),
     };
     unsafe {
@@ -425,25 +478,59 @@ pub fn resolve_browser_site(
         }
     }
 
-    // Pass 2: UI Automation scan of background TabItem elements in matching browser windows
-    let uia: Option<IUIAutomation> =
-        unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok() };
-    if let Some(automation) = uia {
-        let tab_type_var = VARIANT::from(UIA_TabItemControlTypeId.0);
-        if let Ok(cond) =
-            unsafe { automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &tab_type_var) }
-        {
-            for (hwnd, _win_title) in &ctx.windows {
-                if let Ok(root) = unsafe { automation.ElementFromHandle(*hwnd) } {
-                    if let Ok(tabs) = unsafe { root.FindAll(TreeScope_Descendants, &cond) } {
-                        let count = unsafe { tabs.Length().unwrap_or(0) };
-                        for i in 0..count {
-                            if let Ok(el) = unsafe { tabs.GetElement(i) } {
-                                if let Ok(name) = unsafe { el.CurrentName() } {
-                                    let tab_name = name.to_string();
-                                    if matches_track(&tab_name, title, artist) {
-                                        if let Some(site) = parse_site_from_tab_title(&tab_name) {
-                                            return Some(site);
+    if ctx.windows.is_empty() {
+        return None;
+    }
+
+    // Pass 2: UI Automation scan of background TabItem elements on a dedicated STA thread
+    // with a 400ms timeout (never calling UIA directly on the MTA SMTC thread).
+    let hwnd_raws: Vec<isize> = ctx.windows.iter().map(|(h, _)| h.0 as isize).collect();
+    let title_owned = title.to_string();
+    let artist_owned = artist.to_string();
+    let (tx, rx) = mpsc::channel::<Option<ResolvedBrowserSite>>();
+
+    let _ = std::thread::Builder::new()
+        .name("collecto-uia-sta".to_string())
+        .spawn(move || {
+            struct StaGuard;
+            impl Drop for StaGuard {
+                fn drop(&mut self) {
+                    unsafe {
+                        CoUninitialize();
+                    }
+                }
+            }
+
+            let com_ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
+            let _guard = if com_ok { Some(StaGuard) } else { None };
+
+            let mut found = None;
+            let uia: Option<IUIAutomation> =
+                unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok() };
+            if let Some(automation) = uia {
+                let tab_type_var = VARIANT::from(UIA_TabItemControlTypeId.0);
+                if let Ok(cond) = unsafe {
+                    automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &tab_type_var)
+                } {
+                    'outer: for raw_hwnd in hwnd_raws {
+                        let hwnd = HWND(raw_hwnd as *mut core::ffi::c_void);
+                        if let Ok(root) = unsafe { automation.ElementFromHandle(hwnd) } {
+                            if let Ok(tabs) = unsafe { root.FindAll(TreeScope_Descendants, &cond) }
+                            {
+                                let count = unsafe { tabs.Length().unwrap_or(0) };
+                                for i in 0..count {
+                                    if let Ok(el) = unsafe { tabs.GetElement(i) } {
+                                        if let Ok(name) = unsafe { el.CurrentName() } {
+                                            let tab_name = name.to_string();
+                                            if matches_track(&tab_name, &title_owned, &artist_owned)
+                                            {
+                                                if let Some(site) =
+                                                    parse_site_from_tab_title(&tab_name)
+                                                {
+                                                    found = Some(site);
+                                                    break 'outer;
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -452,10 +539,10 @@ pub fn resolve_browser_site(
                     }
                 }
             }
-        }
-    }
+            let _ = tx.send(found);
+        });
 
-    None
+    rx.recv_timeout(Duration::from_millis(400)).ok().flatten()
 }
 
 #[cfg(test)]
@@ -545,5 +632,20 @@ mod tests {
             None
         );
         assert_eq!(parse_site_from_tab_title(""), None);
+    }
+
+    #[test]
+    fn parse_site_strips_audio_playing_and_zen_browser_suffixes_and_handles_spotify_web() {
+        let brave_ytm = parse_site_from_tab_title("Song - YouTube Music - Audio playing - Brave")
+            .expect("should parse Brave audio-playing YouTube Music tab");
+        assert_eq!(brave_ytm.domain, "music.youtube.com");
+
+        let zen_fb = parse_site_from_tab_title("Watch | Facebook — Zen Browser")
+            .expect("should parse Zen Browser Facebook tab");
+        assert_eq!(zen_fb.domain, "facebook.com");
+
+        let spotify_web = parse_site_from_tab_title("Blinding Lights • The Weeknd - Google Chrome")
+            .expect("should parse Spotify Web playing tab");
+        assert_eq!(spotify_web.domain, "open.spotify.com");
     }
 }

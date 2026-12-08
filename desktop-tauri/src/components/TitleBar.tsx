@@ -5,7 +5,6 @@ import {
   Copy,
   X,
   Search,
-  PictureInPicture2,
   Maximize2,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -18,9 +17,7 @@ export interface TitleBarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   onOpenCommandPalette?: () => void;
-  onToggleMiniPlayer?: () => void;
   onOpenAmbientStage?: () => void;
-  miniPlayerOpen?: boolean;
 }
 
 export const TitleBar: React.FC<TitleBarProps> = ({
@@ -28,9 +25,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   activeTab,
   onSelectTab,
   onOpenCommandPalette,
-  onToggleMiniPlayer,
   onOpenAmbientStage,
-  miniPlayerOpen = false,
 }) => {
   const [isMaximized, setIsMaximized] = useState(false);
   const isLive = trackingStatus === "PLAYING" || trackingStatus === "DETECTING";
@@ -248,34 +243,6 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             >
               Ctrl K
             </span>
-          </button>
-        )}
-
-        {onToggleMiniPlayer && (
-          <button
-            type="button"
-            onClick={onToggleMiniPlayer}
-            title="Toggle Floating Mini-Player"
-            aria-label="Toggle Floating Mini-Player"
-            aria-pressed={miniPlayerOpen}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              width: 30,
-              height: 30,
-              borderRadius: "var(--radius-sm)",
-              border: miniPlayerOpen
-                ? "1px solid rgba(var(--accent-rgb), 0.4)"
-                : "1px solid transparent",
-              background: miniPlayerOpen
-                ? "rgba(var(--accent-rgb), 0.16)"
-                : "transparent",
-              color: miniPlayerOpen ? "var(--accent)" : "var(--ink-secondary)",
-              cursor: "pointer",
-            }}
-          >
-            <PictureInPicture2 size={15} />
           </button>
         )}
 

@@ -6,7 +6,6 @@ import {
   Sun,
   Moon,
   Contrast,
-  PictureInPicture2,
   Maximize2,
   RefreshCw,
   Disc3,
@@ -33,7 +32,6 @@ export interface CommandPaletteProps {
   onSelectEntity: (entityType: EntityType, name: string, artist?: string | null) => void;
   onSwitchSkin: (skin: SurfaceSkin) => void;
   onSwitchTheme: (theme: ThemeMode) => void;
-  onToggleMiniPlayer: () => void;
   onOpenAmbientStage: () => void;
   onSyncNow: () => void;
 }
@@ -54,7 +52,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onSelectEntity,
   onSwitchSkin,
   onSwitchTheme,
-  onToggleMiniPlayer,
   onOpenAmbientStage,
   onSyncNow,
 }) => {
@@ -188,16 +185,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         },
       },
       {
-        id: "toggle-mini-player",
-        label: "Toggle Floating Mini-Player",
-        category: "Window",
-        icon: <PictureInPicture2 size={15} />,
-        run: () => {
-          onToggleMiniPlayer();
-          onClose();
-        },
-      },
-      {
         id: "open-ambient-stage",
         label: "Open Ambient Stage (F11)",
         category: "Stage",
@@ -230,7 +217,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onNavigate,
     onSwitchSkin,
     onSwitchTheme,
-    onToggleMiniPlayer,
     onOpenAmbientStage,
     onSyncNow,
     onClose,

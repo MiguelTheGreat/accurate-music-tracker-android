@@ -26,7 +26,6 @@ import {
   pickFileForImport,
   removeAllowedApp,
   removeBrowserSite,
-  toggleMiniPlayer,
   type DesktopPreferences,
   type DetectedSession,
 } from "../api/tauri";
@@ -177,7 +176,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
         <AppearanceStudioPanel
           prefs={prefs}
           onChangePrefs={(next) => void onUpdatePrefs(next)}
-          onToggleMiniPlayer={() => void toggleMiniPlayer().catch(() => {})}
         />
       </section>
 

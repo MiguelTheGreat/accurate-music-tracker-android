@@ -76,8 +76,8 @@ export const MiniPlayerApp: React.FC = () => {
 
   const artSrc = normalizeArtworkSrc(snapshot?.artworkBase64);
   const isPlaying = snapshot?.status === "PLAYING";
-  const isSleeve = prefs?.miniPlayerMode === "ARTWORK_ONLY";
-  const opacity = prefs?.miniPlayerOpacity ?? 0.94;
+  const isSleeve = prefs?.miniPlayerMode === "SLEEVE";
+  const opacity = (prefs?.miniPlayerOpacity ?? 96) / 100;
 
   const handleClose = () => {
     if (!isTauriRuntime()) return;

@@ -140,18 +140,6 @@ pub fn run() {
                 }
             }
 
-            // 2b. Auto-launch mini-player if persisted preference is enabled
-            if initial_prefs.mini_widget_enabled {
-                if let Err(e) = crate::mini_window::open_mini_player(
-                    &handle,
-                    initial_prefs.mini_player_mode,
-                    initial_prefs.mini_widget_x,
-                    initial_prefs.mini_widget_y,
-                ) {
-                    eprintln!("[Collecto] Mini-player auto-launch warning: {e}");
-                }
-            }
-
             // 3. Start WinRT SMTC bridge + periodic 1s ticker
             let (event_tx, event_rx) = std::sync::mpsc::channel::<MediaBridgeEvent>();
             let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();

@@ -1,16 +1,14 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
   ArrowDown,
   Eye,
   EyeOff,
   Sparkles,
-  PictureInPicture2,
 } from "lucide-react";
 import type {
   CornerStyle,
   DesktopPreferences,
-  MiniPlayerMode,
   MotionLevel,
   StageStyle,
   SurfaceSkin,
@@ -22,12 +20,10 @@ import { CURATED_PALETTES } from "../theme/paletteEngine";
 export interface AppearanceStudioPanelProps {
   prefs: DesktopPreferences;
   onChangePrefs: (next: DesktopPreferences) => void;
-  onToggleMiniPlayer?: () => void;
 }
 
 const DEFAULT_HOME_SHELVES: { id: string; label: string }[] = [
-  { id: "stage", label: "Now Playing Stage" },
-  { id: "kpis", label: "Today KPI Strip" },
+  { id: "summary", label: "Today Summary Strip" },
   { id: "albums", label: "Recent Albums Shelf" },
   { id: "recent", label: "Recent Listens Feed" },
 ];
@@ -70,19 +66,49 @@ const STAGE_STYLES: { id: StageStyle; label: string }[] = [
   { id: "SLEEVE", label: "Sleeve" },
 ];
 
-const MINI_PLAYER_MODES: { id: MiniPlayerMode; label: string }[] = [
-  { id: "DOCKED", label: "Pill" },
-  { id: "COMPACT", label: "Compact" },
-  { id: "ARTWORK_ONLY", label: "Sleeve" },
-];
-
 export const AppearanceStudioPanel: React.FC<AppearanceStudioPanelProps> = ({
   prefs,
   onChangePrefs,
-  onToggleMiniPlayer,
 }) => {
+  const [draftHue, setDraftHue] = useState<number | null>(prefs.customHue ?? null);
+  const hueTimerRef = useRef<number | null>(null);
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+
+  useEffect(() => {
+    setDraftHue(prefs.customHue ?? null);
+  }, [prefs.customHue]);
+
+  useEffect(() => {
+    return () => {
+      if (hueTimerRef.current !== null) {
+        window.clearTimeout(hueTimerRef.current);
+      }
+    };
+  }, []);
+
   const patch = (partial: Partial<DesktopPreferences>) => {
     onChangePrefs({ ...prefs, ...partial });
+  };
+
+  const handleHueSliderChange = (nextHue: number) => {
+    setDraftHue(nextHue);
+    if (hueTimerRef.current !== null) {
+      window.clearTimeout(hueTimerRef.current);
+    }
+    hueTimerRef.current = window.setTimeout(() => {
+      hueTimerRef.current = null;
+      onChangePrefs({ ...prefsRef.current, customHue: nextHue });
+    }, 150);
+  };
+
+  const handleResetHue = () => {
+    if (hueTimerRef.current !== null) {
+      window.clearTimeout(hueTimerRef.current);
+      hueTimerRef.current = null;
+    }
+    setDraftHue(null);
+    patch({ customHue: null });
   };
 
   const shelfOrder =
@@ -286,7 +312,7 @@ export const AppearanceStudioPanel: React.FC<AppearanceStudioPanelProps> = ({
               Custom Hue Override
             </span>
             <span className="tabular-nums tnum" style={{ fontSize: 12, color: "var(--ink-secondary)" }}>
-              {typeof prefs.customHue === "number" ? `${Math.round(prefs.customHue)}°` : "Off (Palette)"}
+              {typeof draftHue === "number" ? `${Math.round(draftHue)}°` : "Off (Palette)"}
             </span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -294,14 +320,14 @@ export const AppearanceStudioPanel: React.FC<AppearanceStudioPanelProps> = ({
               type="range"
               min={0}
               max={360}
-              value={typeof prefs.customHue === "number" ? prefs.customHue : 275}
-              onChange={(e) => patch({ customHue: Number(e.target.value) })}
+              value={typeof draftHue === "number" ? draftHue : 275}
+              onChange={(e) => handleHueSliderChange(Number(e.target.value))}
               style={{ flex: 1, accentColor: "var(--accent)" }}
             />
-            {typeof prefs.customHue === "number" && (
+            {typeof draftHue === "number" && (
               <button
                 type="button"
-                onClick={() => patch({ customHue: null })}
+                onClick={handleResetHue}
                 style={pillButtonStyle(false)}
               >
                 Reset
@@ -445,72 +471,6 @@ export const AppearanceStudioPanel: React.FC<AppearanceStudioPanelProps> = ({
                 </button>
               ))}
             </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Mini-Player Controls */}
-      <section className="editorial-section">
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            marginBottom: 12,
-          }}
-        >
-          <h3
-            className="font-display display-heading"
-            style={{ margin: 0, fontSize: 18, fontWeight: 600 }}
-          >
-            Floating Mini-Player
-          </h3>
-          {onToggleMiniPlayer && (
-            <button
-              type="button"
-              onClick={onToggleMiniPlayer}
-              style={{
-                ...pillButtonStyle(Boolean(prefs.miniWidgetEnabled)),
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 6,
-              }}
-            >
-              <PictureInPicture2 size={14} />
-              {prefs.miniWidgetEnabled ? "Hide Mini-Player" : "Open Mini-Player"}
-            </button>
-          )}
-        </div>
-
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 16 }}>
-          <div style={{ display: "flex", gap: 6 }}>
-            {MINI_PLAYER_MODES.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => patch({ miniPlayerMode: m.id })}
-                style={pillButtonStyle((prefs.miniPlayerMode ?? "DOCKED") === m.id)}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 200 }}>
-            <span style={{ fontSize: 12, color: "var(--ink-secondary)" }}>Opacity</span>
-            <input
-              type="range"
-              min={50}
-              max={100}
-              value={Math.round((prefs.miniPlayerOpacity ?? 0.92) * 100)}
-              onChange={(e) =>
-                patch({ miniPlayerOpacity: Number(e.target.value) / 100 })
-              }
-              style={{ flex: 1, accentColor: "var(--accent)" }}
-            />
-            <span className="tabular-nums tnum" style={{ fontSize: 12, color: "var(--ink-secondary)" }}>
-              {Math.round((prefs.miniPlayerOpacity ?? 0.92) * 100)}%
-            </span>
           </div>
         </div>
       </section>
