@@ -76,6 +76,8 @@ pub struct RecentListenItem {
     pub actual_listened_ms: i64,
     pub completed_ratio: f32,
     pub was_skipped: bool,
+    #[serde(default)]
+    pub origin_device_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,6 +205,107 @@ pub struct CleanLibraryResult {
     pub removed_ad_events: usize,
     pub removed_duplicate_events: usize,
     pub removed_orphan_tracks: usize,
+}
+
+fn default_all_filter() -> String {
+    "ALL".to_string()
+}
+
+fn default_archive_limit() -> u32 {
+    50
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchiveFilter {
+    #[serde(default)]
+    pub search: Option<String>,
+    #[serde(default = "default_all_filter")]
+    pub device_filter: String,
+    #[serde(default)]
+    pub local_device_id: String,
+    #[serde(default)]
+    pub source_app: Option<String>,
+    #[serde(default = "default_all_filter")]
+    pub skipped_filter: String,
+    #[serde(default)]
+    pub date_from_epoch: Option<i64>,
+    #[serde(default)]
+    pub date_to_epoch: Option<i64>,
+    #[serde(default = "default_archive_limit")]
+    pub limit: u32,
+    #[serde(default)]
+    pub offset: u32,
+}
+
+impl Default for ArchiveFilter {
+    fn default() -> Self {
+        Self {
+            search: None,
+            device_filter: "ALL".to_string(),
+            local_device_id: String::new(),
+            source_app: None,
+            skipped_filter: "ALL".to_string(),
+            date_from_epoch: None,
+            date_to_epoch: None,
+            limit: 50,
+            offset: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchivePage {
+    pub items: Vec<RecentListenItem>,
+    pub total_count: i64,
+    pub available_sources: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarDaySummary {
+    pub date_ymd: String,
+    pub total_listened_ms: i64,
+    pub play_count: i64,
+    pub artwork_uri: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EntityKind {
+    Album,
+    Artist,
+    Track,
+    Genre,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityDrilldown {
+    pub kind: EntityKind,
+    pub name: String,
+    pub subtitle: Option<String>,
+    pub total_listened_ms: i64,
+    pub play_count: i64,
+    pub skip_rate: f64,
+    pub first_played_epoch: Option<i64>,
+    pub last_played_epoch: Option<i64>,
+    pub artwork_uri: Option<String>,
+    pub completion_pct: Option<f64>,
+    pub front_to_back_completed: bool,
+    pub sub_items: Vec<RankedItem>,
+    pub recent_plays: Vec<RecentListenItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickSearchHit {
+    pub kind: String,
+    pub name: String,
+    pub subtitle: Option<String>,
+    pub artwork_uri: Option<String>,
+    pub play_count: i64,
 }
 
 pub struct Database {
@@ -475,28 +578,31 @@ impl Database {
         let mut stmt = conn.prepare(
             "SELECT e.id, e.event_uuid, t.normalized_title, t.normalized_artist, t.album,
                     t.artwork_uri_or_hash, e.source_package, e.started_at_epoch,
-                    e.actual_listened_ms, e.completed_ratio, e.was_skipped
+                    e.actual_listened_ms, e.completed_ratio, e.was_skipped, e.origin_device_id
              FROM listen_events e
              JOIN tracks t ON t.id = e.track_id
              ORDER BY e.started_at_epoch DESC
              LIMIT ?1",
         )?;
-        let rows = stmt.query_map(params![limit], |row| {
-            Ok(RecentListenItem {
-                event_id: row.get(0)?,
-                event_uuid: row.get(1)?,
-                title: row.get(2)?,
-                artist: row.get(3)?,
-                album: row.get(4)?,
-                artwork_uri: row.get(5)?,
-                source_package: row.get(6)?,
-                started_at_epoch: row.get(7)?,
-                actual_listened_ms: row.get(8)?,
-                completed_ratio: row.get::<_, f64>(9)? as f32,
-                was_skipped: row.get::<_, i64>(10)? != 0,
-            })
-        })?;
+        let rows = stmt.query_map(params![limit], Self::map_recent_listen_row)?;
         rows.collect()
+    }
+
+    fn map_recent_listen_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RecentListenItem> {
+        Ok(RecentListenItem {
+            event_id: row.get(0)?,
+            event_uuid: row.get(1)?,
+            title: row.get(2)?,
+            artist: row.get(3)?,
+            album: row.get(4)?,
+            artwork_uri: row.get(5)?,
+            source_package: row.get(6)?,
+            started_at_epoch: row.get(7)?,
+            actual_listened_ms: row.get(8)?,
+            completed_ratio: row.get::<_, f64>(9)? as f32,
+            was_skipped: row.get::<_, i64>(10)? != 0,
+            origin_device_id: row.get(11)?,
+        })
     }
 
     pub fn get_recent_albums(&self, limit: u32) -> rusqlite::Result<Vec<AlbumSummary>> {
@@ -1203,6 +1309,969 @@ impl Database {
             removed_orphan_tracks,
         })
     }
+
+    pub fn query_archive(&self, filter: &ArchiveFilter) -> rusqlite::Result<ArchivePage> {
+        let conn = self.conn.lock().unwrap();
+        let mut conditions: Vec<String> = Vec::new();
+        let mut values: Vec<rusqlite::types::Value> = Vec::new();
+
+        if let Some(ref q) = filter.search {
+            let trimmed = q.trim().to_lowercase();
+            if !trimmed.is_empty() {
+                let pattern = format!("%{trimmed}%");
+                conditions.push(
+                    "(LOWER(t.normalized_title) LIKE ? OR LOWER(t.normalized_artist) LIKE ? OR LOWER(t.album) LIKE ?)"
+                        .to_string(),
+                );
+                values.push(rusqlite::types::Value::Text(pattern.clone()));
+                values.push(rusqlite::types::Value::Text(pattern.clone()));
+                values.push(rusqlite::types::Value::Text(pattern));
+            }
+        }
+
+        match filter.device_filter.trim().to_uppercase().as_str() {
+            "PC" if !filter.local_device_id.trim().is_empty() => {
+                conditions.push("e.origin_device_id = ?".to_string());
+                values.push(rusqlite::types::Value::Text(filter.local_device_id.clone()));
+            }
+            "PHONE" if !filter.local_device_id.trim().is_empty() => {
+                conditions.push("e.origin_device_id != ?".to_string());
+                values.push(rusqlite::types::Value::Text(filter.local_device_id.clone()));
+            }
+            _ => {}
+        }
+
+        if let Some(ref src) = filter.source_app {
+            let trimmed = src.trim();
+            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("ALL") {
+                conditions.push("e.source_package = ?".to_string());
+                values.push(rusqlite::types::Value::Text(trimmed.to_string()));
+            }
+        }
+
+        match filter.skipped_filter.trim().to_uppercase().as_str() {
+            "COMPLETED" => conditions.push("e.was_skipped = 0".to_string()),
+            "SKIPPED" => conditions.push("e.was_skipped != 0".to_string()),
+            _ => {}
+        }
+
+        if let Some(from) = filter.date_from_epoch {
+            conditions.push("e.started_at_epoch >= ?".to_string());
+            values.push(rusqlite::types::Value::Integer(from));
+        }
+
+        if let Some(to) = filter.date_to_epoch {
+            conditions.push("e.started_at_epoch <= ?".to_string());
+            values.push(rusqlite::types::Value::Integer(to));
+        }
+
+        let where_clause = if conditions.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", conditions.join(" AND "))
+        };
+
+        let count_sql = format!(
+            "SELECT COUNT(*) FROM listen_events e JOIN tracks t ON t.id = e.track_id {where_clause}"
+        );
+        let total_count: i64 = conn.query_row(
+            &count_sql,
+            rusqlite::params_from_iter(values.iter()),
+            |row| row.get(0),
+        )?;
+
+        let limit = filter.limit.clamp(1, 500) as i64;
+        let offset = filter.offset as i64;
+        let mut page_values = values;
+        page_values.push(rusqlite::types::Value::Integer(limit));
+        page_values.push(rusqlite::types::Value::Integer(offset));
+
+        let items_sql = format!(
+            "SELECT e.id, e.event_uuid, t.normalized_title, t.normalized_artist, t.album,
+                    t.artwork_uri_or_hash, e.source_package, e.started_at_epoch,
+                    e.actual_listened_ms, e.completed_ratio, e.was_skipped, e.origin_device_id
+             FROM listen_events e
+             JOIN tracks t ON t.id = e.track_id
+             {where_clause}
+             ORDER BY e.started_at_epoch DESC
+             LIMIT ? OFFSET ?"
+        );
+        let mut stmt = conn.prepare(&items_sql)?;
+        let items = stmt
+            .query_map(
+                rusqlite::params_from_iter(page_values.iter()),
+                Self::map_recent_listen_row,
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        let mut src_stmt = conn.prepare(
+            "SELECT DISTINCT source_package
+             FROM listen_events
+             WHERE TRIM(source_package) != ''
+             ORDER BY source_package ASC",
+        )?;
+        let available_sources = src_stmt
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        Ok(ArchivePage {
+            items,
+            total_count,
+            available_sources,
+        })
+    }
+
+    pub fn get_activity_calendar(
+        &self,
+        days: u32,
+        now_epoch_ms: i64,
+    ) -> rusqlite::Result<Vec<CalendarDaySummary>> {
+        if days == 0 {
+            return Ok(Vec::new());
+        }
+        let Some(now_dt) = DateTime::from_timestamp_millis(now_epoch_ms) else {
+            return Ok(Vec::new());
+        };
+        let today = now_dt.with_timezone(&Local).date_naive();
+        let start_date = today - chrono::Duration::days(days.saturating_sub(1) as i64);
+        let start_midnight = start_date.and_hms_opt(0, 0, 0).unwrap();
+        let start_epoch = Local
+            .from_local_datetime(&start_midnight)
+            .earliest()
+            .map(|d| d.timestamp_millis())
+            .unwrap_or(0);
+
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT e.started_at_epoch, e.actual_listened_ms, t.artwork_uri_or_hash
+             FROM listen_events e
+             JOIN tracks t ON t.id = e.track_id
+             WHERE e.started_at_epoch >= ?1 AND e.started_at_epoch <= ?2
+             ORDER BY e.started_at_epoch ASC",
+        )?;
+
+        struct DayAccum {
+            total_ms: i64,
+            play_count: i64,
+            best_artwork: Option<(i64, String)>,
+        }
+
+        let mut by_day: std::collections::BTreeMap<String, DayAccum> =
+            std::collections::BTreeMap::new();
+        let mut rows = stmt.query(params![start_epoch, now_epoch_ms])?;
+        while let Some(row) = rows.next()? {
+            let started: i64 = row.get(0)?;
+            let ms: i64 = row.get::<_, i64>(1)?.max(0);
+            let artwork: Option<String> = row.get(2)?;
+            if let Some(dt) = DateTime::from_timestamp_millis(started) {
+                let ymd = dt.with_timezone(&Local).format("%Y-%m-%d").to_string();
+                let entry = by_day.entry(ymd).or_insert(DayAccum {
+                    total_ms: 0,
+                    play_count: 0,
+                    best_artwork: None,
+                });
+                entry.total_ms += ms;
+                entry.play_count += 1;
+                if let Some(art) = artwork.filter(|s| !s.trim().is_empty()) {
+                    let should_replace = match &entry.best_artwork {
+                        None => true,
+                        Some((best_ms, _)) => ms > *best_ms,
+                    };
+                    if should_replace {
+                        entry.best_artwork = Some((ms, art));
+                    }
+                }
+            }
+        }
+
+        Ok(by_day
+            .into_iter()
+            .map(|(date_ymd, acc)| CalendarDaySummary {
+                date_ymd,
+                total_listened_ms: acc.total_ms,
+                play_count: acc.play_count,
+                artwork_uri: acc.best_artwork.map(|(_, a)| a),
+            })
+            .collect())
+    }
+
+    pub fn get_day_listens(&self, date_ymd: &str) -> rusqlite::Result<Vec<RecentListenItem>> {
+        let Ok(date) = chrono::NaiveDate::parse_from_str(date_ymd.trim(), "%Y-%m-%d") else {
+            return Ok(Vec::new());
+        };
+        let Some(start_naive) = date.and_hms_opt(0, 0, 0) else {
+            return Ok(Vec::new());
+        };
+        let next_date = date + chrono::Duration::days(1);
+        let Some(end_naive) = next_date.and_hms_opt(0, 0, 0) else {
+            return Ok(Vec::new());
+        };
+        let Some(start_epoch) = Local
+            .from_local_datetime(&start_naive)
+            .earliest()
+            .map(|d| d.timestamp_millis())
+        else {
+            return Ok(Vec::new());
+        };
+        let Some(end_epoch) = Local
+            .from_local_datetime(&end_naive)
+            .earliest()
+            .map(|d| d.timestamp_millis())
+        else {
+            return Ok(Vec::new());
+        };
+
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT e.id, e.event_uuid, t.normalized_title, t.normalized_artist, t.album,
+                    t.artwork_uri_or_hash, e.source_package, e.started_at_epoch,
+                    e.actual_listened_ms, e.completed_ratio, e.was_skipped, e.origin_device_id
+             FROM listen_events e
+             JOIN tracks t ON t.id = e.track_id
+             WHERE e.started_at_epoch >= ?1 AND e.started_at_epoch < ?2
+             ORDER BY e.started_at_epoch DESC",
+        )?;
+        let rows = stmt.query_map(params![start_epoch, end_epoch], Self::map_recent_listen_row)?;
+        rows.collect()
+    }
+
+    pub fn get_entity_drilldown(
+        &self,
+        kind: EntityKind,
+        name: &str,
+        subtitle: Option<&str>,
+        timeframe: StatsTimeframe,
+        now_epoch_ms: i64,
+    ) -> rusqlite::Result<EntityDrilldown> {
+        let start = timeframe.start_epoch_ms(now_epoch_ms);
+        let name_trimmed = name.trim();
+        let sub_trimmed = subtitle.map(str::trim).filter(|s| !s.is_empty());
+
+        let conn = self.conn.lock().unwrap();
+        let mut values: Vec<rusqlite::types::Value> = vec![
+            rusqlite::types::Value::Integer(start),
+            rusqlite::types::Value::Text(name_trimmed.to_string()),
+        ];
+
+        let (join_clause, where_clause) = match kind {
+            EntityKind::Album => {
+                if let Some(sub) = sub_trimmed {
+                    values.push(rusqlite::types::Value::Text(sub.to_string()));
+                    (
+                        "JOIN tracks t ON t.id = e.track_id",
+                        "e.started_at_epoch >= ? AND LOWER(TRIM(t.album)) = LOWER(TRIM(?)) AND LOWER(TRIM(COALESCE(NULLIF(t.album_artist, ''), t.normalized_artist))) = LOWER(TRIM(?))",
+                    )
+                } else {
+                    (
+                        "JOIN tracks t ON t.id = e.track_id",
+                        "e.started_at_epoch >= ? AND LOWER(TRIM(t.album)) = LOWER(TRIM(?))",
+                    )
+                }
+            }
+            EntityKind::Artist => (
+                "JOIN tracks t ON t.id = e.track_id",
+                "e.started_at_epoch >= ? AND LOWER(TRIM(t.normalized_artist)) = LOWER(TRIM(?))",
+            ),
+            EntityKind::Track => {
+                if let Some(sub) = sub_trimmed {
+                    values.push(rusqlite::types::Value::Text(sub.to_string()));
+                    (
+                        "JOIN tracks t ON t.id = e.track_id",
+                        "e.started_at_epoch >= ? AND LOWER(TRIM(t.normalized_title)) = LOWER(TRIM(?)) AND LOWER(TRIM(t.normalized_artist)) = LOWER(TRIM(?))",
+                    )
+                } else {
+                    (
+                        "JOIN tracks t ON t.id = e.track_id",
+                        "e.started_at_epoch >= ? AND LOWER(TRIM(t.normalized_title)) = LOWER(TRIM(?))",
+                    )
+                }
+            }
+            EntityKind::Genre => (
+                "JOIN tracks t ON t.id = e.track_id LEFT JOIN artist_metadata a ON LOWER(TRIM(a.normalized_artist)) = LOWER(TRIM(t.normalized_artist))",
+                "e.started_at_epoch >= ? AND LOWER(COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(a.primary_genre), ''))) = LOWER(TRIM(?))",
+            ),
+        };
+
+        let agg_sql = format!(
+            "SELECT
+                COALESCE(SUM(e.actual_listened_ms), 0),
+                COUNT(*),
+                COALESCE(SUM(CASE WHEN e.was_skipped != 0 THEN 1 ELSE 0 END), 0),
+                MIN(e.started_at_epoch),
+                MAX(e.started_at_epoch),
+                MAX(t.artwork_uri_or_hash)
+             FROM listen_events e
+             {join_clause}
+             WHERE {where_clause}"
+        );
+        let (
+            total_listened_ms,
+            play_count,
+            skipped_count,
+            first_played_epoch,
+            last_played_epoch,
+            artwork_uri,
+        ): (i64, i64, i64, Option<i64>, Option<i64>, Option<String>) = conn.query_row(
+            &agg_sql,
+            rusqlite::params_from_iter(values.iter()),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
+        )?;
+
+        let skip_rate = if play_count > 0 {
+            skipped_count as f64 / play_count as f64
+        } else {
+            0.0
+        };
+
+        let (completion_pct, front_to_back_completed) = if kind == EntityKind::Album {
+            let comp_sql = format!(
+                "SELECT
+                    MAX(t.album_track_count),
+                    COUNT(DISTINCT CASE WHEN e.was_skipped = 0 THEN COALESCE(t.track_number, t.id) END)
+                 FROM listen_events e
+                 {join_clause}
+                 WHERE {where_clause}"
+            );
+            let (track_count, completed_tracks): (Option<i64>, i64) = conn.query_row(
+                &comp_sql,
+                rusqlite::params_from_iter(values.iter()),
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            if let Some(total) = track_count.filter(|&c| c > 0) {
+                let pct = ((completed_tracks as f64 / total as f64).clamp(0.0, 1.0)) * 100.0;
+                (Some(pct), completed_tracks >= total)
+            } else {
+                (None, false)
+            }
+        } else {
+            (None, false)
+        };
+
+        let sub_items = match kind {
+            EntityKind::Album => {
+                let sql = format!(
+                    "SELECT t.normalized_title, t.normalized_artist, MAX(t.artwork_uri_or_hash),
+                            COUNT(*) AS plays, COALESCE(SUM(e.actual_listened_ms), 0) AS total_ms
+                     FROM listen_events e
+                     {join_clause}
+                     WHERE {where_clause}
+                     GROUP BY t.id
+                     ORDER BY COALESCE(t.track_number, 999999) ASC, total_ms DESC
+                     LIMIT 50"
+                );
+                let mut stmt = conn.prepare(&sql)?;
+                let rows = stmt.query_map(rusqlite::params_from_iter(values.iter()), |row| {
+                    Ok(RankedItem {
+                        title: row.get(0)?,
+                        subtitle: row.get(1)?,
+                        artwork_uri: row.get(2)?,
+                        play_count: row.get(3)?,
+                        total_listened_ms: row.get(4)?,
+                    })
+                })?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            }
+            EntityKind::Artist => {
+                let sql = format!(
+                    "SELECT t.normalized_title, t.album, MAX(t.artwork_uri_or_hash),
+                            COUNT(*) AS plays, COALESCE(SUM(e.actual_listened_ms), 0) AS total_ms
+                     FROM listen_events e
+                     {join_clause}
+                     WHERE {where_clause}
+                     GROUP BY t.id
+                     ORDER BY total_ms DESC, plays DESC
+                     LIMIT 30"
+                );
+                let mut stmt = conn.prepare(&sql)?;
+                let rows = stmt.query_map(rusqlite::params_from_iter(values.iter()), |row| {
+                    Ok(RankedItem {
+                        title: row.get(0)?,
+                        subtitle: row.get(1)?,
+                        artwork_uri: row.get(2)?,
+                        play_count: row.get(3)?,
+                        total_listened_ms: row.get(4)?,
+                    })
+                })?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            }
+            EntityKind::Genre => {
+                let sql = format!(
+                    "SELECT MAX(t.normalized_artist), '', MAX(t.artwork_uri_or_hash),
+                            COUNT(*) AS plays, COALESCE(SUM(e.actual_listened_ms), 0) AS total_ms
+                     FROM listen_events e
+                     {join_clause}
+                     WHERE {where_clause}
+                     GROUP BY LOWER(TRIM(t.normalized_artist))
+                     ORDER BY total_ms DESC, plays DESC
+                     LIMIT 30"
+                );
+                let mut stmt = conn.prepare(&sql)?;
+                let rows = stmt.query_map(rusqlite::params_from_iter(values.iter()), |row| {
+                    Ok(RankedItem {
+                        title: row.get(0)?,
+                        subtitle: row.get(1)?,
+                        artwork_uri: row.get(2)?,
+                        play_count: row.get(3)?,
+                        total_listened_ms: row.get(4)?,
+                    })
+                })?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            }
+            EntityKind::Track => Vec::new(),
+        };
+
+        let recent_sql = format!(
+            "SELECT e.id, e.event_uuid, t.normalized_title, t.normalized_artist, t.album,
+                    t.artwork_uri_or_hash, e.source_package, e.started_at_epoch,
+                    e.actual_listened_ms, e.completed_ratio, e.was_skipped, e.origin_device_id
+             FROM listen_events e
+             {join_clause}
+             WHERE {where_clause}
+             ORDER BY e.started_at_epoch DESC
+             LIMIT 50"
+        );
+        let mut recent_stmt = conn.prepare(&recent_sql)?;
+        let recent_plays = recent_stmt
+            .query_map(
+                rusqlite::params_from_iter(values.iter()),
+                Self::map_recent_listen_row,
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+
+        Ok(EntityDrilldown {
+            kind,
+            name: name_trimmed.to_string(),
+            subtitle: sub_trimmed.map(|s| s.to_string()),
+            total_listened_ms,
+            play_count,
+            skip_rate,
+            first_played_epoch,
+            last_played_epoch,
+            artwork_uri,
+            completion_pct,
+            front_to_back_completed,
+            sub_items,
+            recent_plays,
+        })
+    }
+
+    pub fn load_insight_events(
+        &self,
+        since_epoch_ms: Option<i64>,
+    ) -> rusqlite::Result<Vec<crate::domain::stats::InsightListenEvent>> {
+        let start = since_epoch_ms.unwrap_or(0);
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT t.dedup_key, t.normalized_artist, t.album, t.album_artist,
+                    COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(a.primary_genre), '')) AS resolved_genre,
+                    t.track_number, t.album_track_count,
+                    e.started_at_epoch, e.actual_listened_ms, e.was_skipped
+             FROM listen_events e
+             JOIN tracks t ON t.id = e.track_id
+             LEFT JOIN artist_metadata a ON LOWER(TRIM(a.normalized_artist)) = LOWER(TRIM(t.normalized_artist))
+             WHERE e.started_at_epoch >= ?1
+             ORDER BY e.started_at_epoch ASC",
+        )?;
+        let rows = stmt.query_map(params![start], |row| {
+            Ok(crate::domain::stats::InsightListenEvent {
+                dedup_key: row.get(0)?,
+                normalized_artist: row.get(1)?,
+                album: row.get(2)?,
+                album_artist: row.get(3)?,
+                genre: row.get(4)?,
+                track_number: row.get(5)?,
+                album_track_count: row.get(6)?,
+                started_at_epoch: row.get(7)?,
+                actual_listened_ms: row.get(8)?,
+                was_skipped: row.get::<_, i64>(9)? != 0,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn search_library_quick(
+        &self,
+        query: &str,
+        limit: u32,
+    ) -> rusqlite::Result<Vec<QuickSearchHit>> {
+        let trimmed = query.trim().to_lowercase();
+        if trimmed.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
+        let pattern = format!("%{trimmed}%");
+        let per_kind_limit = limit.clamp(1, 50) as i64;
+        let conn = self.conn.lock().unwrap();
+        let mut hits: Vec<QuickSearchHit> = Vec::new();
+
+        // Artists
+        {
+            let mut stmt = conn.prepare(
+                "SELECT MAX(t.normalized_artist), MAX(t.artwork_uri_or_hash), COUNT(*) AS plays
+                 FROM listen_events e
+                 JOIN tracks t ON t.id = e.track_id
+                 WHERE LOWER(t.normalized_artist) LIKE ?1
+                 GROUP BY LOWER(TRIM(t.normalized_artist))
+                 ORDER BY plays DESC
+                 LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![pattern, per_kind_limit], |row| {
+                Ok(QuickSearchHit {
+                    kind: "ARTIST".to_string(),
+                    name: row.get(0)?,
+                    subtitle: None,
+                    artwork_uri: row.get(1)?,
+                    play_count: row.get(2)?,
+                })
+            })?;
+            for r in rows {
+                hits.push(r?);
+            }
+        }
+
+        // Albums
+        {
+            let mut stmt = conn.prepare(
+                "SELECT MAX(t.album),
+                        MAX(COALESCE(NULLIF(t.album_artist, ''), t.normalized_artist)),
+                        MAX(t.artwork_uri_or_hash),
+                        COUNT(*) AS plays
+                 FROM listen_events e
+                 JOIN tracks t ON t.id = e.track_id
+                 WHERE TRIM(t.album) != '' AND LOWER(t.album) LIKE ?1
+                 GROUP BY LOWER(TRIM(t.album)), LOWER(TRIM(COALESCE(NULLIF(t.album_artist, ''), t.normalized_artist)))
+                 ORDER BY plays DESC
+                 LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![pattern, per_kind_limit], |row| {
+                Ok(QuickSearchHit {
+                    kind: "ALBUM".to_string(),
+                    name: row.get(0)?,
+                    subtitle: Some(row.get(1)?),
+                    artwork_uri: row.get(2)?,
+                    play_count: row.get(3)?,
+                })
+            })?;
+            for r in rows {
+                hits.push(r?);
+            }
+        }
+
+        // Tracks
+        {
+            let mut stmt = conn.prepare(
+                "SELECT t.normalized_title, t.normalized_artist, MAX(t.artwork_uri_or_hash), COUNT(*) AS plays
+                 FROM listen_events e
+                 JOIN tracks t ON t.id = e.track_id
+                 WHERE LOWER(t.normalized_title) LIKE ?1 OR LOWER(t.normalized_artist) LIKE ?1
+                 GROUP BY t.id
+                 ORDER BY plays DESC
+                 LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![pattern, per_kind_limit], |row| {
+                Ok(QuickSearchHit {
+                    kind: "TRACK".to_string(),
+                    name: row.get(0)?,
+                    subtitle: Some(row.get(1)?),
+                    artwork_uri: row.get(2)?,
+                    play_count: row.get(3)?,
+                })
+            })?;
+            for r in rows {
+                hits.push(r?);
+            }
+        }
+
+        // Genres
+        {
+            let mut stmt = conn.prepare(
+                "SELECT COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(a.primary_genre), '')) AS g,
+                        COUNT(*) AS plays
+                 FROM listen_events e
+                 JOIN tracks t ON t.id = e.track_id
+                 LEFT JOIN artist_metadata a ON LOWER(TRIM(a.normalized_artist)) = LOWER(TRIM(t.normalized_artist))
+                 WHERE COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(a.primary_genre), '')) IS NOT NULL
+                   AND LOWER(COALESCE(NULLIF(TRIM(t.genre), ''), NULLIF(TRIM(a.primary_genre), ''))) LIKE ?1
+                 GROUP BY LOWER(g)
+                 ORDER BY plays DESC
+                 LIMIT ?2",
+            )?;
+            let rows = stmt.query_map(params![pattern, per_kind_limit], |row| {
+                Ok(QuickSearchHit {
+                    kind: "GENRE".to_string(),
+                    name: row.get(0)?,
+                    subtitle: None,
+                    artwork_uri: None,
+                    play_count: row.get(1)?,
+                })
+            })?;
+            for r in rows {
+                hits.push(r?);
+            }
+        }
+
+        hits.sort_by(|a, b| {
+            b.play_count
+                .cmp(&a.play_count)
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        hits.truncate(limit as usize);
+        Ok(hits)
+    }
+
+    fn deterministic_event_uuid(prefix: &str, seed: &str) -> String {
+        let digest = Sha256::digest(format!("{prefix}|{seed}").as_bytes());
+        let hex = format!("{:x}", digest);
+        format!(
+            "{}-{}-{}-{}-{}",
+            &hex[0..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..32]
+        )
+    }
+
+    pub fn import_spotify_extended_json(&self, json_str: &str) -> Result<ImportResult, String> {
+        #[derive(Deserialize)]
+        struct SpotifyEntry {
+            #[serde(default)]
+            ts: Option<String>,
+            #[serde(default)]
+            ms_played: i64,
+            #[serde(default)]
+            master_metadata_track_name: Option<String>,
+            #[serde(default)]
+            master_metadata_album_artist_name: Option<String>,
+            #[serde(default)]
+            master_metadata_album_album_name: Option<String>,
+            #[serde(default)]
+            episode_name: Option<String>,
+            #[serde(default)]
+            skipped: Option<bool>,
+        }
+
+        let entries: Vec<SpotifyEntry> = serde_json::from_str(json_str)
+            .map_err(|e| format!("Invalid Spotify Extended History JSON: {e}"))?;
+
+        let mut sync_events: Vec<SyncListenEventPayload> = Vec::new();
+        for entry in entries {
+            if entry.ms_played < 1_000 {
+                continue;
+            }
+            if entry
+                .episode_name
+                .as_deref()
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            let Some(track_name) = entry
+                .master_metadata_track_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            let artist_name = entry
+                .master_metadata_album_artist_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Unknown Artist");
+            let album_name = entry
+                .master_metadata_album_album_name
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or("");
+            let Some(ts_str) = entry.ts.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            let Ok(ended_dt) = DateTime::parse_from_rfc3339(ts_str) else {
+                continue;
+            };
+            let ended_at_epoch = ended_dt.timestamp_millis();
+            let started_at_epoch = (ended_at_epoch - entry.ms_played).max(0);
+            let norm = MusicMetadataNormalizer::normalize(track_name, artist_name);
+            let event_uuid = Self::deterministic_event_uuid(
+                "spotify-ext",
+                &format!("{ts_str}|{}|{}", entry.ms_played, norm.dedup_key),
+            );
+            let was_skipped = entry.skipped.unwrap_or(entry.ms_played < 30_000);
+            sync_events.push(SyncListenEventPayload {
+                event_uuid,
+                origin_device_id: "spotify-import".to_string(),
+                dedup_key: norm.dedup_key,
+                normalized_title: norm.normalized_title,
+                normalized_artist: norm.normalized_artist,
+                album: album_name.to_string(),
+                album_artist: None,
+                genre: None,
+                duration_ms: 0,
+                artwork_url: None,
+                artwork_thumbnail_base64: None,
+                source_package: "Spotify Import".to_string(),
+                started_at_epoch,
+                ended_at_epoch,
+                actual_listened_ms: entry.ms_played,
+                completed_ratio: if was_skipped { 0.0 } else { 1.0 },
+                was_skipped,
+                updated_at_epoch: ended_at_epoch,
+                track_number: None,
+                album_track_count: None,
+            });
+        }
+
+        self.merge_synced_events(&sync_events, None)
+            .map_err(|e| format!("DB error: {e}"))
+    }
+
+    fn parse_csv_line(line: &str) -> Vec<String> {
+        let mut fields = Vec::new();
+        let mut current = String::new();
+        let mut in_quotes = false;
+        let mut chars = line.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                '"' if in_quotes => {
+                    if chars.peek() == Some(&'"') {
+                        chars.next();
+                        current.push('"');
+                    } else {
+                        in_quotes = false;
+                    }
+                }
+                '"' if !in_quotes && current.is_empty() => {
+                    in_quotes = true;
+                }
+                ',' if !in_quotes => {
+                    fields.push(std::mem::take(&mut current));
+                }
+                '\r' => {}
+                other => current.push(other),
+            }
+        }
+        fields.push(current);
+        fields
+    }
+
+    pub fn import_lastfm_export(
+        &self,
+        content: &str,
+        filename_hint: &str,
+    ) -> Result<ImportResult, String> {
+        let trimmed = content.trim();
+        if trimmed.is_empty() {
+            return Ok(ImportResult {
+                imported_count: 0,
+                skipped_duplicates: 0,
+            });
+        }
+
+        let is_json = filename_hint.to_lowercase().ends_with(".json")
+            || trimmed.starts_with('[')
+            || trimmed.starts_with('{');
+
+        let mut raw_scrobbles: Vec<(String, String, String, i64)> = Vec::new();
+
+        if is_json {
+            let val: serde_json::Value = serde_json::from_str(trimmed)
+                .map_err(|e| format!("Invalid Last.fm JSON: {e}"))?;
+            let items: Vec<&serde_json::Value> = if let Some(arr) = val.as_array() {
+                arr.iter().collect()
+            } else if let Some(arr) = val
+                .get("recenttracks")
+                .and_then(|r| r.get("track"))
+                .and_then(|t| t.as_array())
+            {
+                arr.iter().collect()
+            } else {
+                return Err("Unsupported Last.fm JSON structure".to_string());
+            };
+
+            for item in items {
+                let title = item
+                    .get("track")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| item.get("name").and_then(|v| v.as_str()))
+                    .map(str::trim)
+                    .unwrap_or("");
+                let artist = item
+                    .get("artist")
+                    .and_then(|v| {
+                        v.as_str()
+                            .or_else(|| v.get("#text").and_then(|t| t.as_str()))
+                            .or_else(|| v.get("name").and_then(|t| t.as_str()))
+                    })
+                    .map(str::trim)
+                    .unwrap_or("");
+                let album = item
+                    .get("album")
+                    .and_then(|v| {
+                        v.as_str()
+                            .or_else(|| v.get("#text").and_then(|t| t.as_str()))
+                    })
+                    .map(str::trim)
+                    .unwrap_or("");
+                let uts_secs = item
+                    .get("uts")
+                    .and_then(|v| {
+                        v.as_i64()
+                            .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
+                    })
+                    .or_else(|| {
+                        item.get("date")
+                            .and_then(|d| d.get("uts"))
+                            .and_then(|v| {
+                                v.as_i64()
+                                    .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
+                            })
+                    });
+                if !title.is_empty() && !artist.is_empty() {
+                    if let Some(uts) = uts_secs.filter(|&u| u > 0) {
+                        raw_scrobbles.push((
+                            title.to_string(),
+                            artist.to_string(),
+                            album.to_string(),
+                            uts * 1_000,
+                        ));
+                    }
+                }
+            }
+        } else {
+            // CSV format: detect header or fallback to standard Last.fm column layouts
+            let mut lines = trimmed.lines().filter(|l| !l.trim().is_empty());
+            let Some(first_line) = lines.next() else {
+                return Ok(ImportResult {
+                    imported_count: 0,
+                    skipped_duplicates: 0,
+                });
+            };
+            let first_fields = Self::parse_csv_line(first_line);
+            let lower_first: Vec<String> = first_fields
+                .iter()
+                .map(|f| f.trim().to_lowercase())
+                .collect();
+
+            let has_header = lower_first.iter().any(|h| {
+                matches!(
+                    h.as_str(),
+                    "uts" | "artist" | "track" | "album" | "utc_time" | "date"
+                )
+            });
+
+            let (uts_idx, artist_idx, album_idx, track_idx) = if has_header {
+                let find = |names: &[&str]| -> Option<usize> {
+                    lower_first
+                        .iter()
+                        .position(|h| names.contains(&h.as_str()))
+                };
+                (
+                    find(&["uts", "timestamp", "date_uts"]),
+                    find(&["artist", "artist_name"]),
+                    find(&["album", "album_name"]),
+                    find(&["track", "track_name", "title", "name"]),
+                )
+            } else if first_fields.len() >= 7 {
+                // uts,utc_time,artist,artist_mbid,album,album_mbid,track,track_mbid
+                (Some(0), Some(2), Some(4), Some(6))
+            } else {
+                // artist,album,track,uts
+                (Some(3), Some(0), Some(1), Some(2))
+            };
+
+            let mut all_rows: Vec<Vec<String>> = Vec::new();
+            if !has_header {
+                all_rows.push(first_fields);
+            }
+            for line in lines {
+                all_rows.push(Self::parse_csv_line(line));
+            }
+
+            for fields in all_rows {
+                let Some(ti) = track_idx else { continue };
+                let Some(ai) = artist_idx else { continue };
+                let Some(ui) = uts_idx else { continue };
+                let title = fields.get(ti).map(|s| s.trim()).unwrap_or("");
+                let artist = fields.get(ai).map(|s| s.trim()).unwrap_or("");
+                let album = album_idx
+                    .and_then(|i| fields.get(i))
+                    .map(|s| s.trim())
+                    .unwrap_or("");
+                let uts_raw = fields.get(ui).map(|s| s.trim()).unwrap_or("");
+                if title.is_empty() || artist.is_empty() {
+                    continue;
+                }
+                let epoch_ms = if let Ok(uts) = uts_raw.parse::<i64>() {
+                    if uts > 1_000_000_000_000 {
+                        uts
+                    } else {
+                        uts * 1_000
+                    }
+                } else if let Ok(dt) = DateTime::parse_from_rfc3339(uts_raw) {
+                    dt.timestamp_millis()
+                } else {
+                    continue;
+                };
+                if epoch_ms > 0 {
+                    raw_scrobbles.push((
+                        title.to_string(),
+                        artist.to_string(),
+                        album.to_string(),
+                        epoch_ms,
+                    ));
+                }
+            }
+        }
+
+        const DEFAULT_SCROBBLE_MS: i64 = 180_000;
+        let sync_events: Vec<SyncListenEventPayload> = raw_scrobbles
+            .into_iter()
+            .map(|(title, artist, album, started_at_epoch)| {
+                let norm = MusicMetadataNormalizer::normalize(&title, &artist);
+                let event_uuid = Self::deterministic_event_uuid(
+                    "lastfm",
+                    &format!("{started_at_epoch}|{}", norm.dedup_key),
+                );
+                let ended_at_epoch = started_at_epoch + DEFAULT_SCROBBLE_MS;
+                SyncListenEventPayload {
+                    event_uuid,
+                    origin_device_id: "lastfm-import".to_string(),
+                    dedup_key: norm.dedup_key,
+                    normalized_title: norm.normalized_title,
+                    normalized_artist: norm.normalized_artist,
+                    album,
+                    album_artist: None,
+                    genre: None,
+                    duration_ms: DEFAULT_SCROBBLE_MS,
+                    artwork_url: None,
+                    artwork_thumbnail_base64: None,
+                    source_package: "Last.fm Import".to_string(),
+                    started_at_epoch,
+                    ended_at_epoch,
+                    actual_listened_ms: DEFAULT_SCROBBLE_MS,
+                    completed_ratio: 1.0,
+                    was_skipped: false,
+                    updated_at_epoch: ended_at_epoch,
+                    track_number: None,
+                    album_track_count: None,
+                }
+            })
+            .collect();
+
+        self.merge_synced_events(&sync_events, None)
+            .map_err(|e| format!("DB error: {e}"))
+    }
 }
 
 #[cfg(test)]
@@ -1371,5 +2440,225 @@ mod tests {
             db2.get_local_identity(),
             Some(("pc-abc-123".to_string(), "secret-v2".to_string()))
         );
+    }
+
+    #[test]
+    fn query_archive_filters_and_paginates() {
+        let dir = TempDir::new().unwrap();
+        let db = Database::open(dir.path().join("collecto.db"), dir.path().join("artwork")).unwrap();
+
+        let now = Database::now_epoch_ms();
+        let mut s1 = sample_session("One More Time", "Daft Punk", now - 30_000, 180_000);
+        s1.source_package = "Spotify.exe".into();
+        s1.was_skipped = false;
+        db.record_completed_session(&s1, "pc-1").unwrap();
+
+        let mut s2 = sample_session("Harder Better Faster", "Daft Punk", now - 20_000, 20_000);
+        s2.source_package = "AppleMusic.exe".into();
+        s2.was_skipped = true;
+        db.record_completed_session(&s2, "pc-1").unwrap();
+
+        let mut s3 = sample_session("Midnight City", "M83", now - 10_000, 190_000);
+        s3.album = "Hurry Up".into();
+        s3.source_package = "com.spotify.music".into();
+        s3.was_skipped = false;
+        db.record_completed_session(&s3, "android-1").unwrap();
+
+        // All
+        let all = db
+            .query_archive(&ArchiveFilter {
+                local_device_id: "pc-1".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(all.total_count, 3);
+        assert_eq!(all.items.len(), 3);
+        assert_eq!(all.items[0].origin_device_id, "android-1");
+        assert_eq!(all.available_sources.len(), 3);
+
+        // Device filter PC vs PHONE
+        let pc_only = db
+            .query_archive(&ArchiveFilter {
+                device_filter: "PC".into(),
+                local_device_id: "pc-1".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(pc_only.total_count, 2);
+
+        let phone_only = db
+            .query_archive(&ArchiveFilter {
+                device_filter: "PHONE".into(),
+                local_device_id: "pc-1".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(phone_only.total_count, 1);
+        assert_eq!(phone_only.items[0].title, "Midnight City");
+
+        // Search + skipped filter
+        let skipped = db
+            .query_archive(&ArchiveFilter {
+                search: Some("daft".into()),
+                skipped_filter: "SKIPPED".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(skipped.total_count, 1);
+        assert_eq!(skipped.items[0].title, "Harder Better Faster");
+
+        // Pagination
+        let page2 = db
+            .query_archive(&ArchiveFilter {
+                limit: 1,
+                offset: 1,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(page2.total_count, 3);
+        assert_eq!(page2.items.len(), 1);
+        assert_eq!(page2.items[0].title, "Harder Better Faster");
+    }
+
+    #[test]
+    fn activity_calendar_and_day_listens() {
+        let dir = TempDir::new().unwrap();
+        let db = Database::open(dir.path().join("collecto.db"), dir.path().join("artwork")).unwrap();
+
+        let now = Database::now_epoch_ms();
+        let mut s1 = sample_session("Track A", "Artist A", now - 60_000, 120_000);
+        s1.artwork_uri = Some("https://example.com/a.jpg".into());
+        db.record_completed_session(&s1, "pc-1").unwrap();
+
+        let mut s2 = sample_session("Track B", "Artist B", now - 30_000, 180_000);
+        s2.artwork_uri = Some("https://example.com/b.jpg".into());
+        db.record_completed_session(&s2, "pc-1").unwrap();
+
+        let cal = db.get_activity_calendar(7, now).unwrap();
+        assert_eq!(cal.len(), 1);
+        assert_eq!(cal[0].play_count, 2);
+        assert_eq!(cal[0].total_listened_ms, 300_000);
+        assert_eq!(cal[0].artwork_uri.as_deref(), Some("https://example.com/b.jpg"));
+
+        let day_listens = db.get_day_listens(&cal[0].date_ymd).unwrap();
+        assert_eq!(day_listens.len(), 2);
+        assert_eq!(day_listens[0].title, "Track B");
+    }
+
+    #[test]
+    fn entity_drilldown_and_quick_search_and_insights() {
+        let dir = TempDir::new().unwrap();
+        let db = Database::open(dir.path().join("collecto.db"), dir.path().join("artwork")).unwrap();
+
+        let now = Database::now_epoch_ms();
+        let mut t1 = sample_session("Aerodynamic", "Daft Punk", now - 60_000, 180_000);
+        t1.album = "Discovery".into();
+        t1.track_number = Some(1);
+        t1.album_track_count = Some(2);
+        db.record_completed_session(&t1, "pc-1").unwrap();
+
+        let mut t2 = sample_session("Digital Love", "Daft Punk", now - 30_000, 190_000);
+        t2.album = "Discovery".into();
+        t2.track_number = Some(2);
+        t2.album_track_count = Some(2);
+        db.record_completed_session(&t2, "pc-1").unwrap();
+
+        let album_dd = db
+            .get_entity_drilldown(
+                EntityKind::Album,
+                "Discovery",
+                Some("Daft Punk"),
+                StatsTimeframe::AllTime,
+                now,
+            )
+            .unwrap();
+        assert_eq!(album_dd.play_count, 2);
+        assert_eq!(album_dd.total_listened_ms, 370_000);
+        assert_eq!(album_dd.completion_pct, Some(100.0));
+        assert!(album_dd.front_to_back_completed);
+        assert_eq!(album_dd.sub_items.len(), 2);
+        assert_eq!(album_dd.recent_plays.len(), 2);
+
+        let artist_dd = db
+            .get_entity_drilldown(
+                EntityKind::Artist,
+                "Daft Punk",
+                None,
+                StatsTimeframe::AllTime,
+                now,
+            )
+            .unwrap();
+        assert_eq!(artist_dd.play_count, 2);
+        assert_eq!(artist_dd.sub_items.len(), 2);
+
+        let hits = db.search_library_quick("daft", 10).unwrap();
+        assert!(hits.iter().any(|h| h.kind == "ARTIST" && h.name == "Daft Punk"));
+        assert!(hits.iter().any(|h| h.kind == "TRACK" && h.name == "Aerodynamic"));
+
+        let insight_events = db.load_insight_events(None).unwrap();
+        assert_eq!(insight_events.len(), 2);
+    }
+
+    #[test]
+    fn import_spotify_extended_json_skips_invalid_and_is_idempotent() {
+        let dir = TempDir::new().unwrap();
+        let db = Database::open(dir.path().join("collecto.db"), dir.path().join("artwork")).unwrap();
+
+        let json = r#"[
+            {
+                "ts": "2024-05-01T12:00:00Z",
+                "ms_played": 210000,
+                "master_metadata_track_name": "Instant Crush",
+                "master_metadata_album_artist_name": "Daft Punk",
+                "master_metadata_album_album_name": "Random Access Memories",
+                "episode_name": null,
+                "skipped": false
+            },
+            {
+                "ts": "2024-05-01T12:05:00Z",
+                "ms_played": 500,
+                "master_metadata_track_name": "Too Short",
+                "master_metadata_album_artist_name": "Daft Punk"
+            },
+            {
+                "ts": "2024-05-01T12:10:00Z",
+                "ms_played": 600000,
+                "master_metadata_track_name": null,
+                "episode_name": "Some Podcast Episode"
+            }
+        ]"#;
+
+        let res1 = db.import_spotify_extended_json(json).unwrap();
+        assert_eq!(res1.imported_count, 1);
+
+        // Re-importing the exact same file must not duplicate
+        let res2 = db.import_spotify_extended_json(json).unwrap();
+        assert_eq!(res2.imported_count, 0);
+        assert_eq!(db.get_recent_listens(10).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn import_lastfm_export_csv_and_json_idempotent() {
+        let dir = TempDir::new().unwrap();
+        let db = Database::open(dir.path().join("collecto.db"), dir.path().join("artwork")).unwrap();
+
+        let csv = "uts,utc_time,artist,artist_mbid,album,album_mbid,track,track_mbid\n\
+                   1714564800,01 May 2024 12:00,Radiohead,,OK Computer,,Paranoid Android,\n";
+        let res_csv = db.import_lastfm_export(csv, "scrobbles.csv").unwrap();
+        assert_eq!(res_csv.imported_count, 1);
+        let res_csv_dup = db.import_lastfm_export(csv, "scrobbles.csv").unwrap();
+        assert_eq!(res_csv_dup.imported_count, 0);
+
+        let json = r##"[
+            {
+                "artist": { "#text": "Radiohead" },
+                "name": "Karma Police",
+                "album": { "#text": "OK Computer" },
+                "date": { "uts": "1714565400" }
+            }
+        ]"##;
+        let res_json = db.import_lastfm_export(json, "recenttracks.json").unwrap();
+        assert_eq!(res_json.imported_count, 1);
+        assert_eq!(db.get_recent_listens(10).unwrap().len(), 2);
     }
 }

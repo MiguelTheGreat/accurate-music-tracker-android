@@ -1,4 +1,5 @@
 pub mod controller;
+pub mod win_browser_site;
 pub mod win_smtc;
 
 use crate::domain::session_engine::PlaybackStatus;
@@ -45,6 +46,12 @@ pub struct SessionSnapshot {
     pub thumbnail_hash: Option<String>,
     pub artwork_path: Option<String>,
     pub last_position_update_ms: i64,
+    #[serde(default)]
+    pub playback_type: Option<String>,
+    #[serde(default)]
+    pub browser_site_domain: Option<String>,
+    #[serde(default)]
+    pub browser_site_name: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -123,6 +130,7 @@ impl SessionDeduplicator {
                 && prev.playback_status == snapshot.playback_status
                 && prev.duration_ms == snapshot.duration_ms
                 && prev.thumbnail_hash == snapshot.thumbnail_hash
+                && prev.browser_site_domain == snapshot.browser_site_domain
                 && (prev.playback_speed - snapshot.playback_speed).abs() < f32::EPSILON
                 && (prev.position_ms - snapshot.position_ms).abs() <= POSITION_TOLERANCE_MS;
             if same {
@@ -160,6 +168,9 @@ mod tests {
             thumbnail_hash: Some("abcdef0123456789".into()),
             artwork_path: None,
             last_position_update_ms: 1000,
+            playback_type: None,
+            browser_site_domain: None,
+            browser_site_name: None,
         }
     }
 

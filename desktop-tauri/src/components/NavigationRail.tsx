@@ -1,31 +1,44 @@
 import React from "react";
-import { Home, BarChart3, RefreshCw, Settings, type LucideIcon } from "lucide-react";
+import {
+  Home,
+  Library,
+  BarChart3,
+  RefreshCw,
+  Settings,
+  type LucideIcon,
+} from "lucide-react";
 import { BrandIcon } from "./BrandIcon";
 
-export type NavTab = "home" | "stats" | "sync" | "settings";
+export type NavTab = "home" | "archive" | "stats" | "sync" | "settings";
+
+export interface NavItem {
+  id: NavTab;
+  label: string;
+  icon: LucideIcon;
+}
+
+export const NAV_ITEMS: NavItem[] = [
+  { id: "home", label: "Home", icon: Home },
+  { id: "archive", label: "Archive", icon: Library },
+  { id: "stats", label: "Stats", icon: BarChart3 },
+  { id: "sync", label: "Sync", icon: RefreshCw },
+  { id: "settings", label: "Settings", icon: Settings },
+];
 
 interface NavigationRailProps {
   activeTab: NavTab;
   onSelect: (tab: NavTab) => void;
 }
 
-const NAV_ITEMS: { id: NavTab; label: string; icon: LucideIcon }[] = [
-  { id: "home", label: "Home", icon: Home },
-  { id: "stats", label: "Stats", icon: BarChart3 },
-  { id: "sync", label: "Sync", icon: RefreshCw },
-  { id: "settings", label: "Settings", icon: Settings },
-];
-
 export const NavigationRail: React.FC<NavigationRailProps> = ({ activeTab, onSelect }) => {
   const activeIndex = Math.max(
     0,
     NAV_ITEMS.findIndex((item) => item.id === activeTab)
   );
-  // Each button is 58px tall + 8px gap = 66px step
   const indicatorOffset = activeIndex * 66;
 
   return (
-    <aside className="nav-rail lg-regular" aria-label="Main navigation">
+    <aside className="nav-rail" aria-label="Main navigation">
       <div className="nav-rail-top">
         <BrandIcon size={44} />
 
@@ -54,7 +67,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({ activeTab, onSel
         </nav>
       </div>
 
-      <span className="nav-version">v1.0</span>
+      <span className="nav-version tabular-nums tnum">v5.5</span>
     </aside>
   );
 };

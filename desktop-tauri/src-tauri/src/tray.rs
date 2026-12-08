@@ -3,6 +3,7 @@
 
 pub const TRAY_ID: &str = "collecto-tray";
 pub const MENU_OPEN_ID: &str = "tray_open";
+pub const MENU_TOGGLE_MINI_ID: &str = "tray_toggle_mini";
 pub const MENU_TOGGLE_PAUSE_ID: &str = "tray_toggle_pause";
 pub const MENU_SYNC_NOW_ID: &str = "tray_sync_now";
 pub const MENU_QUIT_ID: &str = "tray_quit";
@@ -39,7 +40,10 @@ pub fn pause_toggle_label(is_paused_by_user: bool) -> &'static str {
 #[cfg(feature = "tauri-app")]
 pub mod tauri_tray {
     use super::*;
-    use crate::ipc::{emit_library_updated, emit_sync_status, emit_tracking_state, AppCore};
+    use crate::ipc::{
+        emit_library_updated, emit_prefs_updated, emit_sync_status, emit_tracking_state, AppCore,
+    };
+    use crate::mini_window;
     use std::sync::Arc;
     use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -91,6 +95,14 @@ pub mod tauri_tray {
         let snap = core.cmd_get_tracking_snapshot();
         let open_item = MenuItem::with_id(app, MENU_OPEN_ID, "Open Collecto", true, None::<&str>)
             .map_err(|e| e.to_string())?;
+        let mini_item = MenuItem::with_id(
+            app,
+            MENU_TOGGLE_MINI_ID,
+            "Toggle Mini-Player",
+            true,
+            None::<&str>,
+        )
+        .map_err(|e| e.to_string())?;
         let pause_item = MenuItem::with_id(
             app,
             MENU_TOGGLE_PAUSE_ID,
@@ -105,8 +117,18 @@ pub mod tauri_tray {
         let quit_item = MenuItem::with_id(app, MENU_QUIT_ID, "Quit", true, None::<&str>)
             .map_err(|e| e.to_string())?;
 
-        let menu = Menu::with_items(app, &[&open_item, &pause_item, &sync_item, &sep, &quit_item])
-            .map_err(|e| e.to_string())?;
+        let menu = Menu::with_items(
+            app,
+            &[
+                &open_item,
+                &mini_item,
+                &pause_item,
+                &sync_item,
+                &sep,
+                &quit_item,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
 
         let pause_item_clone = pause_item.clone();
         let core_menu = Arc::clone(&core);
@@ -122,6 +144,27 @@ pub mod tauri_tray {
             .on_menu_event(move |app, event| match event.id.as_ref() {
                 MENU_OPEN_ID => {
                     let _ = open_or_recreate_main_window(app);
+                }
+                MENU_TOGGLE_MINI_ID => {
+                    let is_open = app
+                        .get_webview_window(mini_window::MINI_WINDOW_LABEL)
+                        .is_some();
+                    let next_enabled = !is_open;
+                    let updated = core_menu.prefs.update(|p| {
+                        p.mini_widget_enabled = next_enabled;
+                    });
+                    if next_enabled {
+                        let prefs = updated.unwrap_or_else(|_| core_menu.prefs.get());
+                        let _ = mini_window::open_mini_player(
+                            app,
+                            prefs.mini_player_mode,
+                            prefs.mini_widget_x,
+                            prefs.mini_widget_y,
+                        );
+                    } else {
+                        mini_window::close_mini_player(app);
+                    }
+                    emit_prefs_updated(app, &core_menu);
                 }
                 MENU_TOGGLE_PAUSE_ID => {
                     let currently_paused = core_menu.cmd_get_tracking_snapshot().is_paused_by_user;

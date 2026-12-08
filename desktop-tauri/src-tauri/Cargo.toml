@@ -1,6 +1,6 @@
 [package]
 name = "collecto-desktop"
-version = "1.0.0"
+version = "5.5.0"
 edition = "2021"
 description = "Collecto PC — Pure Rust + Tauri v2 Music Listening Tracker"
 
@@ -45,9 +45,14 @@ tauri-plugin-dialog = { version = "2", optional = true }
 windows = { version = "0.58", features = [
     "Foundation",
     "Foundation_Collections",
+    "Media",
     "Media_Control",
     "Storage_Streams",
+    "Win32_Foundation",
     "Win32_System_Com",
+    "Win32_System_Threading",
+    "Win32_UI_Accessibility",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [build-dependencies]

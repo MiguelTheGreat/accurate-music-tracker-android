@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  argbToCssHex,
+  getDayListens,
+  getEntityDrilldown,
   getPreferences,
   getRecentAlbums,
   getRecentListens,
@@ -8,13 +9,19 @@ import {
   getSyncStatus,
   getTodaySummary,
   getTrackingSnapshot,
-  hexToRgbTuple,
+  normalizeArtworkSrc,
   onLibraryUpdated,
+  onPreferencesUpdated,
   onSyncStatusChanged,
   onTrackingStateChanged,
+  setAllowedBrowserSites,
+  syncNow,
+  toggleMiniPlayer,
   updatePreferences,
   type AlbumSummary,
   type DesktopPreferences,
+  type EntityDrilldown,
+  type EntityType,
   type RecentListenItem,
   type StatsPayload,
   type SummaryStats,
@@ -22,19 +29,34 @@ import {
   type Timeframe,
   type TrackingSnapshot,
 } from "./api/tauri";
-import { NavigationRail, type NavTab } from "./components/NavigationRail";
+import {
+  applyChromaticTheme,
+  extractPaletteFromArtwork,
+  type ExtractedPalette,
+} from "./theme/paletteEngine";
+import { type NavTab } from "./components/NavigationRail";
 import { TitleBar } from "./components/TitleBar";
+import { FloatingMiniDeck } from "./components/FloatingMiniDeck";
+import {
+  ContextualInspector,
+  type InspectorDayPayload,
+} from "./components/ContextualInspector";
+import { CommandPalette } from "./components/CommandPalette";
+import { AmbientStageOverlay } from "./components/AmbientStageOverlay";
+import { BrowserSitePickerModal } from "./components/BrowserSitePickerModal";
+import { ShareCardModal } from "./components/ShareCardModal";
 import { HomeScreen } from "./screens/HomeScreen";
-import { SettingsScreen } from "./screens/SettingsScreen";
+import { ArchiveScreen } from "./screens/ArchiveScreen";
 import { StatsScreen } from "./screens/StatsScreen";
 import { SyncScreen } from "./screens/SyncScreen";
+import { SettingsScreen } from "./screens/SettingsScreen";
 
 const DEFAULT_PREFS: DesktopPreferences = {
   deviceId: "",
   deviceName: "Collecto PC",
   sharedSecretBase64Url: "",
   themeMode: "DARK",
-  accentHex: 0xff0a84ff,
+  accentHex: 0xffc882ff,
   allowedApps: [],
   browserTrackingEnabled: false,
   startOnWindowsBoot: true,
@@ -43,6 +65,21 @@ const DEFAULT_PREFS: DesktopPreferences = {
   miniWidgetX: 0,
   miniWidgetY: 0,
   syncPort: 8765,
+  surfaceSkin: "SILK",
+  paletteId: "velvet-plum",
+  artworkAuraEnabled: true,
+  customHue: null,
+  typographyStyle: "EDITORIAL",
+  cornerStyle: "SOFT",
+  motionLevel: "EXPRESSIVE",
+  stageStyle: "GALLERY",
+  miniPlayerMode: "DOCKED",
+  miniPlayerOpacity: 0.92,
+  homeShelfOrder: ["stage", "kpis", "albums", "recent"],
+  hiddenHomeSections: [],
+  allowedBrowserSites: ["music.youtube.com", "open.spotify.com", "soundcloud.com"],
+  blockedBrowserSites: [],
+  browserSiteOnboardingSeen: false,
 };
 
 const DEFAULT_SNAPSHOT: TrackingSnapshot = {
@@ -76,6 +113,9 @@ const DEFAULT_STATS: StatsPayload = {
   topArtists: [],
   topAlbums: [],
   topGenres: [],
+  streak: { currentDays: 0, longestDays: 0, activeToday: false },
+  summaryDelta: { listenMsDeltaPct: 0, playsDeltaPct: 0, skipRateDeltaPct: 0 },
+  peakHour: null,
 };
 
 const DEFAULT_SYNC: SyncStatusPayload = {
@@ -98,6 +138,21 @@ export const App: React.FC = () => {
   const [timeframe, setTimeframe] = useState<Timeframe>("SEVEN_DAYS");
   const [stats, setStats] = useState<StatsPayload>(DEFAULT_STATS);
   const [syncStatus, setSyncStatus] = useState<SyncStatusPayload>(DEFAULT_SYNC);
+  const [extractedAura, setExtractedAura] = useState<ExtractedPalette | null>(null);
+
+  // Overlays & Modals
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [ambientStageOpen, setAmbientStageOpen] = useState(false);
+  const [sitePickerOpen, setSitePickerOpen] = useState(false);
+  const [miniPlayerOpen, setMiniPlayerOpen] = useState(false);
+  const [shareCardOpen, setShareCardOpen] = useState(false);
+  const [shareSpotlight, setShareSpotlight] = useState<EntityDrilldown | null>(null);
+
+  // Contextual Inspector state
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorLoading, setInspectorLoading] = useState(false);
+  const [inspectorDrilldown, setInspectorDrilldown] = useState<EntityDrilldown | null>(null);
+  const [inspectorDay, setInspectorDay] = useState<InspectorDayPayload | null>(null);
 
   const timeframeRef = useRef<Timeframe>(timeframe);
   timeframeRef.current = timeframe;
@@ -106,7 +161,7 @@ export const App: React.FC = () => {
     const activeTf = tf ?? timeframeRef.current;
     const [summaryRes, albumsRes, listensRes, statsRes] = await Promise.allSettled([
       getTodaySummary(),
-      getRecentAlbums(10),
+      getRecentAlbums(12),
       getRecentListens(30),
       getStats(activeTf),
     ]);
@@ -128,17 +183,19 @@ export const App: React.FC = () => {
     await refreshLibraryData();
   }, [refreshLibraryData]);
 
-  // Feature #18: Offline-First Immediate Local History Load on mount
   useEffect(() => {
     void refreshAll();
   }, [refreshAll]);
 
-  // Subscribe to Tauri backend events
+  // Subscribe to all 4 Tauri backend events
   useEffect(() => {
     let active = true;
     const unlisteners: (() => void)[] = [];
 
     Promise.all([
+      onPreferencesUpdated((nextPrefs) => {
+        if (active) setPrefs(nextPrefs);
+      }),
       onTrackingStateChanged((next) => {
         if (active) setSnapshot(next);
       }),
@@ -164,60 +221,82 @@ export const App: React.FC = () => {
     };
   }, [refreshLibraryData]);
 
-  // Apply theme & accent tokens to documentElement with zero-lag transition suppression
+  // Extract living artwork aura whenever artworkBase64 changes
   useEffect(() => {
-    const root = document.documentElement;
-    const accentHex = argbToCssHex(prefs.accentHex);
-    const rgbTuple = hexToRgbTuple(accentHex);
-    const [r, g, b] = rgbTuple.split(",").map((n) => Number(n.trim()) || 0);
-    // Relative luminance (sRGB) for auto-contrast ink on bright accents
-    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    const accentInk = luminance > 0.62 ? "#090C14" : "#FFFFFF";
-
-    let rafId: number | null = null;
-    const applyWithZeroLag = (fn: () => void) => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-      root.classList.add("theme-switching");
-      fn();
-      void root.offsetHeight;
-      rafId = requestAnimationFrame(() => {
-        root.classList.remove("theme-switching");
-        rafId = null;
-      });
-    };
-
-    const applyTheme = () => {
-      applyWithZeroLag(() => {
-        root.style.setProperty("--accent", accentHex);
-        root.style.setProperty("--accent-rgb", rgbTuple);
-        root.style.setProperty("--accent-ink", accentInk);
-        if (prefs.themeMode === "SYSTEM") {
-          const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-          root.setAttribute("data-theme", prefersDark ? "dark" : "light");
-        } else {
-          root.setAttribute("data-theme", prefs.themeMode.toLowerCase());
-        }
-      });
-    };
-
-    applyTheme();
-    if (prefs.themeMode === "SYSTEM") {
-      const mq = window.matchMedia("(prefers-color-scheme: dark)");
-      mq.addEventListener("change", applyTheme);
-      return () => {
-        mq.removeEventListener("change", applyTheme);
-        if (rafId !== null) cancelAnimationFrame(rafId);
-        root.classList.remove("theme-switching");
-      };
+    let active = true;
+    const src = normalizeArtworkSrc(snapshot.artworkBase64);
+    if (!src) {
+      setExtractedAura(null);
+      return;
     }
+    extractPaletteFromArtwork(src)
+      .then((pal) => {
+        if (active) setExtractedAura(pal);
+      })
+      .catch(() => {
+        if (active) setExtractedAura(null);
+      });
     return () => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      root.classList.remove("theme-switching");
+      active = false;
     };
-  }, [prefs.themeMode, prefs.accentHex]);
+  }, [snapshot.artworkBase64]);
+
+  // Apply Chromatic Gatefold theme whenever prefs or extractedAura updates
+  useEffect(() => {
+    applyChromaticTheme(prefs, extractedAura);
+    if (prefs.themeMode === "SYSTEM" && typeof window !== "undefined" && window.matchMedia) {
+      const mq = window.matchMedia("(prefers-color-scheme: light)");
+      const handler = () => applyChromaticTheme(prefs, extractedAura);
+      mq.addEventListener("change", handler);
+      return () => mq.removeEventListener("change", handler);
+    }
+  }, [prefs, extractedAura]);
+
+  const handleToggleMiniPlayer = useCallback(async () => {
+    try {
+      const open = await toggleMiniPlayer();
+      setMiniPlayerOpen(open);
+    } catch {
+      // Ignore outside Tauri runtime
+    }
+  }, []);
+
+  // Global keyboard shortcuts: Ctrl+K, Ctrl+M, F11, Esc
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        void handleToggleMiniPlayer();
+        return;
+      }
+      if (e.key === "F11") {
+        e.preventDefault();
+        setAmbientStageOpen((prev) => !prev);
+        return;
+      }
+      if (e.key === "Escape") {
+        if (commandPaletteOpen) setCommandPaletteOpen(false);
+        else if (ambientStageOpen) setAmbientStageOpen(false);
+        else if (shareCardOpen) setShareCardOpen(false);
+        else if (sitePickerOpen) setSitePickerOpen(false);
+        else if (inspectorOpen) setInspectorOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    commandPaletteOpen,
+    ambientStageOpen,
+    shareCardOpen,
+    sitePickerOpen,
+    inspectorOpen,
+    handleToggleMiniPlayer,
+  ]);
 
   const handleChangeTimeframe = useCallback(async (nextTf: Timeframe) => {
     setTimeframe(nextTf);
@@ -234,66 +313,210 @@ export const App: React.FC = () => {
     try {
       await updatePreferences(next);
     } catch {
-      // Revert on failure
       const current = await getPreferences().catch(() => null);
       if (current) setPrefs(current);
     }
   }, []);
 
-  const handlePointerMove = useCallback((e: React.PointerEvent<HTMLElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    e.currentTarget.style.setProperty("--lg-x", `${e.clientX - rect.left}px`);
-    e.currentTarget.style.setProperty("--lg-y", `${e.clientY - rect.top}px`);
+  const handleInspectEntity = useCallback(
+    async (entityType: EntityType, name: string, artist?: string | null) => {
+      setInspectorDay(null);
+      setInspectorDrilldown(null);
+      setInspectorOpen(true);
+      setInspectorLoading(true);
+      try {
+        const data = await getEntityDrilldown(entityType, name, artist ?? null);
+        setInspectorDrilldown(data);
+      } catch {
+        setInspectorDrilldown(null);
+      } finally {
+        setInspectorLoading(false);
+      }
+    },
+    []
+  );
+
+  const handleInspectDay = useCallback(async (dateIso: string) => {
+    setInspectorDrilldown(null);
+    setInspectorDay({ dateYmd: dateIso, listens: [] });
+    setInspectorOpen(true);
+    setInspectorLoading(true);
+    try {
+      const listens = await getDayListens(dateIso);
+      setInspectorDay({ dateYmd: dateIso, listens });
+    } catch {
+      setInspectorDay({ dateYmd: dateIso, listens: [] });
+    } finally {
+      setInspectorLoading(false);
+    }
   }, []);
+
+  const motionLevel = prefs.motionLevel ?? "EXPRESSIVE";
 
   return (
     <div className="app-shell">
-      <div className="ambient-aura-canvas" aria-hidden="true" />
-      <TitleBar trackingStatus={snapshot.status} />
+      <div className="chromatic-canvas" aria-hidden="true" />
 
-      <div className="workspace-body">
-        <NavigationRail activeTab={activeTab} onSelect={setActiveTab} />
+      <TitleBar
+        trackingStatus={snapshot.status}
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+        onToggleMiniPlayer={() => void handleToggleMiniPlayer()}
+        onOpenAmbientStage={() => setAmbientStageOpen(true)}
+        miniPlayerOpen={miniPlayerOpen}
+      />
 
-        <main className="main-content">
-          {activeTab === "home" && (
-            <HomeScreen
-              snapshot={snapshot}
-              todaySummary={todaySummary}
-              recentAlbums={recentAlbums}
-              recentListens={recentListens}
-              onPointerMove={handlePointerMove}
-              onRefresh={refreshAll}
-            />
-          )}
+      <main
+        className="main-content"
+        style={{
+          position: "relative",
+          zIndex: 1,
+          padding: "24px 32px 96px",
+          overflowY: "auto",
+          flex: 1,
+        }}
+      >
+        {activeTab === "home" && (
+          <HomeScreen
+            snapshot={snapshot}
+            todaySummary={todaySummary}
+            streak={stats.streak}
+            recentAlbums={recentAlbums}
+            recentListens={recentListens}
+            prefs={prefs}
+            onUpdatePrefs={handleUpdatePrefs}
+            onInspectEntity={(type, name, artist) => void handleInspectEntity(type, name, artist)}
+            onRefresh={() => void refreshAll()}
+          />
+        )}
 
-          {activeTab === "stats" && (
-            <StatsScreen
-              timeframe={timeframe}
-              stats={stats}
-              onChangeTimeframe={(tf) => void handleChangeTimeframe(tf)}
-            />
-          )}
+        {activeTab === "archive" && (
+          <ArchiveScreen
+            onInspectEntity={(type, name, artist) => void handleInspectEntity(type, name, artist)}
+          />
+        )}
 
-          {activeTab === "sync" && (
-            <SyncScreen
-              syncStatus={syncStatus}
-              onRefreshSync={() => {
-                getSyncStatus().then(setSyncStatus).catch(() => {});
-                void refreshLibraryData();
-              }}
-            />
-          )}
+        {activeTab === "stats" && (
+          <StatsScreen
+            timeframe={timeframe}
+            stats={stats}
+            motionLevel={motionLevel}
+            onChangeTimeframe={(tf) => void handleChangeTimeframe(tf)}
+            onInspectEntity={(type, name, artist) => void handleInspectEntity(type, name, artist)}
+            onInspectDay={(dateIso) => void handleInspectDay(dateIso)}
+            onOpenShareCard={() => {
+              setShareSpotlight(null);
+              setShareCardOpen(true);
+            }}
+          />
+        )}
 
-          {activeTab === "settings" && (
-            <SettingsScreen
-              prefs={prefs}
-              detectedSessions={snapshot.detectedSessions}
-              onUpdatePrefs={handleUpdatePrefs}
-              onRefreshAll={() => void refreshAll()}
-            />
-          )}
-        </main>
-      </div>
+        {activeTab === "sync" && (
+          <SyncScreen
+            syncStatus={syncStatus}
+            onRefreshSync={() => {
+              getSyncStatus().then(setSyncStatus).catch(() => {});
+              void refreshLibraryData();
+            }}
+          />
+        )}
+
+        {activeTab === "settings" && (
+          <SettingsScreen
+            prefs={prefs}
+            detectedSessions={snapshot.detectedSessions}
+            onUpdatePrefs={handleUpdatePrefs}
+            onOpenSitePicker={() => setSitePickerOpen(true)}
+            onRefreshAll={() => void refreshAll()}
+          />
+        )}
+      </main>
+
+      <FloatingMiniDeck
+        activeTab={activeTab}
+        snapshot={snapshot}
+        motionLevel={motionLevel}
+        onOpenHome={() => setActiveTab("home")}
+        onOpenAmbientStage={() => setAmbientStageOpen(true)}
+      />
+
+      <ContextualInspector
+        open={inspectorOpen}
+        loading={inspectorLoading}
+        drilldown={inspectorDrilldown}
+        dayPayload={inspectorDay}
+        motionLevel={motionLevel}
+        onClose={() => setInspectorOpen(false)}
+        onShareCard={(drill) => {
+          setShareSpotlight(drill);
+          setShareCardOpen(true);
+        }}
+        onSelectEntity={(type, name, artist) => void handleInspectEntity(type, name, artist)}
+      />
+
+      <CommandPalette
+        open={commandPaletteOpen}
+        motionLevel={motionLevel}
+        onClose={() => setCommandPaletteOpen(false)}
+        onNavigate={(tab) => setActiveTab(tab)}
+        onSelectEntity={(type, name, artist) => void handleInspectEntity(type, name, artist)}
+        onSwitchSkin={(skin) => void handleUpdatePrefs({ ...prefs, surfaceSkin: skin })}
+        onSwitchTheme={(theme) => void handleUpdatePrefs({ ...prefs, themeMode: theme })}
+        onToggleMiniPlayer={() => void handleToggleMiniPlayer()}
+        onOpenAmbientStage={() => setAmbientStageOpen(true)}
+        onSyncNow={() => {
+          syncNow()
+            .then(() => {
+              getSyncStatus().then(setSyncStatus).catch(() => {});
+              void refreshLibraryData();
+            })
+            .catch(() => {});
+        }}
+      />
+
+      <AmbientStageOverlay
+        open={ambientStageOpen}
+        snapshot={snapshot}
+        stageStyle={prefs.stageStyle ?? "GALLERY"}
+        motionLevel={motionLevel}
+        onClose={() => setAmbientStageOpen(false)}
+      />
+
+      <BrowserSitePickerModal
+        open={sitePickerOpen}
+        initialAllowedSites={prefs.allowedBrowserSites ?? []}
+        motionLevel={motionLevel}
+        onSaveSites={(domains) => {
+          void setAllowedBrowserSites(domains).then(() => {
+            void handleUpdatePrefs({
+              ...prefs,
+              browserTrackingEnabled: true,
+              allowedBrowserSites: domains,
+              browserSiteOnboardingSeen: true,
+            });
+          });
+          setSitePickerOpen(false);
+        }}
+        onDisableBrowserTracking={() => {
+          void handleUpdatePrefs({
+            ...prefs,
+            browserTrackingEnabled: false,
+            browserSiteOnboardingSeen: true,
+          });
+          setSitePickerOpen(false);
+        }}
+        onClose={() => setSitePickerOpen(false)}
+      />
+
+      <ShareCardModal
+        open={shareCardOpen}
+        motionLevel={motionLevel}
+        stats={stats}
+        timeframe={timeframe}
+        spotlight={shareSpotlight}
+        onClose={() => setShareCardOpen(false)}
+      />
     </div>
   );
 };

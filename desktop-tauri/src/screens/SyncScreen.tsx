@@ -29,7 +29,7 @@ export const SyncScreen: React.FC<SyncScreenProps> = ({ syncStatus, onRefreshSyn
     let active = true;
     const uri = syncStatus.qrUri || "collecto1://sync";
     QRCode.toDataURL(uri, {
-      width: 196,
+      width: 200,
       margin: 1,
       color: { dark: "#0A0C12", light: "#FFFFFF" },
     })
@@ -82,7 +82,10 @@ export const SyncScreen: React.FC<SyncScreenProps> = ({ syncStatus, onRefreshSyn
     setPairFeedback(null);
     try {
       const peer = await pairDevice(trimmedCode, manualHostPort.trim() || null);
-      setPairFeedback({ ok: true, msg: `Paired with ${peer.deviceName} (${peer.host}:${peer.port})` });
+      setPairFeedback({
+        ok: true,
+        msg: `Paired with ${peer.deviceName} (${peer.host}:${peer.port})`,
+      });
       setManualCode("");
       setManualHostPort("");
       onRefreshSync();
@@ -102,11 +105,18 @@ export const SyncScreen: React.FC<SyncScreenProps> = ({ syncStatus, onRefreshSyn
   };
 
   return (
-    <div className="screen-stack">
-      <div className="screen-header">
+    <div className="screen-stack" style={{ maxWidth: 1160, margin: "0 auto", width: "100%" }}>
+      <div
+        className="screen-header"
+        style={{ borderBottom: "1px solid var(--hairline)", paddingBottom: 18 }}
+      >
         <div>
-          <h1 className="screen-title">LAN Sync</h1>
-          <p className="screen-subtitle">{syncStatus.statusMessage}</p>
+          <h1 className="display-heading" style={{ fontSize: 30, margin: 0 }}>
+            LAN Sync
+          </h1>
+          <p className="screen-subtitle" style={{ marginTop: 4 }}>
+            {syncStatus.statusMessage}
+          </p>
         </div>
 
         <button
@@ -122,32 +132,66 @@ export const SyncScreen: React.FC<SyncScreenProps> = ({ syncStatus, onRefreshSyn
 
       {syncFeedback && <div className="toast-banner">{syncFeedback}</div>}
 
-      <div className="sync-grid">
-        {/* Live QR & Pasteable Code Card */}
-        <section className="lg-surface pairing-card">
-          <div className="qr-frame">
+      {/* 2-Column Open Editorial Canvas */}
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
+          gap: 32,
+          padding: "16px 0 24px",
+          borderBottom: "1px solid var(--hairline)",
+        }}
+      >
+        {/* Left: Live QR & Pasteable Code */}
+        <section style={{ display: "flex", gap: 22, alignItems: "flex-start", flexWrap: "wrap" }}>
+          <div
+            className="qr-frame"
+            style={{
+              background: "#FFFFFF",
+              padding: 10,
+              borderRadius: "var(--radius-md)",
+              border: "1px solid var(--hairline-strong)",
+              flexShrink: 0,
+            }}
+          >
             {qrDataUrl ? (
-              <img src={qrDataUrl} alt="Collecto LAN Sync QR Code" />
+              <img
+                src={qrDataUrl}
+                alt="Collecto LAN Sync QR Code"
+                style={{ width: 176, height: 176, display: "block" }}
+              />
             ) : (
               <span style={{ color: "#475569", fontSize: 12 }}>Generating QR…</span>
             )}
           </div>
 
-          <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ flex: 1, minWidth: 200, display: "flex", flexDirection: "column", gap: 12 }}>
             <div>
-              <span className={`status-pill ${syncStatus.isRunning ? "is-live" : ""}`}>
+              <span className={`status-pill tabular-nums ${syncStatus.isRunning ? "is-live" : ""}`}>
                 {syncStatus.isRunning ? <Wifi size={12} /> : <WifiOff size={12} />}
                 {syncStatus.isRunning
-                  ? `LIVE • ${syncStatus.localIp}:${syncStatus.boundPort}`
+                  ? `LIVE · ${syncStatus.localIp}:${syncStatus.boundPort}`
                   : "Offline"}
               </span>
             </div>
 
-            <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+            <div style={{ fontSize: 13, color: "var(--ink-secondary)", lineHeight: 1.5 }}>
               Scan this QR code from Collecto on Android, or copy the pairing code below.
             </div>
 
-            <div className="code-box">{syncStatus.pasteableCode}</div>
+            <div
+              className="code-box tabular-nums"
+              style={{
+                padding: "10px 12px",
+                borderRadius: "var(--radius-sm)",
+                border: "1px solid var(--hairline-strong)",
+                background: "rgba(var(--accent-rgb), 0.06)",
+                fontSize: 12.5,
+                wordBreak: "break-all",
+              }}
+            >
+              {syncStatus.pasteableCode}
+            </div>
 
             <div>
               <button type="button" className="btn" onClick={handleCopyCode}>
@@ -158,10 +202,26 @@ export const SyncScreen: React.FC<SyncScreenProps> = ({ syncStatus, onRefreshSyn
           </div>
         </section>
 
-        {/* Add Device Manually */}
-        <section className="lg-surface settings-card">
-          <h3 className="section-title">Add Device Manually</h3>
-          <form onSubmit={handlePairDevice} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {/* Right: Add Device Manually */}
+        <section
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 12,
+            borderLeft: "1px solid var(--hairline)",
+            paddingLeft: 28,
+          }}
+        >
+          <h3 className="section-title" style={{ margin: 0 }}>
+            Add Device Manually
+          </h3>
+          <p style={{ margin: 0, fontSize: 12.5, color: "var(--ink-secondary)" }}>
+            Pair directly with another Collecto instance on your local network.
+          </p>
+          <form
+            onSubmit={handlePairDevice}
+            style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 4 }}
+          >
             <input
               type="text"
               className="text-input"
@@ -176,10 +236,12 @@ export const SyncScreen: React.FC<SyncScreenProps> = ({ syncStatus, onRefreshSyn
               value={manualHostPort}
               onChange={(e) => setManualHostPort(e.target.value)}
             />
-            <button type="submit" className="btn btn-primary" disabled={isPairing}>
-              <Link2 size={15} />
-              {isPairing ? "Pairing…" : "Pair Device"}
-            </button>
+            <div>
+              <button type="submit" className="btn btn-primary" disabled={isPairing}>
+                <Link2 size={15} />
+                {isPairing ? "Pairing…" : "Pair Device"}
+              </button>
+            </div>
           </form>
 
           {pairFeedback && (
@@ -197,22 +259,26 @@ export const SyncScreen: React.FC<SyncScreenProps> = ({ syncStatus, onRefreshSyn
         </section>
       </div>
 
-      {/* Paired Devices List */}
-      <section className="lg-surface settings-card">
-        <h3 className="section-title">Paired Devices ({syncStatus.peers.length})</h3>
+      {/* Paired Devices List — Open Editorial Canvas */}
+      <section className="editorial-section" style={{ borderTop: "none", paddingTop: 12 }}>
+        <div className="section-header">
+          <h3 className="section-title">
+            Paired Devices (<span className="tabular-nums">{syncStatus.peers.length}</span>)
+          </h3>
+        </div>
 
         {syncStatus.peers.length === 0 ? (
-          <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
+          <div style={{ fontSize: 13.5, color: "var(--ink-secondary)", padding: "8px 0" }}>
             No paired devices yet. Scan the QR code above from your Android phone to start syncing.
           </div>
         ) : (
-          <div className="recent-list">
+          <div>
             {syncStatus.peers.map((peer) => (
-              <div key={peer.deviceId} className="recent-row" style={{ padding: "8px 4px" }}>
-                <div className="recent-info">
+              <div key={peer.deviceId} className="editorial-row">
+                <div className="recent-info" style={{ flex: 1 }}>
                   <div className="recent-title">{peer.deviceName}</div>
-                  <div className="recent-sub">
-                    {peer.host}:{peer.port} • Last synced: {formatShortTime(peer.lastSyncedAt)}
+                  <div className="recent-sub tabular-nums">
+                    {peer.host}:{peer.port} · Last synced: {formatShortTime(peer.lastSyncedAt)}
                   </div>
                 </div>
                 <button

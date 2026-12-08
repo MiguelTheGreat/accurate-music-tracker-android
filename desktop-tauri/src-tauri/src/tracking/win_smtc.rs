@@ -38,7 +38,9 @@ fn run_smtc_loop(
     event_tx: &Sender<MediaBridgeEvent>,
     cmd_rx: Receiver<MediaCommand>,
 ) -> Result<(), String> {
+    use crate::domain::browser_guard::{BrowserMediaGuard, MediaSourceCategory};
     use crate::domain::session_engine::PlaybackStatus;
+    use crate::tracking::win_browser_site::{self, ResolvedBrowserSite};
     use crate::tracking::{
         derive_session_id, short_sha256_hex, SessionDeduplicator, SessionSnapshot,
         MAX_THUMBNAIL_BYTES,
@@ -53,6 +55,7 @@ fn run_smtc_loop(
         GlobalSystemMediaTransportControlsSessionManager,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus,
     };
+    use windows::Media::MediaPlaybackType;
     use windows::Storage::Streams::{Buffer, InputStreamOptions};
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
@@ -118,6 +121,8 @@ fn run_smtc_loop(
         ),
     > = HashMap::new();
     let mut saved_hashes: HashSet<String> = HashSet::new();
+    let mut site_cache: HashMap<(String, String, String), Option<ResolvedBrowserSite>> =
+        HashMap::new();
 
     let map_status = |s: GlobalSystemMediaTransportControlsSessionPlaybackStatus| match s {
         GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing => PlaybackStatus::Playing,
@@ -252,6 +257,36 @@ fn run_smtc_loop(
                     .filter(|s| !s.trim().is_empty());
                 let track_number = props.TrackNumber().ok().filter(|&n| n > 0);
                 let album_track_count = props.AlbumTrackCount().ok().filter(|&n| n > 0);
+                let playback_type = props
+                    .PlaybackType()
+                    .ok()
+                    .and_then(|opt| opt.Value().ok())
+                    .and_then(|pt| match pt {
+                        MediaPlaybackType::Music => Some("Music".to_string()),
+                        MediaPlaybackType::Video => Some("Video".to_string()),
+                        MediaPlaybackType::Image => Some("Image".to_string()),
+                        _ => None,
+                    });
+
+                let (browser_site_domain, browser_site_name) =
+                    if BrowserMediaGuard::classify_source(&aumid).0 == MediaSourceCategory::Browser {
+                        let cache_key = (aumid.clone(), title.clone(), artist.clone());
+                        if site_cache.len() > 128 {
+                            site_cache.clear();
+                        }
+                        let resolved = site_cache
+                            .entry(cache_key)
+                            .or_insert_with(|| {
+                                win_browser_site::resolve_browser_site(&aumid, &title, &artist)
+                            })
+                            .clone();
+                        match resolved {
+                            Some(site) => (Some(site.domain), Some(site.display_name)),
+                            None => (None, None),
+                        }
+                    } else {
+                        (None, None)
+                    };
 
                 let (status, speed) = session
                     .GetPlaybackInfo()
@@ -313,6 +348,9 @@ fn run_smtc_loop(
                     thumbnail_hash,
                     artwork_path,
                     last_position_update_ms: now_ms,
+                    playback_type,
+                    browser_site_domain,
+                    browser_site_name,
                 };
 
                 if dedup.should_emit(&snap) {

@@ -74,6 +74,60 @@ pub enum DesktopThemeMode {
     Amoled,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SurfaceSkin {
+    #[default]
+    Silk,
+    Gouache,
+    SoftGlass,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TypographyStyle {
+    #[default]
+    Editorial,
+    Expressive,
+    Classic,
+    Humanist,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CornerStyle {
+    #[default]
+    Soft,
+    Rounded,
+    Crisp,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum MotionLevel {
+    #[default]
+    Expressive,
+    Subtle,
+    Reduced,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StageStyle {
+    #[default]
+    Gallery,
+    Vinyl,
+    Sleeve,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum MiniPlayerMode {
+    #[default]
+    Pill,
+    Sleeve,
+}
+
 fn default_device_id() -> String {
     format!("pc-{}", Uuid::new_v4())
 }
@@ -121,6 +175,30 @@ fn default_sync_port() -> u16 {
     8765
 }
 
+fn default_palette_id() -> String {
+    "velvet-plum".to_string()
+}
+
+fn default_artwork_aura_enabled() -> bool {
+    true
+}
+
+fn default_custom_hue() -> u16 {
+    262
+}
+
+fn default_mini_player_opacity() -> u8 {
+    96
+}
+
+fn default_home_shelf_order() -> Vec<String> {
+    vec![
+        "summary".to_string(),
+        "albums".to_string(),
+        "recent".to_string(),
+    ]
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DesktopPreferences {
@@ -137,6 +215,36 @@ pub struct DesktopPreferences {
     pub mini_widget_x: i32,
     pub mini_widget_y: i32,
     pub sync_port: u16,
+    #[serde(default)]
+    pub surface_skin: SurfaceSkin,
+    #[serde(default = "default_palette_id")]
+    pub palette_id: String,
+    #[serde(default = "default_artwork_aura_enabled")]
+    pub artwork_aura_enabled: bool,
+    #[serde(default = "default_custom_hue")]
+    pub custom_hue: u16,
+    #[serde(default)]
+    pub typography_style: TypographyStyle,
+    #[serde(default)]
+    pub corner_style: CornerStyle,
+    #[serde(default)]
+    pub motion_level: MotionLevel,
+    #[serde(default)]
+    pub stage_style: StageStyle,
+    #[serde(default)]
+    pub mini_player_mode: MiniPlayerMode,
+    #[serde(default = "default_mini_player_opacity")]
+    pub mini_player_opacity: u8,
+    #[serde(default = "default_home_shelf_order")]
+    pub home_shelf_order: Vec<String>,
+    #[serde(default)]
+    pub hidden_home_sections: BTreeSet<String>,
+    #[serde(default)]
+    pub allowed_browser_sites: BTreeSet<String>,
+    #[serde(default)]
+    pub blocked_browser_sites: BTreeSet<String>,
+    #[serde(default)]
+    pub browser_site_onboarding_seen: bool,
 }
 
 impl Default for DesktopPreferences {
@@ -155,6 +263,21 @@ impl Default for DesktopPreferences {
             mini_widget_x: default_mini_widget_pos(),
             mini_widget_y: default_mini_widget_pos(),
             sync_port: default_sync_port(),
+            surface_skin: SurfaceSkin::default(),
+            palette_id: default_palette_id(),
+            artwork_aura_enabled: default_artwork_aura_enabled(),
+            custom_hue: default_custom_hue(),
+            typography_style: TypographyStyle::default(),
+            corner_style: CornerStyle::default(),
+            motion_level: MotionLevel::default(),
+            stage_style: StageStyle::default(),
+            mini_player_mode: MiniPlayerMode::default(),
+            mini_player_opacity: default_mini_player_opacity(),
+            home_shelf_order: default_home_shelf_order(),
+            hidden_home_sections: BTreeSet::new(),
+            allowed_browser_sites: BTreeSet::new(),
+            blocked_browser_sites: BTreeSet::new(),
+            browser_site_onboarding_seen: false,
         }
     }
 }
@@ -268,6 +391,97 @@ impl PreferencesStore {
             .filter(|&p| p > 0)
         {
             rescued.sync_port = port;
+        }
+        if let Some(val) = map.get("surfaceSkin") {
+            if let Ok(skin) = serde_json::from_value::<SurfaceSkin>(val.clone()) {
+                rescued.surface_skin = skin;
+            }
+        }
+        if let Some(pid) = map.get("paletteId").and_then(|v| v.as_str()) {
+            let trimmed = pid.trim();
+            if !trimmed.is_empty() {
+                rescued.palette_id = trimmed.to_string();
+            }
+        }
+        if let Some(b) = map.get("artworkAuraEnabled").and_then(|v| v.as_bool()) {
+            rescued.artwork_aura_enabled = b;
+        }
+        if let Some(hue) = map
+            .get("customHue")
+            .and_then(|v| v.as_u64())
+            .and_then(|h| u16::try_from(h).ok())
+        {
+            rescued.custom_hue = hue;
+        }
+        if let Some(val) = map.get("typographyStyle") {
+            if let Ok(style) = serde_json::from_value::<TypographyStyle>(val.clone()) {
+                rescued.typography_style = style;
+            }
+        }
+        if let Some(val) = map.get("cornerStyle") {
+            if let Ok(style) = serde_json::from_value::<CornerStyle>(val.clone()) {
+                rescued.corner_style = style;
+            }
+        }
+        if let Some(val) = map.get("motionLevel") {
+            if let Ok(level) = serde_json::from_value::<MotionLevel>(val.clone()) {
+                rescued.motion_level = level;
+            }
+        }
+        if let Some(val) = map.get("stageStyle") {
+            if let Ok(style) = serde_json::from_value::<StageStyle>(val.clone()) {
+                rescued.stage_style = style;
+            }
+        }
+        if let Some(val) = map.get("miniPlayerMode") {
+            if let Ok(mode) = serde_json::from_value::<MiniPlayerMode>(val.clone()) {
+                rescued.mini_player_mode = mode;
+            }
+        }
+        if let Some(opacity) = map
+            .get("miniPlayerOpacity")
+            .and_then(|v| v.as_u64())
+            .and_then(|o| u8::try_from(o).ok())
+        {
+            rescued.mini_player_opacity = opacity;
+        }
+        if let Some(arr) = map.get("homeShelfOrder").and_then(|v| v.as_array()) {
+            let order: Vec<String> = arr
+                .iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if !order.is_empty() {
+                rescued.home_shelf_order = order;
+            }
+        }
+        if let Some(arr) = map.get("hiddenHomeSections").and_then(|v| v.as_array()) {
+            rescued.hidden_home_sections = arr
+                .iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+        }
+        if let Some(arr) = map.get("allowedBrowserSites").and_then(|v| v.as_array()) {
+            rescued.allowed_browser_sites = arr
+                .iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.trim().to_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect();
+        }
+        if let Some(arr) = map.get("blockedBrowserSites").and_then(|v| v.as_array()) {
+            rescued.blocked_browser_sites = arr
+                .iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.trim().to_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect();
+        }
+        if let Some(b) = map.get("browserSiteOnboardingSeen").and_then(|v| v.as_bool()) {
+            rescued.browser_site_onboarding_seen = b;
         }
 
         rescued
@@ -401,5 +615,50 @@ mod tests {
         assert!(!p.minimize_to_tray);
         assert_eq!(p.sync_port, 9001);
         assert!(prefs_path.with_extension("json.bak").exists());
+    }
+
+    #[test]
+    fn loads_v5_0_legacy_prefs_with_v5_5_defaults() {
+        let dir = TempDir::new().unwrap();
+        let prefs_path = dir.path().join("prefs.json");
+        let secret = generate_shared_secret_base64_url();
+        let v5_0_json = format!(
+            r#"{{
+  "deviceId": "pc-v50-legacy-999",
+  "deviceName": "Workstation",
+  "sharedSecretBase64Url": "{secret}",
+  "themeMode": "DARK",
+  "accentHex": 4278879487,
+  "allowedApps": ["Spotify.exe"],
+  "browserTrackingEnabled": false,
+  "startOnWindowsBoot": true,
+  "minimizeToTray": true,
+  "miniWidgetEnabled": false,
+  "miniWidgetX": 120,
+  "miniWidgetY": 120,
+  "syncPort": 8765
+}}"#
+        );
+        fs::write(&prefs_path, v5_0_json).unwrap();
+
+        let store = PreferencesStore::load_or_create(prefs_path).unwrap();
+        let p = store.get();
+        assert_eq!(p.device_id, "pc-v50-legacy-999");
+        assert_eq!(p.shared_secret_base64_url, secret);
+        assert_eq!(p.surface_skin, SurfaceSkin::Silk);
+        assert_eq!(p.palette_id, "velvet-plum");
+        assert!(p.artwork_aura_enabled);
+        assert_eq!(p.custom_hue, 262);
+        assert_eq!(p.typography_style, TypographyStyle::Editorial);
+        assert_eq!(p.corner_style, CornerStyle::Soft);
+        assert_eq!(p.motion_level, MotionLevel::Expressive);
+        assert_eq!(p.stage_style, StageStyle::Gallery);
+        assert_eq!(p.mini_player_mode, MiniPlayerMode::Pill);
+        assert_eq!(p.mini_player_opacity, 96);
+        assert_eq!(p.home_shelf_order, vec!["summary", "albums", "recent"]);
+        assert!(p.hidden_home_sections.is_empty());
+        assert!(p.allowed_browser_sites.is_empty());
+        assert!(p.blocked_browser_sites.is_empty());
+        assert!(!p.browser_site_onboarding_seen);
     }
 }

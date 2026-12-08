@@ -3,12 +3,17 @@
 //! and portable unit tests.
 
 use crate::db::database::{
-    AlbumSummary, CleanLibraryResult, Database, ImportResult, ListeningSummary, RankedItem,
-    RecentListenItem, StatsTimeframe, SyncPeerRecord,
+    AlbumSummary, ArchiveFilter, CleanLibraryResult, Database, EntityKind, ImportResult,
+    ListeningSummary, RankedItem, RecentListenItem, StatsTimeframe, SyncPeerRecord,
 };
-use crate::db::preferences::{DesktopPaths, DesktopPreferences, PreferencesStore};
+use crate::db::preferences::{
+    DesktopPaths, DesktopPreferences, MiniPlayerMode, PreferencesStore,
+};
 use crate::domain::browser_guard::BrowserMediaGuard;
 use crate::domain::session_engine::SystemTrackerClock;
+use crate::domain::stats::{
+    DiscoveryTag, ListeningInsightsCalculator, ACTIVE_DAY_MIN_LISTENED_MS,
+};
 use crate::startup;
 use crate::sync::client::LanSyncClient;
 use crate::sync::mdns::detect_local_ipv4;
@@ -17,7 +22,9 @@ use crate::sync::server::LanSyncServer;
 use crate::tracking::{MediaCommand, TrackingController};
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
+use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -26,6 +33,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const EVENT_TRACKING_STATE_CHANGED: &str = "tracking://state-changed";
 pub const EVENT_SYNC_STATUS_CHANGED: &str = "sync://status-changed";
 pub const EVENT_LIBRARY_UPDATED: &str = "library://updated";
+pub const EVENT_PREFS_UPDATED: &str = "preferences://updated";
 
 fn now_epoch_ms() -> i64 {
     SystemTime::now()
@@ -104,6 +112,8 @@ pub struct SuggestedAppDto {
     pub friendly_name: String,
     pub reason: Option<String>,
     pub sample_title: Option<String>,
+    pub site_domain: Option<String>,
+    pub site_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +126,8 @@ pub struct DetectedSessionDto {
     pub reason: String,
     pub current_title: Option<String>,
     pub current_artist: Option<String>,
+    pub site_domain: Option<String>,
+    pub site_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -159,6 +171,22 @@ impl From<ListeningSummary> for SummaryStatsDto {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ListeningStreakDto {
+    pub current_days: i32,
+    pub longest_days: i32,
+    pub active_today: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SummaryDeltaDto {
+    pub listen_ms_delta_pct: f64,
+    pub plays_delta_pct: f64,
+    pub skip_rate_delta_pct: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AlbumSummaryDto {
     pub album: String,
     pub artist: String,
@@ -195,15 +223,28 @@ pub struct RecentListenItemDto {
     pub source_app_name: Option<String>,
     pub played_at: i64,
     pub artwork_base64: Option<String>,
+    pub origin_device_id: Option<String>,
+    pub is_local_device: bool,
 }
 
-impl From<RecentListenItem> for RecentListenItemDto {
-    fn from(r: RecentListenItem) -> Self {
+impl RecentListenItemDto {
+    pub fn from_item(
+        r: RecentListenItem,
+        local_device_id: &str,
+        artwork_cache_dir: Option<&Path>,
+    ) -> Self {
         let friendly = if r.source_package.trim().is_empty() {
             None
         } else {
             Some(BrowserMediaGuard::friendly_fallback_name(&r.source_package))
         };
+        let origin = if r.origin_device_id.trim().is_empty() {
+            None
+        } else {
+            Some(r.origin_device_id.clone())
+        };
+        let is_local_device = !local_device_id.is_empty()
+            && origin.as_deref() == Some(local_device_id);
         Self {
             id: r.event_id,
             title: r.title,
@@ -215,8 +256,16 @@ impl From<RecentListenItem> for RecentListenItemDto {
             source_app: r.source_package,
             source_app_name: friendly,
             played_at: r.started_at_epoch,
-            artwork_base64: load_artwork_base64(r.artwork_uri.as_deref(), None),
+            artwork_base64: load_artwork_base64(r.artwork_uri.as_deref(), artwork_cache_dir),
+            origin_device_id: origin,
+            is_local_device,
         }
+    }
+}
+
+impl From<RecentListenItem> for RecentListenItemDto {
+    fn from(r: RecentListenItem) -> Self {
+        Self::from_item(r, "", None)
     }
 }
 
@@ -228,6 +277,8 @@ pub struct RankedStatItemDto {
     pub play_count: i64,
     pub total_listen_ms: i64,
     pub artwork_base64: Option<String>,
+    pub rank_delta: Option<i32>,
+    pub discovery_tag: Option<String>,
 }
 
 impl From<RankedItem> for RankedStatItemDto {
@@ -243,6 +294,8 @@ impl From<RankedItem> for RankedStatItemDto {
             play_count: item.play_count,
             total_listen_ms: item.total_listened_ms,
             artwork_base64: load_artwork_base64(item.artwork_uri.as_deref(), None),
+            rank_delta: None,
+            discovery_tag: None,
         }
     }
 }
@@ -256,6 +309,67 @@ pub struct StatsPayloadDto {
     pub top_artists: Vec<RankedStatItemDto>,
     pub top_albums: Vec<RankedStatItemDto>,
     pub top_genres: Vec<RankedStatItemDto>,
+    pub streak: Option<ListeningStreakDto>,
+    pub summary_delta: Option<SummaryDeltaDto>,
+    pub peak_hour: Option<usize>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ArchiveQueryDto {
+    pub search: Option<String>,
+    pub source_app: Option<String>,
+    pub skipped_only: Option<bool>,
+    pub completed_only: Option<bool>,
+    pub from_epoch_ms: Option<i64>,
+    pub to_epoch_ms: Option<i64>,
+    pub limit: Option<u32>,
+    pub offset: Option<u32>,
+    pub device_filter: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArchivePageDto {
+    pub items: Vec<RecentListenItemDto>,
+    pub total_count: i64,
+    pub has_more: bool,
+    pub available_sources: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarDaySummaryDto {
+    pub date_iso: String,
+    pub play_count: i64,
+    pub total_listen_ms: i64,
+    pub artwork_base64: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EntityDrilldownDto {
+    pub entity_type: EntityKind,
+    pub name: String,
+    pub subtitle: Option<String>,
+    pub artwork_base64: Option<String>,
+    pub total_plays: i64,
+    pub total_listen_ms: i64,
+    pub skip_rate: f64,
+    pub first_played_at: Option<i64>,
+    pub last_played_at: Option<i64>,
+    pub top_tracks: Vec<RankedStatItemDto>,
+    pub recent_listens: Vec<RecentListenItemDto>,
+    pub completion_pct: Option<f64>,
+    pub front_to_back_completed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickSearchResultDto {
+    pub tracks: Vec<RankedStatItemDto>,
+    pub artists: Vec<RankedStatItemDto>,
+    pub albums: Vec<RankedStatItemDto>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -524,6 +638,8 @@ impl AppCore {
                 } else {
                     Some(s.sample_title)
                 },
+                site_domain: s.site_domain,
+                site_name: s.site_name,
             })
             .collect();
 
@@ -535,7 +651,11 @@ impl AppCore {
                 friendly_name: d.friendly_name,
                 is_playing: d.is_playing,
                 is_tracked: d.is_allowed,
-                reason: format!("{:?}", d.category),
+                reason: if d.decision_reason.trim().is_empty() {
+                    format!("{:?}", d.category)
+                } else {
+                    d.decision_reason
+                },
                 current_title: if d.title.trim().is_empty() {
                     None
                 } else {
@@ -546,6 +666,8 @@ impl AppCore {
                 } else {
                     Some(d.artist)
                 },
+                site_domain: d.site_domain,
+                site_name: d.site_name,
             })
             .collect();
 
@@ -619,11 +741,21 @@ impl AppCore {
     }
 
     pub fn cmd_get_recent_listens(&self, limit: u32) -> Result<Vec<RecentListenItemDto>, String> {
+        let local_device_id = self.prefs.get().device_id;
         let listens = self
             .db
             .get_recent_listens(limit.max(1))
             .map_err(|e| format!("Failed to load recent listens: {e}"))?;
-        Ok(listens.into_iter().map(Into::into).collect())
+        Ok(listens
+            .into_iter()
+            .map(|r| {
+                RecentListenItemDto::from_item(
+                    r,
+                    &local_device_id,
+                    Some(self.paths.artwork_cache_dir.as_path()),
+                )
+            })
+            .collect())
     }
 
     pub fn cmd_get_stats(&self, timeframe: StatsTimeframe) -> Result<StatsPayloadDto, String> {
@@ -636,30 +768,197 @@ impl AppCore {
             .db
             .get_hourly_rhythm(timeframe, now)
             .map_err(|e| format!("Failed to load hourly rhythm: {e}"))?;
-        let top_tracks = self
+        let top_tracks_raw = self
             .db
             .get_top_tracks(timeframe, now, 30)
             .map_err(|e| format!("Failed to load top tracks: {e}"))?;
-        let top_artists = self
+        let top_artists_raw = self
             .db
             .get_top_artists(timeframe, now, 30)
             .map_err(|e| format!("Failed to load top artists: {e}"))?;
-        let top_albums = self
+        let top_albums_raw = self
             .db
             .get_top_albums(timeframe, now, 30)
             .map_err(|e| format!("Failed to load top albums: {e}"))?;
-        let top_genres = self
+        let top_genres_raw = self
             .db
             .get_top_genres(timeframe, now, 20)
             .map_err(|e| format!("Failed to load top genres: {e}"))?;
 
+        let peak_hour = hourly_rhythm
+            .iter()
+            .enumerate()
+            .filter(|(_, &ms)| ms > 0)
+            .max_by_key(|(_, &ms)| ms)
+            .map(|(h, _)| h);
+
+        let all_events = self.db.load_insight_events(None).unwrap_or_default();
+
+        // Compute streak + active_today
+        let streak_raw = ListeningInsightsCalculator::compute_streak(&all_events, now, &Local);
+        let today_date = DateTime::from_timestamp_millis(now).map(|dt| dt.with_timezone(&Local).date_naive());
+        let mut today_ms = 0i64;
+        let mut today_non_skipped = 0i32;
+        if let Some(today) = today_date {
+            for ev in &all_events {
+                if let Some(d) = DateTime::from_timestamp_millis(ev.started_at_epoch)
+                    .map(|dt| dt.with_timezone(&Local).date_naive())
+                {
+                    if d == today {
+                        today_ms += ev.actual_listened_ms.max(0);
+                        if !ev.was_skipped {
+                            today_non_skipped += 1;
+                        }
+                    }
+                }
+            }
+        }
+        let streak = Some(ListeningStreakDto {
+            current_days: streak_raw.current_streak_days,
+            longest_days: streak_raw.longest_streak_days,
+            active_today: today_ms >= ACTIVE_DAY_MIN_LISTENED_MS || today_non_skipped >= 1,
+        });
+
+        // Compute summary_delta for bounded timeframes
+        let window_start = timeframe.start_epoch_ms(now);
+        let summary_delta = if timeframe == StatsTimeframe::AllTime {
+            None
+        } else {
+            let window_len = (now - window_start).max(1);
+            let prev_start = window_start - window_len;
+            let mut prev_ms = 0i64;
+            let mut prev_plays = 0i64;
+            let mut prev_skipped = 0i64;
+            for ev in &all_events {
+                if ev.started_at_epoch >= prev_start && ev.started_at_epoch < window_start {
+                    prev_ms += ev.actual_listened_ms.max(0);
+                    if ev.was_skipped {
+                        prev_skipped += 1;
+                    } else {
+                        prev_plays += 1;
+                    }
+                }
+            }
+            let listen_ms_delta_pct = if prev_ms > 0 {
+                ((summary.total_listened_ms - prev_ms) as f64 / prev_ms as f64) * 100.0
+            } else {
+                0.0
+            };
+            let plays_delta_pct = if prev_plays > 0 {
+                ((summary.play_count - prev_plays) as f64 / prev_plays as f64) * 100.0
+            } else {
+                0.0
+            };
+            let prev_total = prev_plays + prev_skipped;
+            let prev_skip_rate = if prev_total > 0 {
+                prev_skipped as f64 / prev_total as f64
+            } else {
+                0.0
+            };
+            let skip_rate_delta_pct = (summary.skip_rate - prev_skip_rate) * 100.0;
+            Some(SummaryDeltaDto {
+                listen_ms_delta_pct,
+                plays_delta_pct,
+                skip_rate_delta_pct,
+            })
+        };
+
+        // Helper for discovery tags (artist-level)
+        let seven_days_ago = now - 7 * 24 * 3_600_000i64;
+        let mut artist_stats: HashMap<String, (i64, i64, i64)> = HashMap::new(); // (plays_7d, total_plays, first_seen)
+        for ev in &all_events {
+            if ev.was_skipped {
+                continue;
+            }
+            let key = ev.normalized_artist.to_lowercase();
+            let entry = artist_stats
+                .entry(key)
+                .or_insert((0, 0, ev.started_at_epoch));
+            if ev.started_at_epoch >= seven_days_ago {
+                entry.0 += 1;
+            }
+            entry.1 += 1;
+            if ev.started_at_epoch < entry.2 {
+                entry.2 = ev.started_at_epoch;
+            }
+        }
+
+        // Previous period artist rankings for rank_delta
+        let prev_artist_keys: Vec<String> = if timeframe == StatsTimeframe::AllTime {
+            Vec::new()
+        } else {
+            let window_len = (now - window_start).max(1);
+            let prev_start = window_start - window_len;
+            let mut prev_counts: HashMap<String, i64> = HashMap::new();
+            for ev in &all_events {
+                if !ev.was_skipped
+                    && ev.started_at_epoch >= prev_start
+                    && ev.started_at_epoch < window_start
+                {
+                    *prev_counts
+                        .entry(ev.normalized_artist.to_lowercase())
+                        .or_insert(0) += 1;
+                }
+            }
+            let mut pairs: Vec<(String, i64)> = prev_counts.into_iter().collect();
+            pairs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            pairs.into_iter().map(|(k, _)| k).collect()
+        };
+
+        let cur_artist_keys: Vec<String> = top_artists_raw
+            .iter()
+            .map(|a| a.title.to_lowercase())
+            .collect();
+        let artist_rank_deltas = if prev_artist_keys.is_empty() {
+            Vec::new()
+        } else {
+            ListeningInsightsCalculator::compute_rank_deltas(&cur_artist_keys, &prev_artist_keys)
+        };
+
+        let tag_to_string = |tag: DiscoveryTag| -> String {
+            match tag {
+                DiscoveryTag::Obsession => "OBSESSION".to_string(),
+                DiscoveryTag::NewDiscovery => "NEW_DISCOVERY".to_string(),
+                DiscoveryTag::Loyalist => "LOYALIST".to_string(),
+            }
+        };
+
+        let top_artists: Vec<RankedStatItemDto> = top_artists_raw
+            .into_iter()
+            .enumerate()
+            .map(|(idx, item)| {
+                let key = item.title.to_lowercase();
+                let mut dto: RankedStatItemDto = item.into();
+                dto.rank_delta = artist_rank_deltas.get(idx).and_then(|rd| rd.delta);
+                if let Some(&(plays_7d, total_plays, first_seen)) = artist_stats.get(&key) {
+                    dto.discovery_tag = ListeningInsightsCalculator::compute_discovery_tag(
+                        true,
+                        plays_7d,
+                        total_plays,
+                        first_seen,
+                        now,
+                    )
+                    .map(tag_to_string);
+                }
+                dto
+            })
+            .collect();
+
+        let top_tracks: Vec<RankedStatItemDto> = top_tracks_raw
+            .into_iter()
+            .map(Into::into)
+            .collect();
+
         Ok(StatsPayloadDto {
             summary: summary.into(),
             hourly_rhythm: hourly_rhythm.to_vec(),
-            top_tracks: top_tracks.into_iter().map(Into::into).collect(),
-            top_artists: top_artists.into_iter().map(Into::into).collect(),
-            top_albums: top_albums.into_iter().map(Into::into).collect(),
-            top_genres: top_genres.into_iter().map(Into::into).collect(),
+            top_tracks,
+            top_artists,
+            top_albums: top_albums_raw.into_iter().map(Into::into).collect(),
+            top_genres: top_genres_raw.into_iter().map(Into::into).collect(),
+            streak,
+            summary_delta,
+            peak_hour,
         })
     }
 
@@ -919,10 +1218,266 @@ impl AppCore {
             .map_err(|e| format!("Failed to clean library: {e}"))?;
         Ok(res.into())
     }
+
+    // -----------------------------------------------------------------------
+    // 24–39: v5.5.0 Archive, Calendar, Drilldown, Search, Sites, Mini-Player & Importers
+    // -----------------------------------------------------------------------
+
+    pub fn cmd_query_archive(&self, query: ArchiveQueryDto) -> Result<ArchivePageDto, String> {
+        let local_device_id = self.prefs.get().device_id;
+        let limit = query.limit.unwrap_or(50).clamp(1, 500);
+        let offset = query.offset.unwrap_or(0);
+        let skipped_filter = if query.skipped_only == Some(true) {
+            "SKIPPED".to_string()
+        } else if query.completed_only == Some(true) {
+            "COMPLETED".to_string()
+        } else {
+            "ALL".to_string()
+        };
+        let filter = ArchiveFilter {
+            search: query.search,
+            device_filter: query.device_filter.unwrap_or_else(|| "ALL".to_string()),
+            local_device_id: local_device_id.clone(),
+            source_app: query.source_app,
+            skipped_filter,
+            date_from_epoch: query.from_epoch_ms,
+            date_to_epoch: query.to_epoch_ms,
+            limit,
+            offset,
+        };
+        let page = self
+            .db
+            .query_archive(&filter)
+            .map_err(|e| format!("Failed to query archive: {e}"))?;
+        let items: Vec<RecentListenItemDto> = page
+            .items
+            .into_iter()
+            .map(|r| {
+                RecentListenItemDto::from_item(
+                    r,
+                    &local_device_id,
+                    Some(self.paths.artwork_cache_dir.as_path()),
+                )
+            })
+            .collect();
+        let has_more = (offset as i64 + items.len() as i64) < page.total_count;
+        Ok(ArchivePageDto {
+            items,
+            total_count: page.total_count,
+            has_more,
+            available_sources: page.available_sources,
+        })
+    }
+
+    pub fn cmd_get_activity_calendar(&self, days: u32) -> Result<Vec<CalendarDaySummaryDto>, String> {
+        let rows = self
+            .db
+            .get_activity_calendar(days.clamp(1, 3660), now_epoch_ms())
+            .map_err(|e| format!("Failed to load activity calendar: {e}"))?;
+        Ok(rows
+            .into_iter()
+            .map(|c| CalendarDaySummaryDto {
+                date_iso: c.date_ymd,
+                play_count: c.play_count,
+                total_listen_ms: c.total_listened_ms,
+                artwork_base64: load_artwork_base64(
+                    c.artwork_uri.as_deref(),
+                    Some(self.paths.artwork_cache_dir.as_path()),
+                ),
+            })
+            .collect())
+    }
+
+    pub fn cmd_get_day_listens(&self, date_iso: &str) -> Result<Vec<RecentListenItemDto>, String> {
+        let local_device_id = self.prefs.get().device_id;
+        let rows = self
+            .db
+            .get_day_listens(date_iso)
+            .map_err(|e| format!("Failed to load day listens for {date_iso}: {e}"))?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                RecentListenItemDto::from_item(
+                    r,
+                    &local_device_id,
+                    Some(self.paths.artwork_cache_dir.as_path()),
+                )
+            })
+            .collect())
+    }
+
+    pub fn cmd_get_entity_drilldown(
+        &self,
+        entity_type: EntityKind,
+        name: &str,
+        artist: Option<&str>,
+        timeframe: Option<StatsTimeframe>,
+    ) -> Result<EntityDrilldownDto, String> {
+        let local_device_id = self.prefs.get().device_id;
+        let tf = timeframe.unwrap_or(StatsTimeframe::AllTime);
+        let d = self
+            .db
+            .get_entity_drilldown(entity_type, name, artist, tf, now_epoch_ms())
+            .map_err(|e| format!("Failed to load entity drilldown: {e}"))?;
+        Ok(EntityDrilldownDto {
+            entity_type: d.kind,
+            name: d.name,
+            subtitle: d.subtitle,
+            artwork_base64: load_artwork_base64(
+                d.artwork_uri.as_deref(),
+                Some(self.paths.artwork_cache_dir.as_path()),
+            ),
+            total_plays: d.play_count,
+            total_listen_ms: d.total_listened_ms,
+            skip_rate: d.skip_rate,
+            first_played_at: d.first_played_epoch,
+            last_played_at: d.last_played_epoch,
+            top_tracks: d.sub_items.into_iter().map(Into::into).collect(),
+            recent_listens: d
+                .recent_plays
+                .into_iter()
+                .map(|r| {
+                    RecentListenItemDto::from_item(
+                        r,
+                        &local_device_id,
+                        Some(self.paths.artwork_cache_dir.as_path()),
+                    )
+                })
+                .collect(),
+            completion_pct: d.completion_pct,
+            front_to_back_completed: d.front_to_back_completed,
+        })
+    }
+
+    pub fn cmd_search_library_quick(
+        &self,
+        query: &str,
+        limit: u32,
+    ) -> Result<QuickSearchResultDto, String> {
+        let hits = self
+            .db
+            .search_library_quick(query, limit.clamp(1, 50))
+            .map_err(|e| format!("Failed to search library: {e}"))?;
+        let mut tracks = Vec::new();
+        let mut artists = Vec::new();
+        let mut albums = Vec::new();
+        for hit in hits {
+            let item = RankedStatItemDto {
+                name: hit.name,
+                subtitle: hit.subtitle,
+                play_count: hit.play_count,
+                total_listen_ms: 0,
+                artwork_base64: load_artwork_base64(
+                    hit.artwork_uri.as_deref(),
+                    Some(self.paths.artwork_cache_dir.as_path()),
+                ),
+                rank_delta: None,
+                discovery_tag: None,
+            };
+            match hit.kind.to_uppercase().as_str() {
+                "TRACK" => tracks.push(item),
+                "ARTIST" => artists.push(item),
+                "ALBUM" => albums.push(item),
+                _ => {}
+            }
+        }
+        Ok(QuickSearchResultDto {
+            tracks,
+            artists,
+            albums,
+        })
+    }
+
+    pub fn cmd_allow_browser_site(&self, domain: &str) {
+        let _ = self.tracking.lock().unwrap().allow_browser_site(domain);
+    }
+
+    pub fn cmd_block_browser_site(&self, domain: &str) {
+        let _ = self.tracking.lock().unwrap().block_browser_site(domain);
+    }
+
+    pub fn cmd_remove_browser_site(&self, domain: &str) {
+        let _ = self.tracking.lock().unwrap().remove_browser_site(domain);
+    }
+
+    pub fn cmd_set_allowed_browser_sites(&self, domains: Vec<String>) {
+        let _ = self
+            .tracking
+            .lock()
+            .unwrap()
+            .set_allowed_browser_sites(domains);
+    }
+
+    pub fn cmd_toggle_mini_player_pref(&self, enabled: Option<bool>) -> Result<bool, String> {
+        let next = enabled.unwrap_or_else(|| !self.prefs.get().mini_widget_enabled);
+        self.prefs
+            .update(|p| {
+                p.mini_widget_enabled = next;
+            })
+            .map_err(|e| format!("Failed to persist mini-player state: {e}"))?;
+        Ok(next)
+    }
+
+    pub fn parse_mini_player_mode(raw: &str) -> MiniPlayerMode {
+        match raw.trim().to_uppercase().as_str() {
+            "SLEEVE" | "DOCKED" => MiniPlayerMode::Sleeve,
+            _ => MiniPlayerMode::Pill,
+        }
+    }
+
+    pub fn cmd_set_mini_player_mode(&self, mode: MiniPlayerMode) -> Result<(), String> {
+        self.prefs
+            .update(|p| {
+                p.mini_player_mode = mode;
+            })
+            .map_err(|e| format!("Failed to persist mini-player mode: {e}"))?;
+        Ok(())
+    }
+
+    pub fn cmd_import_spotify_extended(&self, paths: &[String]) -> Result<ImportResultDto, String> {
+        let mut total_imported = 0usize;
+        let mut total_skipped = 0usize;
+        for path in paths {
+            let content =
+                fs::read_to_string(path).map_err(|e| format!("Failed to read {path}: {e}"))?;
+            let res = self.db.import_spotify_extended_json(&content)?;
+            total_imported += res.imported_count;
+            total_skipped += res.skipped_duplicates;
+        }
+        Ok(ImportResultDto {
+            imported_tracks: total_imported,
+            imported_events: total_imported,
+            skipped_duplicates: total_skipped,
+            message: format!(
+                "Imported {total_imported} Spotify listens ({total_skipped} duplicates skipped)"
+            ),
+        })
+    }
+
+    pub fn cmd_import_lastfm(&self, path: &str) -> Result<ImportResultDto, String> {
+        let content =
+            fs::read_to_string(path).map_err(|e| format!("Failed to read {path}: {e}"))?;
+        let res = self.db.import_lastfm_export(&content, path)?;
+        Ok(res.into())
+    }
+
+    pub fn cmd_write_base64_png(&self, data_url: &str, dest: &Path) -> Result<String, String> {
+        let trimmed = data_url.trim();
+        let b64 = trimmed
+            .strip_prefix("data:image/png;base64,")
+            .or_else(|| trimmed.split_once(";base64,").map(|(_, rest)| rest))
+            .unwrap_or(trimmed);
+        let bytes = BASE64_STANDARD
+            .decode(b64)
+            .map_err(|e| format!("Invalid base64 PNG payload: {e}"))?;
+        fs::write(dest, bytes)
+            .map_err(|e| format!("Failed to write PNG {}: {e}", dest.display()))?;
+        Ok(dest.to_string_lossy().to_string())
+    }
 }
 
 // ---------------------------------------------------------------------------
-// Tauri v2 Event Helpers & All 23 `#[tauri::command]` Wrappers
+// Tauri v2 Event Helpers & All `#[tauri::command]` Wrappers
 // ---------------------------------------------------------------------------
 
 #[cfg(feature = "tauri-app")]
@@ -944,6 +1499,13 @@ pub async fn emit_sync_status(app: &tauri::AppHandle, core: &AppCore) {
 pub fn emit_library_updated(app: &tauri::AppHandle) {
     use tauri::Emitter;
     let _ = app.emit(EVENT_LIBRARY_UPDATED, ());
+}
+
+#[cfg(feature = "tauri-app")]
+pub fn emit_prefs_updated(app: &tauri::AppHandle, core: &AppCore) {
+    use tauri::Emitter;
+    let prefs = core.cmd_get_preferences();
+    let _ = app.emit(EVENT_PREFS_UPDATED, prefs);
 }
 
 #[cfg(feature = "tauri-app")]
@@ -1077,10 +1639,13 @@ pub mod commands {
 
     #[tauri::command]
     pub fn update_preferences(
+        app: AppHandle,
         core: State<'_, Arc<AppCore>>,
         prefs: DesktopPreferences,
     ) -> Result<(), String> {
-        core.cmd_update_preferences(prefs)
+        core.cmd_update_preferences(prefs)?;
+        emit_prefs_updated(&app, &core);
+        Ok(())
     }
 
     #[tauri::command]
@@ -1130,6 +1695,235 @@ pub mod commands {
             emit_library_updated(&app);
         }
         Ok(res)
+    }
+
+    #[tauri::command]
+    pub fn query_archive(
+        core: State<'_, Arc<AppCore>>,
+        query: ArchiveQueryDto,
+    ) -> Result<ArchivePageDto, String> {
+        core.cmd_query_archive(query)
+    }
+
+    #[tauri::command]
+    pub fn get_activity_calendar(
+        core: State<'_, Arc<AppCore>>,
+        days: u32,
+    ) -> Result<Vec<CalendarDaySummaryDto>, String> {
+        core.cmd_get_activity_calendar(days)
+    }
+
+    #[tauri::command]
+    pub fn get_day_listens(
+        core: State<'_, Arc<AppCore>>,
+        date_iso: String,
+    ) -> Result<Vec<RecentListenItemDto>, String> {
+        core.cmd_get_day_listens(&date_iso)
+    }
+
+    #[tauri::command]
+    pub fn get_entity_drilldown(
+        core: State<'_, Arc<AppCore>>,
+        entity_type: EntityKind,
+        name: String,
+        artist: Option<String>,
+        timeframe: Option<StatsTimeframe>,
+    ) -> Result<EntityDrilldownDto, String> {
+        core.cmd_get_entity_drilldown(entity_type, &name, artist.as_deref(), timeframe)
+    }
+
+    #[tauri::command]
+    pub fn search_library_quick(
+        core: State<'_, Arc<AppCore>>,
+        query: String,
+        limit: Option<u32>,
+    ) -> Result<QuickSearchResultDto, String> {
+        core.cmd_search_library_quick(&query, limit.unwrap_or(8))
+    }
+
+    #[tauri::command]
+    pub fn allow_browser_site(
+        app: AppHandle,
+        core: State<'_, Arc<AppCore>>,
+        domain: String,
+    ) {
+        core.cmd_allow_browser_site(&domain);
+        emit_tracking_state(&app, &core);
+        emit_prefs_updated(&app, &core);
+    }
+
+    #[tauri::command]
+    pub fn block_browser_site(
+        app: AppHandle,
+        core: State<'_, Arc<AppCore>>,
+        domain: String,
+    ) {
+        core.cmd_block_browser_site(&domain);
+        emit_tracking_state(&app, &core);
+        emit_prefs_updated(&app, &core);
+    }
+
+    #[tauri::command]
+    pub fn remove_browser_site(
+        app: AppHandle,
+        core: State<'_, Arc<AppCore>>,
+        domain: String,
+    ) {
+        core.cmd_remove_browser_site(&domain);
+        emit_tracking_state(&app, &core);
+        emit_prefs_updated(&app, &core);
+    }
+
+    #[tauri::command]
+    pub fn set_allowed_browser_sites(
+        app: AppHandle,
+        core: State<'_, Arc<AppCore>>,
+        domains: Vec<String>,
+    ) {
+        core.cmd_set_allowed_browser_sites(domains);
+        emit_tracking_state(&app, &core);
+        emit_prefs_updated(&app, &core);
+    }
+
+    #[tauri::command]
+    pub fn toggle_mini_player(
+        app: AppHandle,
+        core: State<'_, Arc<AppCore>>,
+        enabled: Option<bool>,
+    ) -> Result<bool, String> {
+        let next = core.cmd_toggle_mini_player_pref(enabled)?;
+        if next {
+            let prefs = core.cmd_get_preferences();
+            crate::mini_window::open_mini_player(
+                &app,
+                prefs.mini_player_mode,
+                prefs.mini_widget_x,
+                prefs.mini_widget_y,
+            )?;
+        } else {
+            crate::mini_window::close_mini_player(&app);
+        }
+        emit_prefs_updated(&app, &core);
+        Ok(next)
+    }
+
+    #[tauri::command]
+    pub fn set_mini_player_mode(
+        app: AppHandle,
+        core: State<'_, Arc<AppCore>>,
+        mode: String,
+    ) -> Result<(), String> {
+        let parsed = AppCore::parse_mini_player_mode(&mode);
+        core.cmd_set_mini_player_mode(parsed)?;
+        crate::mini_window::resize_mini_player(&app, parsed);
+        emit_prefs_updated(&app, &core);
+        Ok(())
+    }
+
+    #[tauri::command]
+    pub fn pick_file_for_import(
+        app: AppHandle,
+        kind: Option<String>,
+    ) -> Result<Option<String>, String> {
+        use tauri_plugin_dialog::DialogExt;
+        let kind_norm = kind.unwrap_or_else(|| "json".to_string()).to_lowercase();
+        let mut dialog = app.dialog().file();
+        dialog = match kind_norm.as_str() {
+            "csv" | "lastfm" => dialog.add_filter("Export Files", &["csv", "json"]),
+            "sqlite" | "db" => dialog.add_filter("SQLite Database", &["db", "sqlite", "sqlite3"]),
+            _ => dialog.add_filter("JSON Files", &["json"]),
+        };
+        let picked = dialog.blocking_pick_file();
+        Ok(picked.and_then(|fp| fp.into_path().ok()).map(|p| p.to_string_lossy().to_string()))
+    }
+
+    #[tauri::command]
+    pub fn import_spotify_extended(
+        app: AppHandle,
+        core: State<'_, Arc<AppCore>>,
+        paths: Vec<String>,
+    ) -> Result<ImportResultDto, String> {
+        let res = core.cmd_import_spotify_extended(&paths)?;
+        if res.imported_events > 0 {
+            emit_library_updated(&app);
+        }
+        Ok(res)
+    }
+
+    #[tauri::command]
+    pub fn import_lastfm(
+        app: AppHandle,
+        core: State<'_, Arc<AppCore>>,
+        path: String,
+    ) -> Result<ImportResultDto, String> {
+        let res = core.cmd_import_lastfm(&path)?;
+        if res.imported_events > 0 {
+            emit_library_updated(&app);
+        }
+        Ok(res)
+    }
+
+    #[tauri::command]
+    pub fn export_with_dialog(
+        app: AppHandle,
+        core: State<'_, Arc<AppCore>>,
+        format: String,
+    ) -> Result<Option<String>, String> {
+        use tauri_plugin_dialog::DialogExt;
+        let fmt = format.trim().to_lowercase();
+        let (default_name, filter_name, exts): (&str, &str, &[&str]) = match fmt.as_str() {
+            "csv" => ("collecto-export.csv", "CSV Files", &["csv"]),
+            "sqlite" | "db" => ("collecto-backup.db", "SQLite Database", &["db", "sqlite"]),
+            _ => ("collecto-export.json", "JSON Files", &["json"]),
+        };
+        let Some(file_path) = app
+            .dialog()
+            .file()
+            .set_file_name(default_name)
+            .add_filter(filter_name, exts)
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let dest = file_path
+            .into_path()
+            .map_err(|e| format!("Invalid save path: {e}"))?;
+        let dest_str = dest.to_string_lossy().to_string();
+        let saved = match fmt.as_str() {
+            "csv" => core.cmd_export_csv(Some(dest_str))?,
+            "sqlite" | "db" => core.cmd_export_sqlite(Some(dest_str))?,
+            _ => core.cmd_export_json(Some(dest_str))?,
+        };
+        Ok(Some(saved))
+    }
+
+    #[tauri::command]
+    pub fn save_png_with_dialog(
+        app: AppHandle,
+        core: State<'_, Arc<AppCore>>,
+        data_url: String,
+        default_name: Option<String>,
+    ) -> Result<Option<String>, String> {
+        use tauri_plugin_dialog::DialogExt;
+        let filename = default_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("collecto-card.png");
+        let Some(file_path) = app
+            .dialog()
+            .file()
+            .set_file_name(filename)
+            .add_filter("PNG Image", &["png"])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        let dest = file_path
+            .into_path()
+            .map_err(|e| format!("Invalid save path: {e}"))?;
+        let saved = core.cmd_write_base64_png(&data_url, &dest)?;
+        Ok(Some(saved))
     }
 }
 
@@ -1287,5 +2081,86 @@ mod tests {
         let cleaned = core2.cmd_clean_library().unwrap();
         assert_eq!(cleaned.removed_events, 0);
         let _ = dir;
+    }
+
+    #[test]
+    fn v5_5_archive_calendar_drilldown_search_sites_and_mini_player_ipc() {
+        let (dir, core) = make_core();
+        let now = now_epoch_ms();
+        seed_listen(&core, "Digital Love", "Daft Punk", "Discovery", now - 60_000);
+        seed_listen(&core, "Aerodynamic", "Daft Punk", "Discovery", now - 30_000);
+
+        // Enriched stats
+        let stats = core.cmd_get_stats(StatsTimeframe::SevenDays).unwrap();
+        assert!(stats.streak.is_some());
+        assert!(stats.streak.as_ref().unwrap().active_today);
+        assert!(stats.summary_delta.is_some());
+        assert!(stats.peak_hour.is_some());
+
+        // Archive query
+        let page = core
+            .cmd_query_archive(ArchiveQueryDto {
+                search: Some("Digital".to_string()),
+                limit: Some(10),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(page.total_count, 1);
+        assert_eq!(page.items.len(), 1);
+        assert!(page.items[0].is_local_device);
+        assert!(!page.has_more);
+
+        // Activity calendar & day listens
+        let cal = core.cmd_get_activity_calendar(30).unwrap();
+        assert!(!cal.is_empty());
+        let day_listens = core.cmd_get_day_listens(&cal[0].date_iso).unwrap();
+        assert_eq!(day_listens.len(), 2);
+
+        // Entity drilldown
+        let drill = core
+            .cmd_get_entity_drilldown(EntityKind::Artist, "Daft Punk", None, None)
+            .unwrap();
+        assert_eq!(drill.total_plays, 2);
+        assert_eq!(drill.top_tracks.len(), 2);
+
+        // Quick search
+        let search = core.cmd_search_library_quick("Daft", 8).unwrap();
+        assert!(!search.artists.is_empty());
+
+        // Browser site allow / block / remove / set
+        core.cmd_allow_browser_site("music.youtube.com");
+        assert!(core
+            .cmd_get_preferences()
+            .allowed_browser_sites
+            .contains("music.youtube.com"));
+        core.cmd_block_browser_site("youtube.com");
+        assert!(core
+            .cmd_get_preferences()
+            .blocked_browser_sites
+            .contains("youtube.com"));
+        core.cmd_remove_browser_site("youtube.com");
+        assert!(!core
+            .cmd_get_preferences()
+            .blocked_browser_sites
+            .contains("youtube.com"));
+        core.cmd_set_allowed_browser_sites(vec!["soundcloud.com".to_string()]);
+        assert!(core
+            .cmd_get_preferences()
+            .allowed_browser_sites
+            .contains("soundcloud.com"));
+
+        // Mini-player pref & mode
+        assert!(core.cmd_toggle_mini_player_pref(Some(true)).unwrap());
+        assert!(!core.cmd_toggle_mini_player_pref(None).unwrap());
+        core.cmd_set_mini_player_mode(AppCore::parse_mini_player_mode("SLEEVE"))
+            .unwrap();
+        assert_eq!(core.cmd_get_preferences().mini_player_mode, MiniPlayerMode::Sleeve);
+
+        // PNG write helper
+        let png_path = dir.path().join("card.png");
+        let saved = core
+            .cmd_write_base64_png("data:image/png;base64,iVBORw0KGgo=", &png_path)
+            .unwrap();
+        assert!(Path::new(&saved).is_file());
     }
 }

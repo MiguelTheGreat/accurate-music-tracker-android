@@ -122,6 +122,27 @@ static NON_MUSIC_BROWSER_TITLE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 static PODCAST_NUMBER_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(?:^|\s)#\d{2,4}\b").unwrap());
 
+pub const DEFAULT_BLOCKED_BROWSER_SITES: &[&str] = &[
+    "facebook.com",
+    "fb.com",
+    "instagram.com",
+    "tiktok.com",
+    "x.com",
+    "twitter.com",
+    "reddit.com",
+    "twitch.tv",
+    "kick.com",
+    "netflix.com",
+    "disneyplus.com",
+    "primevideo.com",
+    "hulu.com",
+    "max.com",
+    "vimeo.com",
+    "dailymotion.com",
+    "bilibili.com",
+    "youtube.com",
+];
+
 pub struct BrowserMediaGuard;
 
 impl BrowserMediaGuard {
@@ -207,6 +228,31 @@ impl BrowserMediaGuard {
         browser_tracking_enabled: bool,
         allowed_apps: &[S],
     ) -> GuardDecision {
+        Self::evaluate_with_site(
+            aumid,
+            title,
+            artist,
+            album,
+            browser_tracking_enabled,
+            allowed_apps,
+            None,
+            &[] as &[&str],
+            &[] as &[&str],
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn evaluate_with_site<S: AsRef<str>, A: AsRef<str>, B: AsRef<str>>(
+        aumid: &str,
+        title: &str,
+        artist: &str,
+        album: &str,
+        _browser_tracking_enabled: bool,
+        allowed_apps: &[S],
+        site_domain: Option<&str>,
+        allowed_browser_sites: &[A],
+        blocked_browser_sites: &[B],
+    ) -> GuardDecision {
         let (category, friendly_name) = Self::classify_source(aumid);
 
         if title.trim().is_empty()
@@ -236,56 +282,85 @@ impl BrowserMediaGuard {
                 }
             }
             MediaSourceCategory::Browser => {
-                let passes_strict = Self::passes_strict_browser_music_filter(title, artist, album);
-                if !album.trim().is_empty() && passes_strict {
-                    GuardDecision {
-                        allowed: true,
-                        category,
-                        friendly_name,
-                        reason: "browser_with_album",
-                        suggest_allowlist: false,
-                    }
-                } else if !browser_tracking_enabled && !is_explicitly_allowed {
-                    GuardDecision {
+                let normalized_site = site_domain
+                    .map(|s| s.trim().to_ascii_lowercase())
+                    .filter(|s| !s.is_empty());
+
+                let Some(site) = normalized_site else {
+                    return GuardDecision {
                         allowed: false,
                         category,
                         friendly_name,
-                        reason: "browser_opt_in_required",
-                        suggest_allowlist: passes_strict,
-                    }
-                } else if !passes_strict {
-                    GuardDecision {
-                        allowed: false,
-                        category,
-                        friendly_name,
-                        reason: "browser_strict_filter_rejected",
+                        reason: "browser_site_unidentified",
                         suggest_allowlist: false,
+                    };
+                };
+
+                let is_site_allowed = allowed_browser_sites
+                    .iter()
+                    .any(|s| s.as_ref().trim().eq_ignore_ascii_case(&site));
+                if is_site_allowed {
+                    if site == "youtube.com"
+                        && !Self::passes_strict_browser_music_filter(title, artist, album)
+                    {
+                        return GuardDecision {
+                            allowed: false,
+                            category,
+                            friendly_name,
+                            reason: "browser_strict_filter_rejected",
+                            suggest_allowlist: false,
+                        };
                     }
-                } else {
-                    GuardDecision {
+                    return GuardDecision {
                         allowed: true,
                         category,
                         friendly_name,
-                        reason: "browser_allowed",
+                        reason: "browser_site_allowed",
                         suggest_allowlist: false,
-                    }
+                    };
+                }
+
+                let is_site_blocked = blocked_browser_sites
+                    .iter()
+                    .any(|s| s.as_ref().trim().eq_ignore_ascii_case(&site));
+                if is_site_blocked {
+                    return GuardDecision {
+                        allowed: false,
+                        category,
+                        friendly_name,
+                        reason: "browser_site_blocked",
+                        suggest_allowlist: false,
+                    };
+                }
+
+                if DEFAULT_BLOCKED_BROWSER_SITES
+                    .iter()
+                    .any(|&d| d.eq_ignore_ascii_case(&site))
+                {
+                    return GuardDecision {
+                        allowed: false,
+                        category,
+                        friendly_name,
+                        reason: "browser_site_non_music_default",
+                        suggest_allowlist: false,
+                    };
+                }
+
+                GuardDecision {
+                    allowed: false,
+                    category,
+                    friendly_name,
+                    reason: "browser_site_approval_required",
+                    suggest_allowlist: true,
                 }
             }
             MediaSourceCategory::Other => {
-                if is_explicitly_allowed
-                    || (!album.trim().is_empty()
-                        && !artist.trim().is_empty()
-                        && !title.trim().is_empty())
-                {
+                if is_explicitly_allowed {
                     GuardDecision {
                         allowed: true,
                         category,
                         friendly_name,
-                        reason: if is_explicitly_allowed {
-                            "explicitly_allowed"
-                        } else {
-                            "other_with_full_metadata"
-                        },
+                        reason: "explicitly_allowed",
                         suggest_allowlist: false,
                     }
                 } else {
@@ -355,49 +430,138 @@ mod tests {
     }
 
     #[test]
-    fn browser_opt_in_and_strict_filter() {
-        // Without album and opt-in disabled -> rejected with suggest_allowlist = true
-        let d1 = BrowserMediaGuard::evaluate(
+    fn browser_is_fail_closed_per_website() {
+        // Unidentified browser site -> blocked silently, even if album is present
+        let d_unidentified = BrowserMediaGuard::evaluate_with_site(
             "chrome.exe",
             "Bohemian Rhapsody",
             "Queen",
-            "",
-            false,
+            "A Night at the Opera",
+            true,
+            &["chrome.exe"],
+            None,
+            &[] as &[&str],
             &[] as &[&str],
         );
-        assert!(!d1.allowed);
-        assert!(d1.suggest_allowlist);
+        assert!(!d_unidentified.allowed);
+        assert_eq!(d_unidentified.reason, "browser_site_unidentified");
+        assert!(!d_unidentified.suggest_allowlist);
 
-        // With album present -> auto-allowed
-        let d2 = BrowserMediaGuard::evaluate(
+        // Default-blocked non-music site (Facebook / YouTube) -> blocked silently
+        let d_fb = BrowserMediaGuard::evaluate_with_site(
+            "chrome.exe",
+            "Funny Reel",
+            "Creator",
+            "",
+            true,
+            &[] as &[&str],
+            Some("facebook.com"),
+            &[] as &[&str],
+            &[] as &[&str],
+        );
+        assert!(!d_fb.allowed);
+        assert_eq!(d_fb.reason, "browser_site_non_music_default");
+        assert!(!d_fb.suggest_allowlist);
+
+        // Known music site not yet allowed -> blocked with suggest_allowlist = true
+        let d_ytm_pending = BrowserMediaGuard::evaluate_with_site(
             "chrome.exe",
             "Bohemian Rhapsody",
             "Queen",
             "A Night at the Opera",
             false,
             &[] as &[&str],
+            Some("music.youtube.com"),
+            &[] as &[&str],
+            &[] as &[&str],
         );
-        assert!(d2.allowed);
+        assert!(!d_ytm_pending.allowed);
+        assert_eq!(d_ytm_pending.reason, "browser_site_approval_required");
+        assert!(d_ytm_pending.suggest_allowlist);
 
-        // Podcast / gameplay rejected even with opt-in
-        let d3 = BrowserMediaGuard::evaluate(
+        // Explicitly allowed site -> allowed
+        let d_ytm_allowed = BrowserMediaGuard::evaluate_with_site(
+            "chrome.exe",
+            "Bohemian Rhapsody",
+            "Queen",
+            "A Night at the Opera",
+            false,
+            &[] as &[&str],
+            Some("music.youtube.com"),
+            &["music.youtube.com"],
+            &[] as &[&str],
+        );
+        assert!(d_ytm_allowed.allowed);
+        assert_eq!(d_ytm_allowed.reason, "browser_site_allowed");
+
+        // Explicitly blocked site -> blocked silently
+        let d_sc_blocked = BrowserMediaGuard::evaluate_with_site(
+            "chrome.exe",
+            "Song",
+            "Artist",
+            "",
+            false,
+            &[] as &[&str],
+            Some("soundcloud.com"),
+            &[] as &[&str],
+            &["soundcloud.com"],
+        );
+        assert!(!d_sc_blocked.allowed);
+        assert_eq!(d_sc_blocked.reason, "browser_site_blocked");
+        assert!(!d_sc_blocked.suggest_allowlist);
+
+        // youtube.com allowed still enforces strict music filter
+        let d_yt_podcast = BrowserMediaGuard::evaluate_with_site(
             "chrome.exe",
             "Joe Rogan #1999",
             "JRE",
             "",
-            true,
+            false,
+            &[] as &[&str],
+            Some("youtube.com"),
+            &["youtube.com"],
             &[] as &[&str],
         );
-        assert!(!d3.allowed);
+        assert!(!d_yt_podcast.allowed);
+        assert_eq!(d_yt_podcast.reason, "browser_strict_filter_rejected");
 
-        let d4 = BrowserMediaGuard::evaluate(
-            "msedge.exe",
-            "Rust Tutorial for Beginners",
-            "DevChannel",
+        let d_yt_music = BrowserMediaGuard::evaluate_with_site(
+            "chrome.exe",
+            "Bohemian Rhapsody",
+            "Queen",
             "",
-            true,
+            false,
+            &[] as &[&str],
+            Some("youtube.com"),
+            &["youtube.com"],
             &[] as &[&str],
         );
-        assert!(!d4.allowed);
+        assert!(d_yt_music.allowed);
+    }
+
+    #[test]
+    fn other_app_requires_explicit_allowlist_even_with_full_metadata() {
+        let d1 = BrowserMediaGuard::evaluate(
+            "SomeRandomVideoPlayer.exe",
+            "Song",
+            "Artist",
+            "Album",
+            false,
+            &[] as &[&str],
+        );
+        assert!(!d1.allowed);
+        assert_eq!(d1.reason, "other_not_allowed");
+        assert!(d1.suggest_allowlist);
+
+        let d2 = BrowserMediaGuard::evaluate(
+            "SomeRandomVideoPlayer.exe",
+            "Song",
+            "Artist",
+            "Album",
+            false,
+            &["SomeRandomVideoPlayer.exe"],
+        );
+        assert!(d2.allowed);
+        assert_eq!(d2.reason, "explicitly_allowed");
     }
 }

@@ -138,11 +138,11 @@ describe('Tier 4 — Real-World Application Scenarios', () => {
     assert.ok(fileExists(serverFile), `Missing ${serverFile}`);
   });
 
-  it('S04: Release CI workflow produces collecto-pc-${tag}-windows-x64.msi and portable ZIP with 1.0.<commit_count>', () => {
+  it('S04: Release CI workflow produces collecto-pc-${tag}-windows-x64.msi and portable ZIP with 5.5.<commit_count>', () => {
     assert.ok(fileExists(RELEASE_WORKFLOW_PATH), `Missing ${RELEASE_WORKFLOW_PATH}`);
     const yml = readTextFile(RELEASE_WORKFLOW_PATH);
     assert.ok(yml.includes('desktop-tauri'), 'release-desktop.yml must target desktop-tauri/');
-    assert.match(yml, /1\.0\.\$?\{?commit/i, 'release-desktop.yml must preserve 1.0.<commit_count> versioning');
+    assert.match(yml, /5\.5\.\$?\{?commit/i, 'release-desktop.yml must preserve 5.5.<commit_count> versioning');
     assert.ok(yml.includes('windows-x64.msi'), 'release-desktop.yml must publish Windows x64 MSI');
     assert.ok(yml.includes('windows-x64-portable.zip'), 'release-desktop.yml must publish Windows x64 portable ZIP');
   });

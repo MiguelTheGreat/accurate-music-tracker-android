@@ -1,14 +1,18 @@
 pub mod db;
 pub mod domain;
 pub mod ipc;
+pub mod mini_window;
 pub mod startup;
 pub mod sync;
 pub mod tracking;
 pub mod tray;
 
+pub use db::preferences;
+
 pub const EVENT_TRACKING_STATE_CHANGED: &str = "tracking://state-changed";
 pub const EVENT_SYNC_STATUS_CHANGED: &str = "sync://status-changed";
 pub const EVENT_LIBRARY_UPDATED: &str = "library://updated";
+pub const EVENT_PREFS_UPDATED: &str = "preferences://updated";
 
 #[cfg(feature = "tauri-app")]
 pub fn run() {
@@ -104,6 +108,22 @@ pub fn run() {
             commands::export_sqlite,
             commands::import_json,
             commands::clean_library,
+            commands::query_archive,
+            commands::get_activity_calendar,
+            commands::get_day_listens,
+            commands::get_entity_drilldown,
+            commands::search_library_quick,
+            commands::allow_browser_site,
+            commands::block_browser_site,
+            commands::remove_browser_site,
+            commands::set_allowed_browser_sites,
+            commands::toggle_mini_player,
+            commands::set_mini_player_mode,
+            commands::pick_file_for_import,
+            commands::import_spotify_extended,
+            commands::import_lastfm,
+            commands::export_with_dialog,
+            commands::save_png_with_dialog,
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
@@ -117,6 +137,18 @@ pub fn run() {
             if startup::is_launched_minimized() {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.close();
+                }
+            }
+
+            // 2b. Auto-launch mini-player if persisted preference is enabled
+            if initial_prefs.mini_widget_enabled {
+                if let Err(e) = crate::mini_window::open_mini_player(
+                    &handle,
+                    initial_prefs.mini_player_mode,
+                    initial_prefs.mini_widget_x,
+                    initial_prefs.mini_widget_y,
+                ) {
+                    eprintln!("[Collecto] Mini-player auto-launch warning: {e}");
                 }
             }
 

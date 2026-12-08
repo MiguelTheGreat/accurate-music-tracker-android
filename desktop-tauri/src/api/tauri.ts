@@ -10,6 +10,14 @@ export type TrackingStatus =
   | "PAUSED"
   | "TRACKING_PAUSED";
 
+export type SurfaceSkin = "SILK" | "GOUACHE" | "SOFT_GLASS";
+export type TypographyStyle = "EDITORIAL" | "EXPRESSIVE" | "CLASSIC" | "HUMANIST";
+export type CornerStyle = "SOFT" | "ROUNDED" | "CRISP";
+export type MotionLevel = "EXPRESSIVE" | "SUBTLE" | "REDUCED";
+export type StageStyle = "GALLERY" | "VINYL" | "SLEEVE";
+export type MiniPlayerMode = "DOCKED" | "COMPACT" | "ARTWORK_ONLY";
+export type EntityType = "TRACK" | "ARTIST" | "ALBUM" | "GENRE";
+
 export interface DesktopPreferences {
   deviceId: string;
   deviceName: string;
@@ -24,6 +32,22 @@ export interface DesktopPreferences {
   miniWidgetX: number;
   miniWidgetY: number;
   syncPort: number;
+  // v5.5.0 Chromatic Gatefold & Studio Preferences
+  surfaceSkin?: SurfaceSkin;
+  paletteId?: string;
+  artworkAuraEnabled?: boolean;
+  customHue?: number | null;
+  typographyStyle?: TypographyStyle;
+  cornerStyle?: CornerStyle;
+  motionLevel?: MotionLevel;
+  stageStyle?: StageStyle;
+  miniPlayerMode?: MiniPlayerMode;
+  miniPlayerOpacity?: number;
+  homeShelfOrder?: string[];
+  hiddenHomeSections?: string[];
+  allowedBrowserSites?: string[];
+  blockedBrowserSites?: string[];
+  browserSiteOnboardingSeen?: boolean;
 }
 
 export interface RemotePresence {
@@ -39,6 +63,8 @@ export interface SuggestedApp {
   friendlyName: string;
   reason?: string | null;
   sampleTitle?: string | null;
+  siteDomain?: string | null;
+  siteName?: string | null;
 }
 
 export interface DetectedSession {
@@ -49,6 +75,8 @@ export interface DetectedSession {
   reason: string;
   currentTitle?: string | null;
   currentArtist?: string | null;
+  siteDomain?: string | null;
+  siteName?: string | null;
 }
 
 export interface TrackingSnapshot {
@@ -73,6 +101,18 @@ export interface SummaryStats {
   totalPlays: number;
   skippedCount: number;
   skipRate: number;
+}
+
+export interface ListeningStreak {
+  currentDays: number;
+  longestDays: number;
+  activeToday: boolean;
+}
+
+export interface SummaryDelta {
+  listenMsDeltaPct: number;
+  playsDeltaPct: number;
+  skipRateDeltaPct: number;
 }
 
 export interface AlbumSummary {
@@ -104,6 +144,8 @@ export interface RankedStatItem {
   playCount: number;
   totalListenMs: number;
   artworkBase64?: string | null;
+  rankDelta?: number | null;
+  discoveryTag?: string | null;
 }
 
 export interface StatsPayload {
@@ -113,6 +155,52 @@ export interface StatsPayload {
   topArtists: RankedStatItem[];
   topAlbums: RankedStatItem[];
   topGenres: RankedStatItem[];
+  streak?: ListeningStreak | null;
+  summaryDelta?: SummaryDelta | null;
+  peakHour?: number | null;
+}
+
+export interface ArchiveQuery {
+  search?: string | null;
+  sourceApp?: string | null;
+  skippedOnly?: boolean;
+  completedOnly?: boolean;
+  fromEpochMs?: number | null;
+  toEpochMs?: number | null;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ArchivePage {
+  items: RecentListenItem[];
+  totalCount: number;
+  hasMore: boolean;
+}
+
+export interface ActivityDay {
+  dateIso: string;
+  playCount: number;
+  totalListenMs: number;
+}
+
+export interface EntityDrilldown {
+  entityType: EntityType;
+  name: string;
+  subtitle?: string | null;
+  artworkBase64?: string | null;
+  totalPlays: number;
+  totalListenMs: number;
+  skipRate: number;
+  firstPlayedAt?: number | null;
+  lastPlayedAt?: number | null;
+  topTracks: RankedStatItem[];
+  recentListens: RecentListenItem[];
+}
+
+export interface QuickSearchResult {
+  tracks: RankedStatItem[];
+  artists: RankedStatItem[];
+  albums: RankedStatItem[];
 }
 
 export interface SyncPeerInfo {
@@ -176,7 +264,7 @@ export function cssHexToArgb(hex: string): number {
   const clean = hex.replace(/^#/, "");
   const rgb = Number.parseInt(clean, 16);
   if (Number.isNaN(rgb)) return 0xff0a84ff;
-  return ((0xff000000 | (rgb & 0x00ffffff)) >>> 0);
+  return (0xff000000 | (rgb & 0x00ffffff)) >>> 0;
 }
 
 export function hexToRgbTuple(hex: string): string {
@@ -242,7 +330,7 @@ let mockPrefs: DesktopPreferences = {
   deviceName: "Collecto PC",
   sharedSecretBase64Url: "preview_secret_token_32bytes_base64url",
   themeMode: "DARK",
-  accentHex: 0xff0a84ff,
+  accentHex: 0xffd17bff,
   allowedApps: ["Spotify.exe", "Music.UI.exe"],
   browserTrackingEnabled: false,
   startOnWindowsBoot: true,
@@ -251,6 +339,21 @@ let mockPrefs: DesktopPreferences = {
   miniWidgetX: 0,
   miniWidgetY: 0,
   syncPort: 8765,
+  surfaceSkin: "SILK",
+  paletteId: "velvet-plum",
+  artworkAuraEnabled: true,
+  customHue: null,
+  typographyStyle: "EDITORIAL",
+  cornerStyle: "SOFT",
+  motionLevel: "EXPRESSIVE",
+  stageStyle: "GALLERY",
+  miniPlayerMode: "DOCKED",
+  miniPlayerOpacity: 0.92,
+  homeShelfOrder: ["stage", "kpis", "albums", "recent"],
+  hiddenHomeSections: [],
+  allowedBrowserSites: ["music.youtube.com", "open.spotify.com", "soundcloud.com"],
+  blockedBrowserSites: [],
+  browserSiteOnboardingSeen: false,
 };
 
 let mockSnapshot: TrackingSnapshot = {
@@ -280,6 +383,8 @@ let mockSyncStatus: SyncStatusPayload = {
   peers: [],
 };
 
+let mockMiniPlayerOpen = false;
+
 async function safeInvoke<T>(
   cmd: string,
   args?: Record<string, unknown>,
@@ -295,7 +400,7 @@ async function safeInvoke<T>(
 }
 
 // ---------------------------------------------------------------------------
-// 23 Typed Tauri IPC Commands (matching PROJECT.md § Interface Contracts)
+// Core Typed Tauri IPC Commands
 // ---------------------------------------------------------------------------
 
 export function getTrackingSnapshot(): Promise<TrackingSnapshot> {
@@ -379,6 +484,9 @@ export function getStats(timeframe: Timeframe): Promise<StatsPayload> {
     topArtists: [],
     topAlbums: [],
     topGenres: [],
+    streak: { currentDays: 0, longestDays: 0, activeToday: false },
+    summaryDelta: { listenMsDeltaPct: 0, playsDeltaPct: 0, skipRateDeltaPct: 0 },
+    peakHour: null,
   }));
 }
 
@@ -464,7 +572,158 @@ export function cleanLibrary(): Promise<CleanLibraryResult> {
 }
 
 // ---------------------------------------------------------------------------
-// 3 Backend -> Frontend Event Listeners
+// v5.5.0 Archive, Calendar, Drilldown, Browser Site, Mini-Player & Import IPC
+// ---------------------------------------------------------------------------
+
+export function queryArchive(query: ArchiveQuery): Promise<ArchivePage> {
+  return safeInvoke("query_archive", { query }, () => ({
+    items: [],
+    totalCount: 0,
+    hasMore: false,
+  }));
+}
+
+export function getActivityCalendar(days: number): Promise<ActivityDay[]> {
+  return safeInvoke("get_activity_calendar", { days }, () => []);
+}
+
+export function getDayListens(dateIso: string): Promise<RecentListenItem[]> {
+  return safeInvoke("get_day_listens", { dateIso }, () => []);
+}
+
+export function getEntityDrilldown(
+  entityType: EntityType,
+  name: string,
+  artist?: string | null
+): Promise<EntityDrilldown> {
+  return safeInvoke(
+    "get_entity_drilldown",
+    { entityType, name, artist: artist ?? null },
+    () => ({
+      entityType,
+      name,
+      subtitle: artist ?? null,
+      artworkBase64: null,
+      totalPlays: 0,
+      totalListenMs: 0,
+      skipRate: 0,
+      firstPlayedAt: null,
+      lastPlayedAt: null,
+      topTracks: [],
+      recentListens: [],
+    })
+  );
+}
+
+export function searchLibraryQuick(
+  query: string,
+  limit = 8
+): Promise<QuickSearchResult> {
+  return safeInvoke("search_library_quick", { query, limit }, () => ({
+    tracks: [],
+    artists: [],
+    albums: [],
+  }));
+}
+
+export function allowBrowserSite(domain: string): Promise<void> {
+  return safeInvoke("allow_browser_site", { domain }, () => {
+    const clean = domain.trim().toLowerCase();
+    const allowed = new Set(mockPrefs.allowedBrowserSites ?? []);
+    allowed.add(clean);
+    const blocked = (mockPrefs.blockedBrowserSites ?? []).filter((d) => d !== clean);
+    mockPrefs = {
+      ...mockPrefs,
+      allowedBrowserSites: Array.from(allowed),
+      blockedBrowserSites: blocked,
+    };
+  });
+}
+
+export function blockBrowserSite(domain: string): Promise<void> {
+  return safeInvoke("block_browser_site", { domain }, () => {
+    const clean = domain.trim().toLowerCase();
+    const blocked = new Set(mockPrefs.blockedBrowserSites ?? []);
+    blocked.add(clean);
+    const allowed = (mockPrefs.allowedBrowserSites ?? []).filter((d) => d !== clean);
+    mockPrefs = {
+      ...mockPrefs,
+      allowedBrowserSites: allowed,
+      blockedBrowserSites: Array.from(blocked),
+    };
+  });
+}
+
+export function removeBrowserSite(domain: string): Promise<void> {
+  return safeInvoke("remove_browser_site", { domain }, () => {
+    const clean = domain.trim().toLowerCase();
+    mockPrefs = {
+      ...mockPrefs,
+      allowedBrowserSites: (mockPrefs.allowedBrowserSites ?? []).filter((d) => d !== clean),
+      blockedBrowserSites: (mockPrefs.blockedBrowserSites ?? []).filter((d) => d !== clean),
+    };
+  });
+}
+
+export function setAllowedBrowserSites(domains: string[]): Promise<void> {
+  return safeInvoke("set_allowed_browser_sites", { domains }, () => {
+    mockPrefs = {
+      ...mockPrefs,
+      allowedBrowserSites: domains.map((d) => d.trim().toLowerCase()).filter(Boolean),
+    };
+  });
+}
+
+export function toggleMiniPlayer(): Promise<boolean> {
+  return safeInvoke("toggle_mini_player", undefined, () => {
+    mockMiniPlayerOpen = !mockMiniPlayerOpen;
+    return mockMiniPlayerOpen;
+  });
+}
+
+export function setMiniPlayerMode(mode: MiniPlayerMode): Promise<void> {
+  return safeInvoke("set_mini_player_mode", { mode }, () => {
+    mockPrefs = { ...mockPrefs, miniPlayerMode: mode };
+  });
+}
+
+export function pickFileForImport(kind?: string): Promise<string | null> {
+  return safeInvoke("pick_file_for_import", { kind: kind ?? "json" }, () => null);
+}
+
+export function importSpotifyExtended(paths: string[]): Promise<ImportResult> {
+  return safeInvoke("import_spotify_extended", { paths }, () => ({
+    importedTracks: 0,
+    importedEvents: 0,
+    skippedDuplicates: 0,
+    message: `Preview mode: skipped Spotify Extended import (${paths.length} file(s))`,
+  }));
+}
+
+export function importLastfm(path: string): Promise<ImportResult> {
+  return safeInvoke("import_lastfm", { path }, () => ({
+    importedTracks: 0,
+    importedEvents: 0,
+    skippedDuplicates: 0,
+    message: `Preview mode: skipped Last.fm import of ${path}`,
+  }));
+}
+
+export function exportWithDialog(
+  format: "json" | "csv" | "sqlite"
+): Promise<string | null> {
+  return safeInvoke("export_with_dialog", { format }, () => `collecto-export.${format}`);
+}
+
+export function savePngWithDialog(
+  dataUrl: string,
+  defaultName = "collecto-card.png"
+): Promise<string | null> {
+  return safeInvoke("save_png_with_dialog", { dataUrl, defaultName }, () => defaultName);
+}
+
+// ---------------------------------------------------------------------------
+// Backend -> Frontend Event Listeners
 // ---------------------------------------------------------------------------
 
 export async function onTrackingStateChanged(
@@ -489,5 +748,14 @@ export async function onLibraryUpdated(handler: () => void): Promise<UnlistenFn>
   if (!isTauriRuntime()) return () => {};
   return listen("library://updated", () => {
     handler();
+  });
+}
+
+export async function onPreferencesUpdated(
+  handler: (prefs: DesktopPreferences) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<DesktopPreferences>("preferences://updated", (event) => {
+    handler(event.payload);
   });
 }

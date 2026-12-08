@@ -20,6 +20,8 @@ pub struct SuggestedDesktopApp {
     pub category: MediaSourceCategory,
     pub sample_title: String,
     pub sample_artist: String,
+    pub site_domain: Option<String>,
+    pub site_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,6 +34,9 @@ pub struct DetectedDesktopSession {
     pub is_allowed: bool,
     pub title: String,
     pub artist: String,
+    pub site_domain: Option<String>,
+    pub site_name: Option<String>,
+    pub decision_reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -104,18 +109,48 @@ impl TrackingController {
 
         let p = self.prefs.get();
         let allowed_vec: Vec<&str> = p.allowed_apps.iter().map(String::as_str).collect();
-        let decision = BrowserMediaGuard::evaluate(
+        let allowed_sites: Vec<&str> = p.allowed_browser_sites.iter().map(String::as_str).collect();
+        let blocked_sites: Vec<&str> = p.blocked_browser_sites.iter().map(String::as_str).collect();
+        let decision = BrowserMediaGuard::evaluate_with_site(
             &event.aumid,
             &event.title,
             &event.artist,
             &event.album,
             p.browser_tracking_enabled,
             &allowed_vec,
+            event.browser_site_domain.as_deref(),
+            &allowed_sites,
+            &blocked_sites,
         );
 
         if !decision.allowed {
             if decision.suggest_allowlist {
                 self.record_suggestion(&event, decision.category, decision.friendly_name);
+            }
+            // Fix ghost playtime bug: if this source was previously being tracked,
+            // immediately pause it so the previous song stops ticking.
+            let matches_active_source = self
+                .state_machine
+                .now_tracking()
+                .map(|nt| nt.source_package.eq_ignore_ascii_case(&event.aumid))
+                .unwrap_or(false);
+            if matches_active_source {
+                let state = PlaybackStateSnapshot {
+                    status: PlaybackStatus::Paused,
+                    position_ms: event.position_ms,
+                    playback_speed: 0.0,
+                    last_position_update_time_ms: self
+                        .normalize_position_update_elapsed_ms(event.last_position_update_ms),
+                };
+                let completed =
+                    self.state_machine
+                        .on_playback_event(PlaybackEvent::SessionSnapshot {
+                            source_package: event.aumid,
+                            metadata: None,
+                            state: Some(state),
+                        });
+                self.persist_completed(&completed);
+                return completed;
             }
             return Vec::new();
         }
@@ -277,6 +312,102 @@ impl TrackingController {
         completed
     }
 
+    pub fn allow_browser_site(&mut self, domain: &str) -> Vec<CompletedListenSession> {
+        let Some(normalized) = crate::tracking::win_browser_site::normalize_site_domain(domain)
+        else {
+            return Vec::new();
+        };
+        let _ = self.prefs.update(|p| {
+            p.blocked_browser_sites.remove(&normalized);
+            p.allowed_browser_sites.insert(normalized.clone());
+            p.browser_tracking_enabled = true;
+        });
+        self.suggested_apps.retain(|s| {
+            s.site_domain
+                .as_deref()
+                .map(|d| !d.eq_ignore_ascii_case(&normalized))
+                .unwrap_or(true)
+        });
+        let matching: Vec<SessionSnapshot> = self
+            .latest_raw_session_by_aumid
+            .values()
+            .filter(|raw| {
+                raw.browser_site_domain
+                    .as_deref()
+                    .map(|d| d.eq_ignore_ascii_case(&normalized))
+                    .unwrap_or(false)
+            })
+            .cloned()
+            .collect();
+        let mut all_completed = Vec::new();
+        for raw in matching {
+            all_completed.extend(self.on_session_updated(raw));
+        }
+        all_completed
+    }
+
+    pub fn block_browser_site(&mut self, domain: &str) -> Vec<CompletedListenSession> {
+        let Some(normalized) = crate::tracking::win_browser_site::normalize_site_domain(domain)
+        else {
+            return Vec::new();
+        };
+        let _ = self.prefs.update(|p| {
+            p.allowed_browser_sites.remove(&normalized);
+            p.blocked_browser_sites.insert(normalized.clone());
+        });
+        self.suggested_apps.retain(|s| {
+            s.site_domain
+                .as_deref()
+                .map(|d| !d.eq_ignore_ascii_case(&normalized))
+                .unwrap_or(true)
+        });
+        self.recheck_active_browser_sessions()
+    }
+
+    pub fn remove_browser_site(&mut self, domain: &str) -> Vec<CompletedListenSession> {
+        let Some(normalized) = crate::tracking::win_browser_site::normalize_site_domain(domain)
+        else {
+            return Vec::new();
+        };
+        let _ = self.prefs.update(|p| {
+            p.allowed_browser_sites.remove(&normalized);
+            p.blocked_browser_sites.remove(&normalized);
+        });
+        self.recheck_active_browser_sessions()
+    }
+
+    pub fn set_allowed_browser_sites(&mut self, sites: Vec<String>) -> Vec<CompletedListenSession> {
+        let normalized: std::collections::BTreeSet<String> = sites
+            .iter()
+            .filter_map(|s| crate::tracking::win_browser_site::normalize_site_domain(s))
+            .collect();
+        let _ = self.prefs.update(|p| {
+            for site in &normalized {
+                p.blocked_browser_sites.remove(site);
+            }
+            p.allowed_browser_sites = normalized.clone();
+            p.browser_tracking_enabled = !p.allowed_browser_sites.is_empty();
+        });
+        self.suggested_apps.retain(|s| {
+            s.site_domain
+                .as_deref()
+                .map(|d| !normalized.contains(&d.to_ascii_lowercase()))
+                .unwrap_or(true)
+        });
+        self.recheck_active_browser_sessions()
+    }
+
+    fn recheck_active_browser_sessions(&mut self) -> Vec<CompletedListenSession> {
+        let Some(active) = self.state_machine.now_tracking() else {
+            return Vec::new();
+        };
+        let key = active.source_package.trim().to_lowercase();
+        if let Some(raw) = self.latest_raw_session_by_aumid.get(&key).cloned() {
+            return self.on_session_updated(raw);
+        }
+        Vec::new()
+    }
+
     fn record_suggestion(
         &mut self,
         event: &SessionSnapshot,
@@ -290,11 +421,19 @@ impl TrackingController {
         {
             return;
         }
-        if self
-            .suggested_apps
-            .iter()
-            .any(|s| s.aumid.eq_ignore_ascii_case(&event.aumid))
-        {
+        let already_suggested = if let Some(ref domain) = event.browser_site_domain {
+            self.suggested_apps.iter().any(|s| {
+                s.site_domain
+                    .as_deref()
+                    .map(|d| d.eq_ignore_ascii_case(domain))
+                    .unwrap_or(false)
+            })
+        } else {
+            self.suggested_apps
+                .iter()
+                .any(|s| s.aumid.eq_ignore_ascii_case(&event.aumid))
+        };
+        if already_suggested {
             return;
         }
         if self.suggested_apps.len() >= MAX_SUGGESTED_APPS {
@@ -306,23 +445,30 @@ impl TrackingController {
             category,
             sample_title: event.title.clone(),
             sample_artist: event.artist.clone(),
+            site_domain: event.browser_site_domain.clone(),
+            site_name: event.browser_site_name.clone(),
         });
     }
 
     fn build_detected_sessions(&self) -> Vec<DetectedDesktopSession> {
         let p = self.prefs.get();
         let allowed_vec: Vec<&str> = p.allowed_apps.iter().map(String::as_str).collect();
+        let allowed_sites: Vec<&str> = p.allowed_browser_sites.iter().map(String::as_str).collect();
+        let blocked_sites: Vec<&str> = p.blocked_browser_sites.iter().map(String::as_str).collect();
         let mut list: Vec<DetectedDesktopSession> = self
             .latest_raw_session_by_aumid
             .values()
             .map(|raw| {
-                let decision = BrowserMediaGuard::evaluate(
+                let decision = BrowserMediaGuard::evaluate_with_site(
                     &raw.aumid,
                     &raw.title,
                     &raw.artist,
                     &raw.album,
                     p.browser_tracking_enabled,
                     &allowed_vec,
+                    raw.browser_site_domain.as_deref(),
+                    &allowed_sites,
+                    &blocked_sites,
                 );
                 DetectedDesktopSession {
                     aumid: raw.aumid.clone(),
@@ -332,6 +478,9 @@ impl TrackingController {
                     is_allowed: decision.allowed,
                     title: raw.title.clone(),
                     artist: raw.artist.clone(),
+                    site_domain: raw.browser_site_domain.clone(),
+                    site_name: raw.browser_site_name.clone(),
+                    decision_reason: decision.reason.to_string(),
                 }
             })
             .collect();
@@ -426,7 +575,35 @@ mod tests {
             thumbnail_hash: None,
             artwork_path: None,
             last_position_update_ms,
+            playback_type: None,
+            browser_site_domain: None,
+            browser_site_name: None,
         }
+    }
+
+    fn snap_site(
+        aumid: &str,
+        title: &str,
+        artist: &str,
+        status: PlaybackStatus,
+        position_ms: i64,
+        duration_ms: i64,
+        last_position_update_ms: i64,
+        site_domain: Option<&str>,
+        site_name: Option<&str>,
+    ) -> SessionSnapshot {
+        let mut s = snap_at(
+            aumid,
+            title,
+            artist,
+            status,
+            position_ms,
+            duration_ms,
+            last_position_update_ms,
+        );
+        s.browser_site_domain = site_domain.map(String::from);
+        s.browser_site_name = site_name.map(String::from);
+        s
     }
 
     fn snap(aumid: &str, title: &str, artist: &str, status: PlaybackStatus) -> SessionSnapshot {
@@ -474,13 +651,27 @@ mod tests {
         );
         let prefs = Arc::new(PreferencesStore::load_or_create(dir.path().join("prefs.json")).unwrap());
         let clock = Arc::new(FakeClock::new(10_000, 1_700_000_000_000));
-        let mut ctrl = TrackingController::new(clock, db, prefs);
+        let mut ctrl = TrackingController::new(clock.clone(), db, prefs);
 
-        ctrl.on_session_updated(snap("chrome.exe", "Bohemian Rhapsody", "Queen", PlaybackStatus::Playing));
+        ctrl.on_session_updated(snap_site(
+            "chrome.exe",
+            "Bohemian Rhapsody",
+            "Queen",
+            PlaybackStatus::Playing,
+            0,
+            180_000,
+            clock.current_time_millis(),
+            Some("music.youtube.com"),
+            Some("YouTube Music"),
+        ));
         assert!(ctrl.snapshot().now_tracking.is_none());
         assert_eq!(ctrl.snapshot().suggested_apps.len(), 1);
+        assert_eq!(
+            ctrl.snapshot().suggested_apps[0].site_domain.as_deref(),
+            Some("music.youtube.com")
+        );
 
-        ctrl.approve_suggested_app("chrome.exe");
+        ctrl.allow_browser_site("music.youtube.com");
         assert!(ctrl.snapshot().suggested_apps.is_empty());
         assert!(ctrl.snapshot().now_tracking.is_some());
     }
@@ -614,8 +805,8 @@ mod tests {
         let clock = Arc::new(FakeClock::new(10_000, 1_700_000_000_000));
         let mut ctrl = TrackingController::new(clock.clone(), db, prefs);
 
-        // Allow chrome.exe browser tracking
-        ctrl.on_session_updated(snap_at(
+        // Allow music.youtube.com browser site tracking
+        ctrl.on_session_updated(snap_site(
             "chrome.exe",
             "Bohemian Rhapsody",
             "Queen",
@@ -623,15 +814,17 @@ mod tests {
             0,
             240_000,
             clock.current_time_millis(),
+            Some("music.youtube.com"),
+            Some("YouTube Music"),
         ));
-        ctrl.approve_suggested_app("chrome.exe");
+        ctrl.allow_browser_site("music.youtube.com");
         assert!(ctrl.snapshot().now_tracking.as_ref().unwrap().is_playing);
 
         // Play for 20s
         clock.advance(20_000);
 
         // 1. Browser emits Stopped -> soft-paused, NOT finalized
-        let done_stopped = ctrl.on_session_updated(snap_at(
+        let done_stopped = ctrl.on_session_updated(snap_site(
             "chrome.exe",
             "Bohemian Rhapsody",
             "Queen",
@@ -639,6 +832,8 @@ mod tests {
             20_000,
             240_000,
             clock.current_time_millis(),
+            Some("music.youtube.com"),
+            Some("YouTube Music"),
         ));
         assert!(done_stopped.is_empty());
         let nt = ctrl.snapshot().now_tracking.unwrap();
@@ -647,7 +842,7 @@ mod tests {
 
         // 2. Browser emits None (WinRT Closed/Opened) -> still soft-paused, NOT finalized
         clock.advance(2_000);
-        let done_none = ctrl.on_session_updated(snap_at(
+        let done_none = ctrl.on_session_updated(snap_site(
             "chrome.exe",
             "Bohemian Rhapsody",
             "Queen",
@@ -655,13 +850,15 @@ mod tests {
             20_000,
             240_000,
             clock.current_time_millis(),
+            Some("music.youtube.com"),
+            Some("YouTube Music"),
         ));
         assert!(done_none.is_empty());
         assert!(!ctrl.snapshot().now_tracking.unwrap().is_playing);
 
         // 3. Browser emits Paused with transient blank title -> must NOT finalize as placeholder
         clock.advance(2_000);
-        let done_blank = ctrl.on_session_updated(snap_at(
+        let done_blank = ctrl.on_session_updated(snap_site(
             "chrome.exe",
             "",
             "",
@@ -669,6 +866,8 @@ mod tests {
             20_000,
             240_000,
             clock.current_time_millis(),
+            Some("music.youtube.com"),
+            Some("YouTube Music"),
         ));
         assert!(done_blank.is_empty());
         let nt_blank = ctrl.snapshot().now_tracking.unwrap();
@@ -677,7 +876,7 @@ mod tests {
 
         // 4. Resume playing for another 15s -> continues the SAME session (20s + 15s = 35s)
         clock.advance(2_000);
-        let done_resume = ctrl.on_session_updated(snap_at(
+        let done_resume = ctrl.on_session_updated(snap_site(
             "chrome.exe",
             "Bohemian Rhapsody",
             "Queen",
@@ -685,6 +884,8 @@ mod tests {
             20_000,
             240_000,
             clock.current_time_millis(),
+            Some("music.youtube.com"),
+            Some("YouTube Music"),
         ));
         assert!(done_resume.is_empty());
         assert!(ctrl.snapshot().now_tracking.unwrap().is_playing);
@@ -694,5 +895,91 @@ mod tests {
         assert_eq!(done_flush.len(), 1);
         assert_eq!(done_flush[0].raw_title, "Bohemian Rhapsody");
         assert_eq!(done_flush[0].actual_listened_ms, 35_000);
+    }
+
+    #[test]
+    fn browser_site_allow_block_remove_and_set() {
+        let dir = TempDir::new().unwrap();
+        let db = Arc::new(
+            Database::open(dir.path().join("collecto.db"), dir.path().join("artwork")).unwrap(),
+        );
+        let prefs = Arc::new(PreferencesStore::load_or_create(dir.path().join("prefs.json")).unwrap());
+        let clock = Arc::new(FakeClock::new(10_000, 1_700_000_000_000));
+        let mut ctrl = TrackingController::new(clock.clone(), db, prefs.clone());
+
+        ctrl.allow_browser_site("https://www.SoundCloud.com/artist/track");
+        assert!(prefs.get().allowed_browser_sites.contains("soundcloud.com"));
+
+        ctrl.block_browser_site("soundcloud.com");
+        assert!(!prefs.get().allowed_browser_sites.contains("soundcloud.com"));
+        assert!(prefs.get().blocked_browser_sites.contains("soundcloud.com"));
+
+        ctrl.remove_browser_site("soundcloud.com");
+        assert!(!prefs.get().blocked_browser_sites.contains("soundcloud.com"));
+
+        ctrl.set_allowed_browser_sites(vec![
+            "https://music.youtube.com".into(),
+            "open.spotify.com".into(),
+        ]);
+        let p = prefs.get();
+        assert!(p.allowed_browser_sites.contains("music.youtube.com"));
+        assert!(p.allowed_browser_sites.contains("open.spotify.com"));
+        assert!(p.browser_tracking_enabled);
+    }
+
+    #[test]
+    fn ghost_playtime_stops_when_switching_to_blocked_site() {
+        let dir = TempDir::new().unwrap();
+        let db = Arc::new(
+            Database::open(dir.path().join("collecto.db"), dir.path().join("artwork")).unwrap(),
+        );
+        let prefs = Arc::new(PreferencesStore::load_or_create(dir.path().join("prefs.json")).unwrap());
+        let clock = Arc::new(FakeClock::new(10_000, 1_700_000_000_000));
+        let mut ctrl = TrackingController::new(clock.clone(), db, prefs);
+
+        ctrl.allow_browser_site("music.youtube.com");
+
+        // Start playing a song on YouTube Music in Chrome
+        ctrl.on_session_updated(snap_site(
+            "chrome.exe",
+            "Bohemian Rhapsody",
+            "Queen",
+            PlaybackStatus::Playing,
+            0,
+            240_000,
+            clock.current_time_millis(),
+            Some("music.youtube.com"),
+            Some("YouTube Music"),
+        ));
+        assert!(ctrl.snapshot().now_tracking.unwrap().is_playing);
+
+        // Play for 10s
+        clock.advance(10_000);
+
+        // User switches to a Facebook Reel in the same Chrome browser -> disallowed!
+        ctrl.on_session_updated(snap_site(
+            "chrome.exe",
+            "Funny Cat Reel",
+            "Creator",
+            PlaybackStatus::Playing,
+            0,
+            30_000,
+            clock.current_time_millis(),
+            Some("facebook.com"),
+            Some("Facebook"),
+        ));
+
+        // Previous song must be paused immediately so it stops ticking
+        let nt_after_fb = ctrl.snapshot().now_tracking.unwrap();
+        assert!(!nt_after_fb.is_playing);
+        assert_eq!(nt_after_fb.accumulated_ms, 10_000);
+
+        // Advancing clock 60s must NOT add ghost playtime
+        clock.advance(60_000);
+        ctrl.on_tick();
+        if let Some(nt_later) = ctrl.snapshot().now_tracking {
+            assert!(!nt_later.is_playing);
+            assert_eq!(nt_later.accumulated_ms, 10_000);
+        }
     }
 }
