@@ -111,7 +111,8 @@ fun AlbumShareSheet(
             if (item.completedInOrder) {
                 AlbumCompleteKeepsakeContent(
                     item = item,
-                    onDismiss = onDismiss
+                    onDismiss = onDismiss,
+                    onRefreshAlbumMetadata = onRefreshAlbumMetadata
                 )
             } else {
                 AlbumListeningJourneyContent(
@@ -127,7 +128,8 @@ fun AlbumShareSheet(
 @Composable
 private fun AlbumCompleteKeepsakeContent(
     item: RecentAlbumItem,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onRefreshAlbumMetadata: (suspend (artist: String, album: String) -> com.musictracker.app.data.artwork.AlbumSyncResult?)? = null
 ) {
     val context = LocalContext.current
     val colors = LiquidGlassTheme.colors
@@ -368,6 +370,31 @@ private fun AlbumCompleteKeepsakeContent(
                     }
                 },
                 modifier = Modifier.weight(1f)
+            )
+        }
+
+        if (onRefreshAlbumMetadata != null) {
+            var isRefreshingCover by remember { mutableStateOf(false) }
+            SheetActionButton(
+                label = if (isRefreshingCover) "Refreshing cover & info…" else "Refresh cover & track info",
+                icon = Icons.Rounded.Refresh,
+                prominent = false,
+                enabled = !isRefreshingCover && !isExporting,
+                onClick = {
+                    coroutineScope.launch {
+                        isRefreshingCover = true
+                        val res = runCatching {
+                            onRefreshAlbumMetadata(item.stat.artist, item.stat.album)
+                        }.getOrNull()
+                        statusFeedback = if (res?.succeeded == true) {
+                            "Cover & track info refreshed."
+                        } else {
+                            "Could not refresh cover right now."
+                        }
+                        isRefreshingCover = false
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
             )
         }
 
