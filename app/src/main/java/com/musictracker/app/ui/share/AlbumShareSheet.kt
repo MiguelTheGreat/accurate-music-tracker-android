@@ -375,6 +375,16 @@ private fun AlbumCompleteKeepsakeContent(
 
         if (onRefreshAlbumMetadata != null) {
             var isRefreshingCover by remember { mutableStateOf(false) }
+            var refreshMessage by remember { mutableStateOf<String?>(null) }
+            if (refreshMessage != null) {
+                Text(
+                    text = refreshMessage.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.labelSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             SheetActionButton(
                 label = if (isRefreshingCover) "Refreshing cover & info…" else "Refresh cover & track info",
                 icon = Icons.Rounded.Refresh,
@@ -383,10 +393,11 @@ private fun AlbumCompleteKeepsakeContent(
                 onClick = {
                     coroutineScope.launch {
                         isRefreshingCover = true
+                        refreshMessage = null
                         val res = runCatching {
                             onRefreshAlbumMetadata(item.stat.artist, item.stat.album)
                         }.getOrNull()
-                        statusFeedback = if (res?.succeeded == true) {
+                        refreshMessage = if (res?.succeeded == true) {
                             "Cover & track info refreshed."
                         } else {
                             "Could not refresh cover right now."
