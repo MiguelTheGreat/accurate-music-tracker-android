@@ -22,7 +22,8 @@ data class AlbumOnlineTracklist(
     val albumArtist: String?,
     val genre: String?,
     val trackCount: Int,
-    val tracks: List<AlbumTracklistEntry>
+    val tracks: List<AlbumTracklistEntry>,
+    val coverUrl: String? = null
 )
 
 class OnlineArtworkFetcher(
@@ -55,16 +56,16 @@ class OnlineArtworkFetcher(
         val query = buildTrackQuery(artist = artist, title = title) ?: return null
         val encoded = encodeQuery(query)
 
-        val deezerJson = httpClient.getText("$DEEZER_TRACK_SEARCH_URL?q=$encoded&limit=1")
-        val deezerUrl = deezerJson?.let(::parseDeezerTrackCoverUrl)
+        val deezerJson = httpClient.getText("$DEEZER_TRACK_SEARCH_URL?q=$encoded&limit=10")
+        val deezerUrl = deezerJson?.let { parseDeezerTrackSearchHit(it, targetArtist = artist)?.coverUrl }
         if (deezerUrl != null) {
             return deezerUrl
         }
 
         val itunesJson = httpClient.getText(
-            "$ITUNES_TRACK_SEARCH_URL?term=$encoded&entity=song&limit=1"
+            "$ITUNES_TRACK_SEARCH_URL?term=$encoded&entity=song&limit=10"
         )
-        return itunesJson?.let(::parseItunesTrackCoverUrl)
+        return itunesJson?.let { parseItunesTrackMetadata(it, targetArtist = artist)?.coverUrl }
     }
 
     suspend fun fetchTrackMetadata(
@@ -76,7 +77,9 @@ class OnlineArtworkFetcher(
         val encoded = encodeQuery(query)
 
         val deezerJson = httpClient.getText("$DEEZER_TRACK_SEARCH_URL?q=$encoded&limit=10")
-        val deezerHit = deezerJson?.let { parseDeezerTrackSearchHit(it, targetAlbum = album) }
+        val deezerHit = deezerJson?.let {
+            parseDeezerTrackSearchHit(it, targetAlbum = album, targetArtist = artist)
+        }
         if (deezerHit != null) {
             var genre: String? = null
             var albumTrackCount: Int? = null
@@ -111,7 +114,9 @@ class OnlineArtworkFetcher(
         val itunesJson = httpClient.getText(
             "$ITUNES_TRACK_SEARCH_URL?term=$encoded&entity=song&limit=10"
         )
-        return itunesJson?.let { parseItunesTrackMetadata(it, targetAlbum = album) }
+        return itunesJson?.let {
+            parseItunesTrackMetadata(it, targetAlbum = album, targetArtist = artist)
+        }
     }
 
     suspend fun fetchAlbumTracklist(
@@ -202,31 +207,38 @@ class OnlineArtworkFetcher(
 
     internal fun parseItunesTrackMetadata(
         jsonText: String,
-        targetAlbum: String = ""
+        targetAlbum: String = "",
+        targetArtist: String = ""
     ): TrackOnlineMetadata? {
         return runCatching {
             val root = JSONObject(jsonText)
             val results = root.optJSONArray("results") ?: return null
             if (results.length() == 0) return null
-            var bestObj = results.optJSONObject(0) ?: return null
-            var bestScore = scoreAlbumCandidate(bestObj.optString("collectionName"), targetAlbum)
-            for (i in 1 until results.length()) {
+            val normTargetArtist = normalizeTitleForMatch(targetArtist)
+                .takeIf { it.isNotEmpty() && it !in GENERIC_ARTISTS }
+            var bestObj: JSONObject? = null
+            var bestScore = Int.MIN_VALUE
+            for (i in 0 until results.length()) {
                 val candidate = results.optJSONObject(i) ?: continue
-                val score = scoreAlbumCandidate(candidate.optString("collectionName"), targetAlbum)
+                val candArtist = normalizeTitleForMatch(candidate.optString("artistName"))
+                val artistScore = scoreArtistMatch(candArtist, normTargetArtist)
+                if (normTargetArtist != null && artistScore < 0) continue
+                val score = scoreAlbumCandidate(candidate.optString("collectionName"), targetAlbum) + artistScore
                 if (score > bestScore) {
                     bestScore = score
                     bestObj = candidate
                 }
             }
-            val rawUrl = bestObj.optString("artworkUrl100").trim()
+            val chosen = bestObj ?: return null
+            val rawUrl = chosen.optString("artworkUrl100").trim()
             val coverUrl = if (isHttpUrl(rawUrl)) {
                 rawUrl.replace("100x100bb", "600x600bb")
             } else {
                 null
             }
-            val genre = bestObj.optString("primaryGenreName").trim().ifBlank { null }
-            val trackCount = bestObj.optInt("trackCount", -1).takeIf { it > 0 }
-            val trackNumber = bestObj.optInt("trackNumber", -1).takeIf { it > 0 }
+            val genre = chosen.optString("primaryGenreName").trim().ifBlank { null }
+            val trackCount = chosen.optInt("trackCount", -1).takeIf { it > 0 }
+            val trackNumber = chosen.optInt("trackNumber", -1).takeIf { it > 0 }
             if (coverUrl == null && genre == null && trackCount == null && trackNumber == null) {
                 null
             } else {
@@ -242,27 +254,33 @@ class OnlineArtworkFetcher(
 
     private fun parseDeezerTrackSearchHit(
         jsonText: String,
-        targetAlbum: String = ""
+        targetAlbum: String = "",
+        targetArtist: String = ""
     ): DeezerTrackSearchHit? {
         return runCatching {
             val root = JSONObject(jsonText)
             val data = root.optJSONArray("data") ?: return null
             if (data.length() == 0) return null
-            var bestObj = data.optJSONObject(0) ?: return null
-            var bestScore = scoreAlbumCandidate(
-                bestObj.optJSONObject("album")?.optString("title").orEmpty(),
-                targetAlbum
-            )
-            for (i in 1 until data.length()) {
+            val normTargetArtist = normalizeTitleForMatch(targetArtist)
+                .takeIf { it.isNotEmpty() && it !in GENERIC_ARTISTS }
+            var bestObj: JSONObject? = null
+            var bestScore = Int.MIN_VALUE
+            for (i in 0 until data.length()) {
                 val candidate = data.optJSONObject(i) ?: continue
+                val candArtist = normalizeTitleForMatch(
+                    candidate.optJSONObject("artist")?.optString("name").orEmpty()
+                )
+                val artistScore = scoreArtistMatch(candArtist, normTargetArtist)
+                if (normTargetArtist != null && artistScore < 0) continue
                 val albumTitle = candidate.optJSONObject("album")?.optString("title").orEmpty()
-                val score = scoreAlbumCandidate(albumTitle, targetAlbum)
+                val score = scoreAlbumCandidate(albumTitle, targetAlbum) + artistScore
                 if (score > bestScore) {
                     bestScore = score
                     bestObj = candidate
                 }
             }
-            val album = bestObj.optJSONObject("album")
+            val chosen = bestObj ?: return null
+            val album = chosen.optJSONObject("album")
             val coverUrl = album?.let {
                 firstValidHttpUrl(
                     it.optString("cover_xl"),
@@ -270,9 +288,9 @@ class OnlineArtworkFetcher(
                     it.optString("cover_medium")
                 )
             }
-            val trackId = bestObj.optLong("id", -1L)
+            val trackId = chosen.optLong("id", -1L)
             val albumId = album?.optLong("id", -1L) ?: -1L
-            val trackPosition = bestObj.optInt("track_position", -1).takeIf { it > 0 }
+            val trackPosition = chosen.optInt("track_position", -1).takeIf { it > 0 }
             if (coverUrl == null && albumId <= 0L && trackId <= 0L && trackPosition == null) {
                 null
             } else {
@@ -284,6 +302,16 @@ class OnlineArtworkFetcher(
                 )
             }
         }.getOrNull()
+    }
+
+    private fun scoreArtistMatch(candArtist: String, targetArtist: String?): Int {
+        if (targetArtist.isNullOrEmpty()) return 0
+        if (candArtist.isEmpty()) return -200
+        return when {
+            candArtist == targetArtist -> 120
+            candArtist.contains(targetArtist) || targetArtist.contains(candArtist) -> 60
+            else -> -200
+        }
     }
 
     private fun scoreAlbumCandidate(candidateAlbum: String, targetAlbum: String): Int {
@@ -428,6 +456,11 @@ class OnlineArtworkFetcher(
                     }
                 }
             }
+            val coverUrl = firstValidHttpUrl(
+                root.optString("cover_xl"),
+                root.optString("cover_big"),
+                root.optString("cover_medium")
+            )
             val nbTracks = root.optInt("nb_tracks", -1).takeIf { it > 0 } ?: tracks.size
             if (nbTracks < 2 || tracks.isEmpty()) {
                 null
@@ -437,7 +470,8 @@ class OnlineArtworkFetcher(
                     albumArtist = albumArtist,
                     genre = genre,
                     trackCount = maxOf(nbTracks, tracks.size),
-                    tracks = tracks
+                    tracks = tracks,
+                    coverUrl = coverUrl
                 )
             }
         }.getOrNull()
@@ -511,6 +545,7 @@ class OnlineArtworkFetcher(
             var albumArtist: String? = null
             var genre: String? = null
             var declaredTrackCount: Int? = null
+            var coverUrl: String? = null
 
             data class RawItunesSong(val disc: Int, val track: Int, val title: String)
             val rawSongs = mutableListOf<RawItunesSong>()
@@ -523,6 +558,10 @@ class OnlineArtworkFetcher(
                         albumArtist = item.optString("artistName").trim().ifBlank { null }
                         genre = item.optString("primaryGenreName").trim().ifBlank { null }
                         declaredTrackCount = item.optInt("trackCount", -1).takeIf { it > 0 }
+                        val rawUrl = item.optString("artworkUrl100").trim()
+                        if (isHttpUrl(rawUrl)) {
+                            coverUrl = rawUrl.replace("100x100bb", "600x600bb")
+                        }
                     }
                     "track" -> {
                         if (item.optString("kind") != "song" && item.optString("kind").isNotEmpty()) {
@@ -554,7 +593,8 @@ class OnlineArtworkFetcher(
                 albumArtist = albumArtist,
                 genre = genre,
                 trackCount = finalTrackCount,
-                tracks = sortedTracks
+                tracks = sortedTracks,
+                coverUrl = coverUrl
             )
         }.getOrNull()
     }

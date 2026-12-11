@@ -317,6 +317,22 @@ class ArtworkRepository(
                     }
                 }
 
+                if (forceRefresh) {
+                    val coverUrl = tracklist.coverUrl
+                    val coverBytes = coverUrl?.let { onlineFetcher.downloadImageBytes(it) }
+                    if (coverBytes != null) {
+                        var updatedAnyCover = false
+                        for (localTrack in matchingLocalTracks) {
+                            if (cacheManager.saveTrackBytes(localTrack.dedupKey, coverBytes) != null) {
+                                updatedAnyCover = true
+                            }
+                        }
+                        if (updatedAnyCover) {
+                            notifyArtworkUpdated()
+                        }
+                    }
+                }
+
                 AlbumSyncResult(
                     succeeded = matchedCount > 0,
                     matchedTracks = matchedCount,
