@@ -6,6 +6,7 @@ import android.net.Uri
 import com.musictracker.app.data.db.ArtistMetadataDao
 import com.musictracker.app.data.db.ArtistMetadataEntity
 import com.musictracker.app.data.db.TrackDao
+import com.musictracker.app.domain.normalization.MusicMetadataNormalizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -322,6 +323,19 @@ class ArtworkRepository(
                     val coverBytes = coverUrl?.let { onlineFetcher.downloadImageBytes(it) }
                     if (coverBytes != null) {
                         var updatedAnyCover = false
+                        val albumKeys = buildSet {
+                            if (cleanArtist.isNotEmpty()) {
+                                add(MusicMetadataNormalizer.buildDedupKey(cleanArtist, cleanAlbum))
+                            }
+                            tracklist.albumArtist?.trim()?.takeIf { it.isNotEmpty() }?.let { artistName ->
+                                add(MusicMetadataNormalizer.buildDedupKey(artistName, cleanAlbum))
+                            }
+                        }
+                        for (albumKey in albumKeys) {
+                            if (cacheManager.saveTrackBytes(albumKey, coverBytes) != null) {
+                                updatedAnyCover = true
+                            }
+                        }
                         for (localTrack in matchingLocalTracks) {
                             if (cacheManager.saveTrackBytes(localTrack.dedupKey, coverBytes) != null) {
                                 updatedAnyCover = true
