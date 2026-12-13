@@ -87,8 +87,10 @@ internal object GalleryCardRenderer {
             ShareCardCanvasUtils.textPaint(heroSize, textMain, sansBold)
         )
 
-        val subText = when (data.mode) {
-            ShareCardMode.LISTENING_DNA -> data.dna?.personality?.proofLine ?: "Listening DNA"
+        val subText = when {
+            data.featuredTrack != null -> "${data.featuredTrack.artist}${if (data.featuredTrack.album.isNotBlank()) " · ${data.featuredTrack.album}" else ""}"
+            data.featuredArtist != null -> if (data.hideExactCounts) "${data.featuredArtist.uniqueTrackCount} tracks" else "${formatSummaryDuration(data.featuredArtist.totalListenedMs)} · ${data.featuredArtist.playCount} plays"
+            data.mode == ShareCardMode.LISTENING_DNA -> data.dna?.personality?.proofLine ?: "Listening DNA"
             else -> if (data.hideExactCounts) {
                 "Streak ${data.streakDays}d · Peak ${data.peakHour?.let(::formatPeakHourLabel) ?: "—"}"
             } else {
@@ -103,12 +105,18 @@ internal object GalleryCardRenderer {
         )
 
         var y = content.top + heroSize + 96f
-        val rows = if (data.mode == ShareCardMode.TOP_ARTIST) {
-            data.topArtists.take(5).mapIndexed { i, a ->
+        val rows = when {
+            data.featuredTrack != null -> listOf(
+                Triple("01", "Time Listened", if (data.hideExactCounts) "Tracked" else formatSummaryDuration(data.featuredTrack.totalListenedMs)),
+                Triple("02", "Total Plays", if (data.hideExactCounts) "On Repeat" else "${data.featuredTrack.playCount} plays")
+            )
+            data.featuredArtist != null -> data.topTracks.take(5).mapIndexed { i, t ->
+                Triple("#${i + 1}", t.title, if (data.hideExactCounts) "" else formatSummaryDuration(t.totalListenedMs))
+            }
+            data.mode == ShareCardMode.TOP_ARTIST -> data.topArtists.take(5).mapIndexed { i, a ->
                 Triple("#${i + 1}", a.artist, if (data.hideExactCounts) "" else formatSummaryDuration(a.totalListenedMs))
             }
-        } else {
-            data.topTracks.take(5).mapIndexed { i, t ->
+            else -> data.topTracks.take(5).mapIndexed { i, t ->
                 Triple("#${i + 1}", "${t.title} — ${t.artist}", if (data.hideExactCounts) "" else formatSummaryDuration(t.totalListenedMs))
             }
         }

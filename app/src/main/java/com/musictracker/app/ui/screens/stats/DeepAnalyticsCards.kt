@@ -43,6 +43,7 @@ fun WeeklyCadenceCard(
 ) {
     if (buckets.isEmpty() || buckets.all { it.totalListenedMs <= 0L }) return
     val colors = LiquidGlassTheme.colors
+    val haptic = com.musictracker.app.ui.theme.rememberCollectoHaptic()
     var selectedDayIso by remember { mutableStateOf<Int?>(null) }
 
     val maxMs = remember(buckets) { buckets.maxOf { it.totalListenedMs }.coerceAtLeast(1L) }
@@ -96,6 +97,7 @@ fun WeeklyCadenceCard(
                         .weight(1f)
                         .fillMaxHeight()
                         .clickable {
+                            haptic(com.musictracker.app.ui.theme.CollectoHapticKind.TICK)
                             selectedDayIso = if (selectedDayIso == bucket.dayOfWeekIso) null else bucket.dayOfWeekIso
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -130,7 +132,7 @@ fun WeeklyCadenceCard(
 }
 
 /**
- * Compact 14-day inline activity sparkline on Stats; tapping opens the full 52-week calendar.
+ * Compact 14-day inline activity sparkline on Listening Lab; tapping opens the full 52-week calendar.
  */
 @Composable
 fun ActivitySparklineCard(
@@ -140,6 +142,7 @@ fun ActivitySparklineCard(
 ) {
     if (points.isEmpty()) return
     val colors = LiquidGlassTheme.colors
+    val haptic = com.musictracker.app.ui.theme.rememberCollectoHaptic()
     val maxMs = remember(points) { points.maxOf { it.totalListenedMs }.coerceAtLeast(1L) }
     val activeDays = remember(points) { points.count { it.totalListenedMs > 0L } }
 
@@ -149,7 +152,10 @@ fun ActivitySparklineCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .clickable(onClick = onOpenCalendar),
+            .clickable {
+                haptic(com.musictracker.app.ui.theme.CollectoHapticKind.POP)
+                onOpenCalendar()
+            },
         shape = cardShape,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
     ) {
@@ -168,30 +174,35 @@ fun ActivitySparklineCard(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Row(
+        val idleColor = colors.controlTrackFill
+        val todayColor = colors.accentBlue
+        val activeColor = colors.accentBlue.copy(alpha = 0.45f)
+        androidx.compose.foundation.Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(40.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.Bottom
+                .height(40.dp)
         ) {
-            points.forEach { pt ->
+            val count = points.size.coerceAtLeast(1)
+            val gapPx = 4.dp.toPx()
+            val barW = ((size.width - gapPx * (count - 1)) / count).coerceAtLeast(2f)
+            for (i in points.indices) {
+                val pt = points[i]
                 val ratio = if (pt.totalListenedMs > 0L) {
                     (pt.totalListenedMs.toFloat() / maxMs.toFloat()).coerceIn(0.14f, 1f)
                 } else {
                     0.08f
                 }
-                val barColor = when {
-                    pt.totalListenedMs <= 0L -> colors.controlTrackFill
-                    pt.isToday -> colors.accentBlue
-                    else -> colors.accentBlue.copy(alpha = 0.45f)
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(ratio)
-                        .clip(LiquidGlassShapes.Capsule)
-                        .background(barColor)
+                val h = size.height * ratio
+                val x = i * (barW + gapPx)
+                drawRoundRect(
+                    color = when {
+                        pt.totalListenedMs <= 0L -> idleColor
+                        pt.isToday -> todayColor
+                        else -> activeColor
+                    },
+                    topLeft = androidx.compose.ui.geometry.Offset(x, size.height - h),
+                    size = androidx.compose.ui.geometry.Size(barW, h),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW / 2f, barW / 2f)
                 )
             }
         }

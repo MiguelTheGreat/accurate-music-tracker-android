@@ -238,21 +238,33 @@ fun ShareCardSheet(
                     .padding(bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val isSpotlightMode = initialConfig.featuredArtist != null || initialConfig.featuredTrack != null
+                val headerSubtitle = when {
+                    initialConfig.featuredArtist != null -> "Artist Spotlight · ${initialConfig.featuredArtist.artist}"
+                    initialConfig.featuredTrack != null -> "Track Spotlight · ${initialConfig.featuredTrack.title}"
+                    else -> "Choose a print style, layout & format"
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
                             text = "Share Studio",
                             style = MaterialTheme.typography.titleLarge,
                             color = colors.labelPrimary
                         )
                         Text(
-                            text = "Choose a print style, layout & format",
+                            text = headerSubtitle,
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.labelSecondary
+                            color = colors.labelSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -329,22 +341,24 @@ fun ShareCardSheet(
                     }
                 }
 
-                // Mode picker
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ShareCardMode.entries.forEach { mode ->
-                        ShareOptionPill(
-                            label = mode.label,
-                            selected = selectedMode == mode,
-                            onClick = {
-                                selectedMode = mode
-                                statusFeedback = null
-                            }
-                        )
+                // Mode picker (hidden when spotlighting a specific Artist or Track)
+                if (!isSpotlightMode) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ShareCardMode.entries.forEach { mode ->
+                            ShareOptionPill(
+                                label = mode.label,
+                                selected = selectedMode == mode,
+                                onClick = {
+                                    selectedMode = mode
+                                    statusFeedback = null
+                                }
+                            )
+                        }
                     }
                 }
 

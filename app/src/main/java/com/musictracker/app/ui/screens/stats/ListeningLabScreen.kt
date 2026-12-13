@@ -57,18 +57,6 @@ fun ListeningLabRoute(
     var showActivityCalendar by remember { mutableStateOf(false) }
     var showShareDna by remember { mutableStateOf(false) }
 
-    val context = LocalContext.current
-    val socialPrefs = remember(context) {
-        (context.applicationContext as? com.musictracker.app.MusicTrackerApplication)
-            ?.appContainer
-            ?.socialAndSecretsPreferencesStore
-    }
-    val savedHandle by (socialPrefs?.displayHandle ?: flowOf("")).collectAsStateWithLifecycle(initialValue = "")
-    val savedHideExact by (socialPrefs?.hideExactStatsOnShare ?: flowOf(false)).collectAsStateWithLifecycle(initialValue = false)
-    val savedTemplateName by (socialPrefs?.preferredShareTemplate ?: flowOf("RISOGRAPH")).collectAsStateWithLifecycle(initialValue = "RISOGRAPH")
-    val unlockedSecrets by (socialPrefs?.unlockedSecrets ?: flowOf(emptySet())).collectAsStateWithLifecycle(initialValue = emptySet())
-    val coroutineScope = rememberCoroutineScope()
-
     val timeframeOptions = remember {
         listOf(
             StatsTimeframe.TODAY,
@@ -198,6 +186,18 @@ fun ListeningLabRoute(
     }
 
     if (showShareDna) {
+        val context = LocalContext.current
+        val socialPrefs = remember(context) {
+            (context.applicationContext as? com.musictracker.app.MusicTrackerApplication)
+                ?.appContainer
+                ?.socialAndSecretsPreferencesStore
+        }
+        val savedHandle by (socialPrefs?.displayHandle ?: flowOf("")).collectAsStateWithLifecycle(initialValue = "")
+        val savedHideExact by (socialPrefs?.hideExactStatsOnShare ?: flowOf(false)).collectAsStateWithLifecycle(initialValue = false)
+        val savedTemplateName by (socialPrefs?.preferredShareTemplate ?: flowOf("RISOGRAPH")).collectAsStateWithLifecycle(initialValue = "RISOGRAPH")
+        val unlockedSecrets by (socialPrefs?.unlockedSecrets ?: flowOf(emptySet())).collectAsStateWithLifecycle(initialValue = emptySet())
+        val coroutineScope = rememberCoroutineScope()
+
         ShareCardSheet(
             initialConfig = ShareSheetInitialConfig(mode = ShareCardMode.LISTENING_DNA),
             timeframe = uiState.selectedTimeframe,

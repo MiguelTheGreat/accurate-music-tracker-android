@@ -202,25 +202,31 @@ private fun TraitPillBarRow(trait: ListeningTraitScore) {
                 color = colors.labelTertiary
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        val activeColor = colors.accentBlue
+        val nearColor = colors.accentBlue.copy(alpha = 0.42f)
+        val idleColor = colors.controlTrackFill
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
         ) {
+            val gapPx = 4.dp.toPx()
+            val segW = ((size.width - gapPx * (segmentCount - 1)) / segmentCount).coerceAtLeast(2f)
+            val cy = size.height / 2f
             for (i in 0 until segmentCount) {
                 val isMarker = i == activeIdx
                 val isNear = kotlin.math.abs(i - activeIdx) == 1
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(if (isMarker) 7.dp else 5.dp)
-                        .clip(LiquidGlassShapes.Capsule)
-                        .background(
-                            when {
-                                isMarker -> colors.accentBlue
-                                isNear -> colors.accentBlue.copy(alpha = 0.42f)
-                                else -> colors.controlTrackFill
-                            }
-                        )
+                val h = if (isMarker) 7.dp.toPx() else 5.dp.toPx()
+                val x = i * (segW + gapPx)
+                drawRoundRect(
+                    color = when {
+                        isMarker -> activeColor
+                        isNear -> nearColor
+                        else -> idleColor
+                    },
+                    topLeft = Offset(x, cy - h / 2f),
+                    size = androidx.compose.ui.geometry.Size(segW, h),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2f, h / 2f)
                 )
             }
         }

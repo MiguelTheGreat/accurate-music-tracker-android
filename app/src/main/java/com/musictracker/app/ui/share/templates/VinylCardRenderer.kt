@@ -108,8 +108,10 @@ internal object VinylCardRenderer {
         canvas.drawText(ShareCardCanvasUtils.ellipsize(headline, titlePaint, width - padH * 2f), padH, y, titlePaint)
 
         y += 44f
-        val subline = when (data.mode) {
-            ShareCardMode.LISTENING_DNA -> data.dna?.personality?.proofLine ?: "Listening DNA"
+        val subline = when {
+            data.featuredTrack != null -> "${data.featuredTrack.artist}${if (data.featuredTrack.album.isNotBlank()) " · ${data.featuredTrack.album}" else ""}"
+            data.featuredArtist != null -> "${formatSummaryDuration(data.featuredArtist.totalListenedMs)} · ${data.featuredArtist.playCount} plays · ${data.featuredArtist.uniqueTrackCount} tracks"
+            data.mode == ShareCardMode.LISTENING_DNA -> data.dna?.personality?.proofLine ?: "Listening DNA"
             else -> data.topArtists.firstOrNull()?.artist ?: "Collecto Archive"
         }
         canvas.drawText(
@@ -129,9 +131,16 @@ internal object VinylCardRenderer {
         y += 40f
 
         val footerY = height - if (isStory) 96f else 58f
-        val rows: List<Pair<String, String>> = when (data.mode) {
-            ShareCardMode.TOP_ARTIST -> data.topArtists.take(4).map { it.artist to if (data.hideExactCounts) "" else formatSummaryDuration(it.totalListenedMs) }
-            ShareCardMode.ALBUM_COLLAGE -> data.topAlbums.take(4).map { it.album to it.artist }
+        val rows: List<Pair<String, String>> = when {
+            data.featuredTrack != null -> listOf(
+                "Time Listened" to if (data.hideExactCounts) "Tracked" else formatSummaryDuration(data.featuredTrack.totalListenedMs),
+                "Total Plays" to if (data.hideExactCounts) "On Repeat" else "${data.featuredTrack.playCount} ${if (data.featuredTrack.playCount == 1) "play" else "plays"}"
+            )
+            data.featuredArtist != null -> data.topTracks.take(4).map {
+                it.title to if (data.hideExactCounts) "" else formatSummaryDuration(it.totalListenedMs)
+            }
+            data.mode == ShareCardMode.TOP_ARTIST -> data.topArtists.take(4).map { it.artist to if (data.hideExactCounts) "" else formatSummaryDuration(it.totalListenedMs) }
+            data.mode == ShareCardMode.ALBUM_COLLAGE -> data.topAlbums.take(4).map { it.album to it.artist }
             else -> data.topTracks.take(4).map { it.title to if (data.hideExactCounts) it.artist else formatSummaryDuration(it.totalListenedMs) }
         }
         val rowPaint = ShareCardCanvasUtils.textPaint(26f, textMain, Typeface.SANS_SERIF)

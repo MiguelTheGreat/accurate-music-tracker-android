@@ -88,14 +88,30 @@ internal object ReceiptCardRenderer {
 
         data class ReceiptRow(val qty: String, val title: String, val subtitle: String?, val time: String)
 
-        val rows: List<ReceiptRow> = when (data.mode) {
-            ShareCardMode.TOP_ARTIST -> data.topArtists.take(7).mapIndexed { i, a ->
+        val rows: List<ReceiptRow> = when {
+            data.featuredTrack != null -> {
+                val t = data.featuredTrack
+                listOf(
+                    ReceiptRow("01", t.title, t.artist, formatSummaryDuration(t.totalListenedMs)),
+                    ReceiptRow("PL", "${t.playCount} ${if (t.playCount == 1) "play" else "plays"}", t.album.ifBlank { null }, "")
+                )
+            }
+            data.featuredArtist != null -> {
+                val a = data.featuredArtist
+                val trackRows = data.topTracks.take(5).mapIndexed { i, t ->
+                    ReceiptRow("0${i + 1}", t.title, "${t.playCount} plays", formatSummaryDuration(t.totalListenedMs))
+                }
+                if (trackRows.isNotEmpty()) trackRows else listOf(
+                    ReceiptRow("01", a.artist, "${a.playCount} plays", formatSummaryDuration(a.totalListenedMs))
+                )
+            }
+            data.mode == ShareCardMode.TOP_ARTIST -> data.topArtists.take(7).mapIndexed { i, a ->
                 ReceiptRow("0${i + 1}", a.artist, "${a.playCount} plays", formatSummaryDuration(a.totalListenedMs))
             }
-            ShareCardMode.ALBUM_COLLAGE -> data.topAlbums.take(7).mapIndexed { i, a ->
+            data.mode == ShareCardMode.ALBUM_COLLAGE -> data.topAlbums.take(7).mapIndexed { i, a ->
                 ReceiptRow("0${i + 1}", a.album, a.artist, formatSummaryDuration(a.totalListenedMs))
             }
-            ShareCardMode.LISTENING_DNA -> buildList {
+            data.mode == ShareCardMode.LISTENING_DNA -> buildList {
                 val dna = data.dna
                 add(ReceiptRow("ID", dna?.personality?.title ?: "Sound Collector", "Listening Archetype", "DNA"))
                 dna?.traits?.forEachIndexed { idx, t ->
@@ -110,6 +126,10 @@ internal object ReceiptCardRenderer {
                 ReceiptRow("0${i + 1}", t.title, t.artist, formatSummaryDuration(t.totalListenedMs))
             }
         }
+
+        val totalMsForReceipt = data.featuredTrack?.totalListenedMs
+            ?: data.featuredArtist?.totalListenedMs
+            ?: data.summary.totalListenedMs
 
         val itemPaint = ShareCardCanvasUtils.textPaint(24f, ink, monoBold)
         val subPaint = ShareCardCanvasUtils.textPaint(18f, Color.rgb(122, 118, 112), monoReg)
@@ -141,7 +161,7 @@ internal object ReceiptCardRenderer {
         ty += 40f
         canvas.drawText("TOTAL LISTENED", left, ty, itemPaint)
         canvas.drawText(
-            formatSummaryDuration(data.summary.totalListenedMs),
+            formatSummaryDuration(totalMsForReceipt),
             right,
             ty,
             amtPaint

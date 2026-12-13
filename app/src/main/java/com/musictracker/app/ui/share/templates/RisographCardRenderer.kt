@@ -322,6 +322,59 @@ internal object RisographCardRenderer {
         sansBold: Typeface,
         monoBold: Typeface
     ) {
+        val featured = data.featuredArtist
+        if (featured != null) {
+            val isCompact = data.aspectRatio == ShareAspectRatio.SQUARE_1_1
+            val artSize = if (isCompact) 260f else 360f
+            val artRect = RectF(
+                bounds.centerX() - artSize / 2f,
+                bounds.top + 20f,
+                bounds.centerX() + artSize / 2f,
+                bounds.top + 20f + artSize
+            )
+            canvas.drawRoundRect(
+                RectF(artRect.left + 12f, artRect.top + 12f, artRect.right + 12f, artRect.bottom + 12f),
+                artSize / 2f,
+                artSize / 2f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ShareCardCanvasUtils.withAlpha(inkSecondary, 115) }
+            )
+            ShareCardCanvasUtils.drawCircularArtwork(canvas, artRect, data.primaryArtwork, featured.artist)
+
+            val nameY = artRect.bottom + if (isCompact) 62f else 84f
+            val namePaint = ShareCardCanvasUtils.fitTextPaint(featured.artist, if (isCompact) 52f else 64f, 34f, bounds.width(), textMain, sansBold, Paint.Align.CENTER)
+            canvas.drawText(ShareCardCanvasUtils.ellipsize(featured.artist, namePaint, bounds.width()), bounds.centerX(), nameY, namePaint)
+
+            val statsLine = if (data.hideExactCounts) {
+                "${featured.uniqueTrackCount} tracks in rotation"
+            } else {
+                "${formatSummaryDuration(featured.totalListenedMs)}  ·  ${featured.playCount} plays  ·  ${featured.uniqueTrackCount} tracks"
+            }
+            canvas.drawText(statsLine, bounds.centerX(), nameY + 42f, ShareCardCanvasUtils.textPaint(24f, inkPrimary, monoBold, Paint.Align.CENTER))
+
+            var y = nameY + if (isCompact) 88f else 112f
+            val artistTracks = data.topTracks.take(3)
+            if (artistTracks.isNotEmpty() && y + 60f <= bounds.bottom) {
+                canvas.drawText("TOP TRACKS", bounds.left, y, ShareCardCanvasUtils.textPaint(20f, textMuted, monoBold, letterSpacing = 0.1f))
+                y += 46f
+                artistTracks.forEachIndexed { idx, t ->
+                    if (y + 42f <= bounds.bottom) {
+                        canvas.drawText("0${idx + 1}", bounds.left, y, ShareCardCanvasUtils.textPaint(24f, inkPrimary, monoBold))
+                        canvas.drawText(
+                            ShareCardCanvasUtils.ellipsize(t.title, ShareCardCanvasUtils.textPaint(30f, textMain, sansBold), bounds.width() - 180f),
+                            bounds.left + 58f,
+                            y,
+                            ShareCardCanvasUtils.textPaint(30f, textMain, sansBold)
+                        )
+                        if (!data.hideExactCounts) {
+                            canvas.drawText(formatSummaryDuration(t.totalListenedMs), bounds.right, y, ShareCardCanvasUtils.textPaint(23f, textMuted, monoBold, Paint.Align.RIGHT))
+                        }
+                        y += if (isCompact) 54f else 68f
+                    }
+                }
+            }
+            return
+        }
+
         val artists = data.topArtists.take(5)
         if (artists.isEmpty()) return
         val maxMs = artists.maxOf { it.totalListenedMs }.coerceAtLeast(1L)
@@ -364,6 +417,54 @@ internal object RisographCardRenderer {
         sansBold: Typeface,
         monoBold: Typeface
     ) {
+        val featured = data.featuredTrack
+        if (featured != null) {
+            val isCompact = data.aspectRatio == ShareAspectRatio.SQUARE_1_1
+            val artSize = if (isCompact) 320f else 440f
+            val artRect = RectF(
+                bounds.centerX() - artSize / 2f,
+                bounds.top + 24f,
+                bounds.centerX() + artSize / 2f,
+                bounds.top + 24f + artSize
+            )
+            canvas.drawRoundRect(
+                RectF(artRect.left + 14f, artRect.top + 14f, artRect.right + 14f, artRect.bottom + 14f),
+                24f,
+                24f,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ShareCardCanvasUtils.withAlpha(inkSecondary, 115) }
+            )
+            ShareCardCanvasUtils.drawRoundedArtwork(canvas, artRect, 24f, data.primaryArtwork, "${featured.title}|${featured.artist}")
+
+            val titleY = artRect.bottom + if (isCompact) 66f else 88f
+            val titlePaint = ShareCardCanvasUtils.fitTextPaint(featured.title, if (isCompact) 50f else 62f, 32f, bounds.width(), textMain, sansBold, Paint.Align.CENTER)
+            canvas.drawText(ShareCardCanvasUtils.ellipsize(featured.title, titlePaint, bounds.width()), bounds.centerX(), titleY, titlePaint)
+
+            val artistPaint = ShareCardCanvasUtils.textPaint(30f, textMuted, Typeface.SANS_SERIF, Paint.Align.CENTER)
+            canvas.drawText(ShareCardCanvasUtils.ellipsize(featured.artist, artistPaint, bounds.width()), bounds.centerX(), titleY + 46f, artistPaint)
+
+            var statsY = titleY + 96f
+            if (featured.album.isNotBlank()) {
+                canvas.drawText(
+                    ShareCardCanvasUtils.ellipsize(featured.album, ShareCardCanvasUtils.textPaint(23f, textMuted, align = Paint.Align.CENTER), bounds.width()),
+                    bounds.centerX(),
+                    titleY + 84f,
+                    ShareCardCanvasUtils.textPaint(23f, textMuted, align = Paint.Align.CENTER)
+                )
+                statsY += 38f
+            }
+
+            if (!data.hideExactCounts && statsY <= bounds.bottom) {
+                val playsLabel = if (featured.playCount == 1) "1 play" else "${featured.playCount} plays"
+                canvas.drawText(
+                    "${formatSummaryDuration(featured.totalListenedMs)}  ·  $playsLabel",
+                    bounds.centerX(),
+                    statsY,
+                    ShareCardCanvasUtils.textPaint(26f, inkPrimary, monoBold, Paint.Align.CENTER)
+                )
+            }
+            return
+        }
+
         val tracks = data.topTracks.take(5)
         if (tracks.isEmpty()) return
         val maxMs = tracks.maxOf { it.totalListenedMs }.coerceAtLeast(1L)
