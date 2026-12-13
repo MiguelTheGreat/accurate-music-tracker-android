@@ -348,47 +348,7 @@ fun ShareCardSheet(
                     }
                 }
 
-                // Timeframe + Aspect ratio
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        StatsTimeframe.TODAY to "Today",
-                        StatsTimeframe.SEVEN_DAYS to "7D",
-                        StatsTimeframe.THIRTY_DAYS to "30D",
-                        StatsTimeframe.ALL_TIME to "All"
-                    ).forEach { (tf, label) ->
-                        ShareOptionPill(
-                            label = label,
-                            selected = timeframe == tf,
-                            onClick = {
-                                onSelectTimeframe(tf)
-                                statusFeedback = null
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ShareAspectRatio.entries.forEach { ratio ->
-                        ShareOptionPill(
-                            label = ratio.label,
-                            selected = selectedAspect == ratio,
-                            onClick = {
-                                selectedAspect = ratio
-                                statusFeedback = null
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-
-                // Collapsible Customize panel
+                // Collapsible Customize panel (Timeframe, Ratio, Paper/Charcoal, Collage, Handle, Privacy)
                 AnimatedVisibility(visible = showCustomize) {
                     Column(
                         modifier = Modifier
@@ -399,6 +359,45 @@ fun ShareCardSheet(
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                StatsTimeframe.TODAY to "Today",
+                                StatsTimeframe.SEVEN_DAYS to "7D",
+                                StatsTimeframe.THIRTY_DAYS to "30D",
+                                StatsTimeframe.ALL_TIME to "All"
+                            ).forEach { (tf, label) ->
+                                ShareOptionPill(
+                                    label = label,
+                                    selected = timeframe == tf,
+                                    onClick = {
+                                        onSelectTimeframe(tf)
+                                        statusFeedback = null
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ShareAspectRatio.entries.forEach { ratio ->
+                                ShareOptionPill(
+                                    label = ratio.label,
+                                    selected = selectedAspect == ratio,
+                                    onClick = {
+                                        selectedAspect = ratio
+                                        statusFeedback = null
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
                         if (selectedTemplate == ShareCardTemplate.RISOGRAPH || selectedTemplate == ShareCardTemplate.GALLERY) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

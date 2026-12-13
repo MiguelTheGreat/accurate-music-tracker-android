@@ -197,7 +197,12 @@ fun MusicTrackerNavHost(
                 incomingBlendCode = incomingBlendCode,
                 onConsumeIncomingBlendCode = onConsumeIncomingBlendCode,
                 incomingOpenCalendar = pendingOpenCalendar,
-                onConsumeIncomingOpenCalendar = { pendingOpenCalendar = false }
+                onConsumeIncomingOpenCalendar = { pendingOpenCalendar = false },
+                onOpenListeningLab = {
+                    navController.navigate(ROUTE_LISTENING_LAB) {
+                        launchSingleTop = true
+                    }
+                }
             )
         },
         settingsContent = {
@@ -238,11 +243,18 @@ fun MusicTrackerNavHost(
                 onBack = { navController.popBackStack() }
             )
         },
+        listeningLabContent = {
+            com.musictracker.app.ui.screens.stats.ListeningLabRoute(
+                viewModel = statsViewModel,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        },
         modifier = modifier
     )
 }
 
 private const val ROUTE_APPEARANCE_STUDIO = "appearance_studio"
+private const val ROUTE_LISTENING_LAB = "listening_lab"
 
 @Composable
 fun MusicTrackerNavHost(
@@ -250,6 +262,7 @@ fun MusicTrackerNavHost(
     statsContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
     appearanceStudioContent: @Composable () -> Unit = {},
+    listeningLabContent: @Composable () -> Unit = {},
     navController: NavHostController = rememberNavController(),
     modifier: Modifier = Modifier
 ) {
@@ -330,7 +343,7 @@ fun MusicTrackerNavHost(
         },
         overlay = {
             androidx.compose.animation.AnimatedVisibility(
-                visible = currentRoute != ROUTE_APPEARANCE_STUDIO,
+                visible = currentRoute != ROUTE_APPEARANCE_STUDIO && currentRoute != ROUTE_LISTENING_LAB,
                 enter = androidx.compose.animation.fadeIn(
                     animationSpec = tween(durationMillis = if (accessibility.reduceMotion) 0 else 200)
                 ),
@@ -476,6 +489,35 @@ fun MusicTrackerNavHost(
                 }
             ) {
                 appearanceStudioContent()
+            }
+            composable(
+                route = ROUTE_LISTENING_LAB,
+                enterTransition = {
+                    if (accessibility.reduceMotion) {
+                        EnterTransition.None
+                    } else {
+                        slideInHorizontally(
+                            animationSpec = tween(durationMillis = 240, delayMillis = 60, easing = FastOutSlowInEasing),
+                            initialOffsetX = { fullWidth -> fullWidth / 6 }
+                        ) + androidx.compose.animation.fadeIn(
+                            animationSpec = tween(durationMillis = 200, delayMillis = 60, easing = FastOutSlowInEasing)
+                        )
+                    }
+                },
+                popExitTransition = {
+                    if (accessibility.reduceMotion) {
+                        ExitTransition.None
+                    } else {
+                        slideOutHorizontally(
+                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                            targetOffsetX = { fullWidth -> fullWidth / 6 }
+                        ) + androidx.compose.animation.fadeOut(
+                            animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                        )
+                    }
+                }
+            ) {
+                listeningLabContent()
             }
         }
     }

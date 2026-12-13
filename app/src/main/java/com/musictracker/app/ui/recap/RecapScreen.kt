@@ -9,7 +9,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -239,16 +241,82 @@ private fun RecapStoryContent(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF121316))
-            .statusBarsPadding()
-            .navigationBarsPadding()
     ) {
+        // Full-bleed edge-to-edge Collectozine pager with left/right tap navigation
+        if (isLoading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
+            }
+        } else if (recapData.isEmpty) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "No tracked listens for ${recapData.periodSubtitle} yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.72f)
+                )
+            }
+        } else {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(slides.size) {
+                        detectTapGestures { offset ->
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            when {
+                                offset.x < w * 0.30f && pagerState.currentPage > 0 -> {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(pagerState.currentPage - 1)
+                                    }
+                                }
+                                offset.x > w * 0.70f && pagerState.currentPage < slides.lastIndex -> {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+            ) { page ->
+                val slide = slides[page]
+                val bmp = slideBitmaps[slide]
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (bmp != null) {
+                        val img = remember(bmp) { bmp.asImageBitmap() }
+                        Image(
+                            bitmap = img,
+                            contentDescription = "Collectozine spread ${slide.tagLabel}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(28.dp),
+                            strokeWidth = 2.5.dp,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+        }
+
+        // Top floating overlay (progress segments, period chips, close)
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = 0.58f), Color.Transparent)
+                    )
+                )
+                .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Story progress segments
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -260,12 +328,11 @@ private fun RecapStoryContent(
                             .weight(1f)
                             .height(3.dp)
                             .clip(LiquidGlassShapes.Capsule)
-                            .background(if (filled) Color.White else Color.White.copy(alpha = 0.22f))
+                            .background(if (filled) Color.White else Color.White.copy(alpha = 0.32f))
                     )
                 }
             }
 
-            // Period selector & Close button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -282,7 +349,7 @@ private fun RecapStoryContent(
                         Box(
                             modifier = Modifier
                                 .clip(LiquidGlassShapes.Capsule)
-                                .background(if (selected) Color.White else Color.White.copy(alpha = 0.12f))
+                                .background(if (selected) Color.White else Color.Black.copy(alpha = 0.36f))
                                 .clickable { selectedPeriod = period }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
@@ -291,7 +358,7 @@ private fun RecapStoryContent(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                                 ),
-                                color = if (selected) Color(0xFF141518) else Color.White.copy(alpha = 0.82f)
+                                color = if (selected) Color(0xFF141518) else Color.White.copy(alpha = 0.92f)
                             )
                         }
                     }
@@ -299,74 +366,33 @@ private fun RecapStoryContent(
                 Spacer(modifier = Modifier.size(8.dp))
                 SheetCircleIconButton(
                     icon = Icons.Rounded.Close,
-                    contentDescription = "Close recap",
+                    contentDescription = "Close Collectozine",
                     onClick = onDismiss
                 )
             }
+        }
 
-            // 7-Slide Risograph Zine Pager
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp)
-                } else if (recapData.isEmpty) {
-                    Text(
-                        text = "No tracked listens for ${recapData.periodSubtitle} yet.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.72f)
+        // Bottom floating overlay (feedback + Stories / Save / Share)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.56f))
                     )
-                } else {
-                    HorizontalPager(
-                        state = pagerState,
-                        pageSpacing = 14.dp,
-                        modifier = Modifier.fillMaxSize()
-                    ) { page ->
-                        val slide = slides[page]
-                        val bmp = slideBitmaps[slide]
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .aspectRatio(9f / 16f)
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .background(Color(0xFF1B1C20))
-                                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (bmp != null) {
-                                    val img = remember(bmp) { bmp.asImageBitmap() }
-                                    Image(
-                                        bitmap = img,
-                                        contentDescription = "Recap slide ${slide.tagLabel}",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(28.dp),
-                                        strokeWidth = 2.5.dp,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
+                )
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             AnimatedVisibility(visible = feedbackMessage != null, enter = fadeIn(), exit = fadeOut()) {
                 feedbackMessage?.let { msg ->
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(LiquidGlassShapes.Capsule)
-                            .background(colors.accentGreen.copy(alpha = 0.22f))
+                            .background(colors.accentGreen.copy(alpha = 0.28f))
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -381,7 +407,6 @@ private fun RecapStoryContent(
                 }
             }
 
-            // Export actions
             val activeBitmap = slideBitmaps[currentSlide]
             val canExport = activeBitmap != null && !isExporting && !isLoading
             Row(

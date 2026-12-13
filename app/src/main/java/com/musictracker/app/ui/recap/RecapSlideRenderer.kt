@@ -70,39 +70,39 @@ object RecapSlideRenderer {
         )
         ShareCardCanvasUtils.drawSubtlePaperGrain(canvas, WIDTH_PX, HEIGHT_PX, isDarkStock, seed = seed.hashCode())
 
-        val frame = RectF(72f, 128f, WIDTH_PX - 72f, HEIGHT_PX - 128f)
+        val frame = RectF(64f, 198f, WIDTH_PX - 64f, HEIGHT_PX - 178f)
         val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2.2f
+            strokeWidth = 2f
             color = ruleColor
         }
         canvas.drawRect(frame, rulePaint)
 
-        val left = frame.left + 48f
-        val right = frame.right - 48f
-        val monoBold = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        val left = frame.left + 44f
+        val right = frame.right - 44f
+        val monoBold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        val serifBold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         val sansBold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
 
         // Masthead
-        val headerY = frame.top + 66f
+        val headerY = frame.top + 62f
         canvas.drawText(
-            "0${slide.ordinal + 1} / ${slide.tagLabel.uppercase(Locale.US)}",
+            "0${slide.ordinal + 1}  ·  ${slide.tagLabel.uppercase(Locale.US)}",
             left,
             headerY,
-            ShareCardCanvasUtils.textPaint(24f, ink1, monoBold, letterSpacing = 0.08f)
+            ShareCardCanvasUtils.textPaint(23f, ink1, monoBold, letterSpacing = 0.08f)
         )
         canvas.drawText(
             data.periodSubtitle.uppercase(Locale.US),
             right,
             headerY,
-            ShareCardCanvasUtils.textPaint(24f, textMuted, monoBold, Paint.Align.RIGHT, 0.06f)
+            ShareCardCanvasUtils.textPaint(23f, textMuted, monoBold, Paint.Align.RIGHT, 0.06f)
         )
-        val divY = headerY + 28f
+        val divY = headerY + 26f
         canvas.drawLine(left, divY, right, divY, rulePaint)
 
-        val footerTop = frame.bottom - 76f
-        val content = RectF(left, divY + 40f, right, footerTop - 28f)
+        val footerTop = frame.bottom - 72f
+        val content = RectF(left, divY + 34f, right, footerTop - 24f)
 
         when (slide) {
             RecapSlideType.INTRO -> drawIntroSpread(canvas, content, data, textMain, textMuted, ink1, ink2, rulePaint, serifBold, monoBold)
@@ -116,9 +116,9 @@ object RecapSlideRenderer {
 
         // Footer
         canvas.drawLine(left, footerTop, right, footerTop, rulePaint)
-        val footerLeft = data.handle.trim().takeIf { it.isNotEmpty() }?.let { if (it.startsWith("@")) it else "@$it" } ?: "COLLECTO ZINE"
-        canvas.drawText(footerLeft, left, footerTop + 46f, ShareCardCanvasUtils.textPaint(22f, textMuted, monoBold))
-        canvas.drawText("COLLECTO", right, footerTop + 46f, ShareCardCanvasUtils.textPaint(22f, ink1, monoBold, Paint.Align.RIGHT, 0.12f))
+        val footerLeft = data.handle.trim().takeIf { it.isNotEmpty() }?.let { if (it.startsWith("@")) it else "@$it" } ?: "YOUR FRIENDS AND YOU"
+        canvas.drawText(footerLeft, left, footerTop + 44f, ShareCardCanvasUtils.textPaint(21f, textMuted, monoBold))
+        canvas.drawText("COLLECTOZINE", right, footerTop + 44f, ShareCardCanvasUtils.textPaint(21f, ink1, monoBold, Paint.Align.RIGHT, 0.12f))
 
         return bitmap
     }
@@ -483,37 +483,88 @@ object RecapSlideRenderer {
         sansBold: Typeface,
         monoBold: Typeface
     ) {
-        canvas.drawText("ARCHIVAL SUMMARY", bounds.left, bounds.top + 38f, ShareCardCanvasUtils.textPaint(24f, ink1, monoBold, letterSpacing = 0.12f))
-        canvas.drawText(formatSummaryDuration(data.totalListenedMs), bounds.left, bounds.top + 170f, ShareCardCanvasUtils.textPaint(124f, textMain, serifBold))
+        // Total Time Listened + Peak Rhythm directly below
+        canvas.drawText("SUMMARY", bounds.left, bounds.top + 32f, ShareCardCanvasUtils.textPaint(22f, ink1, monoBold, letterSpacing = 0.12f))
+        canvas.drawText(formatSummaryDuration(data.totalListenedMs), bounds.left, bounds.top + 146f, ShareCardCanvasUtils.textPaint(112f, textMain, sansBold, letterSpacing = -0.03f))
+        val rhythmLine = "Peak Rhythm: ${data.peakHourLabel ?: "—"} · ${data.peakDayLabel ?: "—"}"
+        canvas.drawText(rhythmLine, bounds.left, bounds.top + 194f, ShareCardCanvasUtils.textPaint(28f, ink1, sansBold))
         canvas.drawText(
-            "${data.totalPlays} plays · ${data.uniqueTrackCount} tracks · ${data.longestStreakDays}d streak",
+            "${data.totalPlays} plays  ·  ${data.uniqueTrackCount} tracks  ·  ${data.longestStreakDays}d streak",
             bounds.left,
-            bounds.top + 220f,
-            ShareCardCanvasUtils.textPaint(26f, textMuted, monoBold)
+            bounds.top + 234f,
+            ShareCardCanvasUtils.textPaint(24f, textMuted)
         )
 
-        var y = bounds.top + 290f
+        var y = bounds.top + 276f
         canvas.drawLine(bounds.left, y, bounds.right, y, rulePaint)
-        y += 64f
+        y += 46f
 
-        val rows = listOf(
-            "PERSONA" to data.listeningPersona,
-            "#1 ARTIST" to (data.topArtists.firstOrNull()?.artist ?: "—"),
-            "#1 TRACK" to (data.topTracks.firstOrNull()?.title ?: "—"),
-            "#1 ALBUM" to (data.topAlbum?.album ?: "—"),
-            "PEAK RHYTHM" to "${data.peakHourLabel ?: "—"} · ${data.peakDayLabel ?: "—"}"
-        )
-        rows.forEach { (label, value) ->
-            if (y + 92f <= bounds.bottom) {
-                canvas.drawText(label, bounds.left, y, ShareCardCanvasUtils.textPaint(21f, ink2, monoBold, letterSpacing = 0.1f))
+        // Top 5 Songs (left) & Top 5 Artists (right) side-by-side
+        val colGap = 36f
+        val colW = (bounds.width() - colGap) / 2f
+        val rightColX = bounds.left + colW + colGap
+
+        canvas.drawText("TOP 5 SONGS", bounds.left, y, ShareCardCanvasUtils.textPaint(21f, ink1, monoBold, letterSpacing = 0.1f))
+        canvas.drawText("TOP 5 ARTISTS", rightColX, y, ShareCardCanvasUtils.textPaint(21f, ink2, monoBold, letterSpacing = 0.1f))
+        y += 48f
+
+        val itemPaint = ShareCardCanvasUtils.textPaint(27f, textMain, sansBold)
+        val subPaint = ShareCardCanvasUtils.textPaint(21f, textMuted)
+        val rowStep = 94f
+
+        for (i in 0 until 5) {
+            val rowY = y + i * rowStep
+            val track = data.topTracks.getOrNull(i)
+            if (track != null) {
                 canvas.drawText(
-                    ShareCardCanvasUtils.ellipsize(value, ShareCardCanvasUtils.textPaint(44f, textMain, serifBold), bounds.width()),
+                    ShareCardCanvasUtils.ellipsize("${i + 1}. ${track.title}", itemPaint, colW),
                     bounds.left,
-                    y + 52f,
-                    ShareCardCanvasUtils.textPaint(44f, textMain, serifBold)
+                    rowY,
+                    itemPaint
                 )
-                y += 126f
+                canvas.drawText(
+                    ShareCardCanvasUtils.ellipsize(track.artist, subPaint, colW),
+                    bounds.left,
+                    rowY + 30f,
+                    subPaint
+                )
             }
+            val artist = data.topArtists.getOrNull(i)
+            if (artist != null) {
+                canvas.drawText(
+                    ShareCardCanvasUtils.ellipsize("${i + 1}. ${artist.artist}", itemPaint, colW),
+                    rightColX,
+                    rowY,
+                    itemPaint
+                )
+                canvas.drawText(
+                    formatSummaryDuration(artist.totalListenedMs),
+                    rightColX,
+                    rowY + 30f,
+                    subPaint
+                )
+            }
+        }
+
+        // Top Album (left) & Persona (right) side-by-side
+        val bottomSectionY = (y + 5 * rowStep + 26f).coerceAtMost(bounds.bottom - 148f)
+        canvas.drawLine(bounds.left, bottomSectionY, bounds.right, bottomSectionY, rulePaint)
+        val metaY = bottomSectionY + 46f
+
+        canvas.drawText("TOP ALBUM", bounds.left, metaY, ShareCardCanvasUtils.textPaint(20f, ink1, monoBold, letterSpacing = 0.1f))
+        val albumTitle = data.topAlbum?.album ?: "—"
+        val albumPaint = ShareCardCanvasUtils.fitTextPaint(albumTitle, 36f, 24f, colW, textMain, sansBold)
+        canvas.drawText(ShareCardCanvasUtils.ellipsize(albumTitle, albumPaint, colW), bounds.left, metaY + 46f, albumPaint)
+        data.topAlbum?.artist?.let { a ->
+            canvas.drawText(ShareCardCanvasUtils.ellipsize(a, subPaint, colW), bounds.left, metaY + 80f, subPaint)
+        }
+
+        canvas.drawText("PERSONA", rightColX, metaY, ShareCardCanvasUtils.textPaint(20f, ink2, monoBold, letterSpacing = 0.1f))
+        val personaTitle = data.listeningPersona
+        val personaPaint = ShareCardCanvasUtils.fitTextPaint(personaTitle, 36f, 24f, colW, textMain, sansBold)
+        canvas.drawText(ShareCardCanvasUtils.ellipsize(personaTitle, personaPaint, colW), rightColX, metaY + 46f, personaPaint)
+        data.personality?.secondaryTrait?.let { sec ->
+            canvas.drawText(ShareCardCanvasUtils.ellipsize(sec, subPaint, colW), rightColX, metaY + 80f, subPaint)
         }
     }
 }

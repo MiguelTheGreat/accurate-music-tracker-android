@@ -98,6 +98,7 @@ fun StatsRoute(
     onConsumeIncomingBlendCode: () -> Unit = {},
     incomingOpenCalendar: Boolean = false,
     onConsumeIncomingOpenCalendar: () -> Unit = {},
+    onOpenListeningLab: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -169,9 +170,7 @@ fun StatsRoute(
         onTrackClick = viewModel::openTrackDetail,
         onArtistClick = viewModel::openArtistDetail,
         onShareClick = { showShareActionSheet = true },
-        onShareDna = {
-            shareSheetConfig = ShareSheetInitialConfig(mode = ShareCardMode.LISTENING_DNA)
-        },
+        onOpenListeningLab = onOpenListeningLab,
         albumArtworkResolver = viewModel::getCachedAlbumArtworkFile,
         onViewAllBadges = { showTrophyCabinet = true },
         onOpenCalendar = { showActivityCalendar = true },
@@ -376,7 +375,7 @@ private fun ShareActionSheet(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Collecto Recap",
+                        text = "Collectozine",
                         style = MaterialTheme.typography.labelLarge
                     )
                 }
@@ -429,7 +428,7 @@ fun StatsScreenContent(
     onTrackClick: (TopTrackStat) -> Unit = {},
     onArtistClick: (TopArtistStat) -> Unit = {},
     onShareClick: () -> Unit = {},
-    onShareDna: () -> Unit = {},
+    onOpenListeningLab: () -> Unit = {},
     albumArtworkResolver: (artist: String, album: String) -> File? = { _, _ -> null },
     onViewAllBadges: () -> Unit = {},
     onOpenCalendar: () -> Unit = {}
@@ -511,16 +510,6 @@ fun StatsScreenContent(
                 summary = uiState.summary,
                 summaryDelta = uiState.summaryDelta
             )
-        }
-
-        val dnaProfile = uiState.insights.dna
-        if (dnaProfile != null) {
-            item(key = "stats_listening_dna") {
-                ListeningDnaCard(
-                    dna = dnaProfile,
-                    onShareDna = onShareDna
-                )
-            }
         }
 
         val isEmpty = !uiState.isLoading && topFiveTracks.isEmpty() && topFiveArtists.isEmpty()
@@ -643,19 +632,43 @@ fun StatsScreenContent(
                 }
             }
 
-            item(key = "stats_activity_sparkline") {
-                ActivitySparklineCard(
-                    points = uiState.insights.recentActivitySparkline,
-                    onOpenCalendar = onOpenCalendar
-                )
-            }
-
-            item(key = "stats_listening_rhythm") {
-                ListeningRhythmCard(rhythm = uiState.insights.rhythm)
-            }
-
-            item(key = "stats_weekly_cadence") {
-                WeeklyCadenceCard(buckets = uiState.insights.weekdayBuckets)
+            item(key = "stats_listening_lab_entry") {
+                LiquidGlassButton(
+                    onClick = onOpenListeningLab,
+                    variant = LiquidGlassVariant.Regular,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Listening Lab",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.labelPrimary
+                            )
+                            Text(
+                                text = "DNA, 52-week calendar, rhythm & weekly cadence",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.labelSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "Open →",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.accentBlue
+                        )
+                    }
+                }
             }
         }
 

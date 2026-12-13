@@ -495,4 +495,27 @@ internal object ShareCardCanvasUtils {
         textAlign = align
         this.letterSpacing = letterSpacing
     }
+
+    /**
+     * Auto-scales [baseSize] down to [minSize] so [text] fits cleanly inside [maxWidth]
+     * without ugly `"..."` truncation.
+     */
+    fun fitTextPaint(
+        text: String,
+        baseSize: Float,
+        minSize: Float,
+        maxWidth: Float,
+        color: Int,
+        typeface: Typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD),
+        align: Paint.Align = Paint.Align.LEFT,
+        letterSpacing: Float = -0.02f
+    ): Paint {
+        var size = baseSize
+        val paint = textPaint(size, color, typeface, align, letterSpacing)
+        while (size > minSize && paint.measureText(text) > maxWidth) {
+            size -= 3f
+            paint.textSize = size
+        }
+        return paint
+    }
 }

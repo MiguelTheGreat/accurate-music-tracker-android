@@ -65,22 +65,22 @@ internal object RisographCardRenderer {
         val innerLeft = frameRect.left + 44f
         val innerRight = frameRect.right - 44f
         val headerY = frameRect.top + 64f
-        val monoBold = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+        val monoBold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        val serifBold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         val sansBold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
 
         canvas.drawText(
-            "COLLECTO // ${shareTimeframeLabel(data.timeframe).uppercase(Locale.US)}",
+            "COLLECTO  ·  ${shareTimeframeLabel(data.timeframe).uppercase(Locale.US)}",
             innerLeft,
             headerY,
-            ShareCardCanvasUtils.textPaint(24f, textMuted, monoBold, letterSpacing = 0.08f)
+            ShareCardCanvasUtils.textPaint(23f, textMuted, monoBold, letterSpacing = 0.08f)
         )
         val modeStamp = data.mode.label.uppercase(Locale.US)
         canvas.drawText(
             modeStamp,
             innerRight,
             headerY,
-            ShareCardCanvasUtils.textPaint(24f, inkPrimary, monoBold, Paint.Align.RIGHT, 0.1f)
+            ShareCardCanvasUtils.textPaint(23f, inkPrimary, monoBold, Paint.Align.RIGHT, 0.1f)
         )
         val divY = headerY + 26f
         canvas.drawLine(innerLeft, divY, innerRight, divY, rulePaint)
@@ -133,8 +133,15 @@ internal object RisographCardRenderer {
         } else {
             formatSummaryDuration(data.summary.totalListenedMs)
         }
-        val heroPaint = ShareCardCanvasUtils.textPaint(if (isCompact) 88f else 118f, textMain, serifBold)
-        val heroY = bounds.top + if (isCompact) 92f else 128f
+        val heroPaint = ShareCardCanvasUtils.fitTextPaint(
+            text = heroTitle,
+            baseSize = if (isCompact) 84f else 110f,
+            minSize = 52f,
+            maxWidth = bounds.width(),
+            color = textMain,
+            typeface = serifBold
+        )
+        val heroY = bounds.top + if (isCompact) 92f else 124f
         canvas.drawText(ShareCardCanvasUtils.ellipsize(heroTitle, heroPaint, bounds.width()), bounds.left, heroY, heroPaint)
 
         val subLine = if (data.hideExactCounts) {
