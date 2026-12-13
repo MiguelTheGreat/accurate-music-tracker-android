@@ -128,12 +128,50 @@ fun StatsRoute(
         viewModel.refresh()
     }
 
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val socialPrefs = remember(context) {
+        (context.applicationContext as? com.musictracker.app.MusicTrackerApplication)
+            ?.appContainer
+            ?.socialAndSecretsPreferencesStore
+    }
+    val savedHandle by (socialPrefs?.displayHandle ?: kotlinx.coroutines.flow.flowOf(""))
+        .collectAsStateWithLifecycle(initialValue = "")
+    val savedHideExact by (socialPrefs?.hideExactStatsOnShare ?: kotlinx.coroutines.flow.flowOf(false))
+        .collectAsStateWithLifecycle(initialValue = false)
+    val savedTemplateName by (socialPrefs?.preferredShareTemplate ?: kotlinx.coroutines.flow.flowOf("RISOGRAPH"))
+        .collectAsStateWithLifecycle(initialValue = "RISOGRAPH")
+    val unlockedTactileSecrets by (socialPrefs?.unlockedSecrets ?: kotlinx.coroutines.flow.flowOf(emptySet()))
+        .collectAsStateWithLifecycle(initialValue = emptySet())
+    val coroutineScope = rememberCoroutineScope()
+
+    val mergedSecretTrophies = remember(uiState.insights.secretTrophies, unlockedTactileSecrets) {
+        val byType = LinkedHashMap<com.musictracker.app.domain.model.SecretTrophyType, com.musictracker.app.domain.model.UnlockedSecretTrophy>()
+        uiState.insights.secretTrophies.forEach { byType[it.type] = it }
+        if (com.musictracker.app.domain.model.SecretTrophyType.CRATE_DIGGER.name in unlockedTactileSecrets) {
+            byType.putIfAbsent(
+                com.musictracker.app.domain.model.SecretTrophyType.CRATE_DIGGER,
+                com.musictracker.app.domain.model.UnlockedSecretTrophy(com.musictracker.app.domain.model.SecretTrophyType.CRATE_DIGGER, "7 spins")
+            )
+        }
+        if (com.musictracker.app.domain.model.SecretTrophyType.LINER_NOTES_ARCHIVIST.name in unlockedTactileSecrets) {
+            byType.putIfAbsent(
+                com.musictracker.app.domain.model.SecretTrophyType.LINER_NOTES_ARCHIVIST,
+                com.musictracker.app.domain.model.UnlockedSecretTrophy(com.musictracker.app.domain.model.SecretTrophyType.LINER_NOTES_ARCHIVIST, "Pressing Sheet")
+            )
+        }
+        byType.values.toList()
+    }
+    val testPressingUnlocked = mergedSecretTrophies.isNotEmpty() || unlockedTactileSecrets.isNotEmpty()
+
     StatsScreenContent(
         uiState = uiState,
         onSelectTimeframe = viewModel::selectTimeframe,
         onTrackClick = viewModel::openTrackDetail,
         onArtistClick = viewModel::openArtistDetail,
         onShareClick = { showShareActionSheet = true },
+        onShareDna = {
+            shareSheetConfig = ShareSheetInitialConfig(mode = ShareCardMode.LISTENING_DNA)
+        },
         albumArtworkResolver = viewModel::getCachedAlbumArtworkFile,
         onViewAllBadges = { showTrophyCabinet = true },
         onOpenCalendar = { showActivityCalendar = true },
@@ -169,13 +207,19 @@ fun StatsRoute(
             onDismiss = {
                 showBlendSheet = false
                 pendingBlendCode = null
-            }
+            },
+            topGenres = uiState.genres,
+            peakHour = uiState.insights.rhythm.peakHour,
+            archetype = uiState.insights.dna?.personality?.title,
+            initialHandle = savedHandle,
+            testPressingUnlocked = testPressingUnlocked
         )
     }
 
     if (showTrophyCabinet) {
         TrophyCabinetSheet(
             milestones = uiState.insights.milestones,
+            secretTrophies = mergedSecretTrophies,
             onDismiss = { showTrophyCabinet = false }
         )
     }
@@ -184,6 +228,8 @@ fun StatsRoute(
         RecapScreen(
             repository = listeningRepository,
             artworkResolver = viewModel.artworkResolver,
+            albumArtworkResolver = viewModel::getCachedAlbumArtworkFile,
+            displayHandle = savedHandle,
             onDismiss = { showRecap = false }
         )
     }
@@ -264,7 +310,19 @@ fun StatsRoute(
             peakHour = uiState.insights.rhythm.peakHour,
             onSelectTimeframe = viewModel::selectTimeframe,
             onDismiss = { shareSheetConfig = null },
-            artworkResolver = viewModel.artworkResolver
+            artworkResolver = viewModel.artworkResolver,
+            topAlbums = uiState.topAlbums,
+            genres = uiState.genres,
+            hourlyBuckets = uiState.insights.rhythm.buckets,
+            dna = uiState.insights.dna,
+            albumArtworkResolver = viewModel::getCachedAlbumArtworkFile,
+            initialHandle = savedHandle,
+            initialHideExactCounts = savedHideExact,
+            initialTemplate = com.musictracker.app.ui.share.ShareCardTemplate.fromStorageName(savedTemplateName),
+            testPressingUnlocked = testPressingUnlocked,
+            onSaveHandle = { h -> coroutineScope.launch { socialPrefs?.setDisplayHandle(h) } },
+            onSaveHideExactCounts = { hide -> coroutineScope.launch { socialPrefs?.setHideExactStatsOnShare(hide) } },
+            onSaveTemplate = { t -> coroutineScope.launch { socialPrefs?.setPreferredShareTemplate(t.name) } }
         )
     }
 }
@@ -371,6 +429,7 @@ fun StatsScreenContent(
     onTrackClick: (TopTrackStat) -> Unit = {},
     onArtistClick: (TopArtistStat) -> Unit = {},
     onShareClick: () -> Unit = {},
+    onShareDna: () -> Unit = {},
     albumArtworkResolver: (artist: String, album: String) -> File? = { _, _ -> null },
     onViewAllBadges: () -> Unit = {},
     onOpenCalendar: () -> Unit = {}
@@ -452,6 +511,16 @@ fun StatsScreenContent(
                 summary = uiState.summary,
                 summaryDelta = uiState.summaryDelta
             )
+        }
+
+        val dnaProfile = uiState.insights.dna
+        if (dnaProfile != null) {
+            item(key = "stats_listening_dna") {
+                ListeningDnaCard(
+                    dna = dnaProfile,
+                    onShareDna = onShareDna
+                )
+            }
         }
 
         val isEmpty = !uiState.isLoading && topFiveTracks.isEmpty() && topFiveArtists.isEmpty()
@@ -574,21 +643,19 @@ fun StatsScreenContent(
                 }
             }
 
+            item(key = "stats_activity_sparkline") {
+                ActivitySparklineCard(
+                    points = uiState.insights.recentActivitySparkline,
+                    onOpenCalendar = onOpenCalendar
+                )
+            }
+
             item(key = "stats_listening_rhythm") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    com.musictracker.app.ui.components.glass.LiquidGlassChip(
-                        label = "Calendar →",
-                        selected = false,
-                        onClick = onOpenCalendar,
-                        modifier = Modifier.clip(LiquidGlassShapes.Capsule)
-                    )
-                }
                 ListeningRhythmCard(rhythm = uiState.insights.rhythm)
+            }
+
+            item(key = "stats_weekly_cadence") {
+                WeeklyCadenceCard(buckets = uiState.insights.weekdayBuckets)
             }
         }
 

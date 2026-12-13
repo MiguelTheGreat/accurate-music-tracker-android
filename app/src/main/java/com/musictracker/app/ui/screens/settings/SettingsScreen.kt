@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -946,6 +948,64 @@ fun SettingsScreenContent(
                 )
             }
         }
+
+        item(key = "settings_version_footer") {
+            SettingsVersionFooter()
+        }
+    }
+}
+
+@Composable
+private fun SettingsVersionFooter() {
+    val colors = LiquidGlassTheme.colors
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var tapCount by remember { mutableStateOf(0) }
+    var showLinerNotes by remember { mutableStateOf(false) }
+    var lifetimeMs by remember { mutableStateOf(0L) }
+    var lifetimePlays by remember { mutableStateOf(0) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                tapCount += 1
+                if (tapCount >= 7) {
+                    tapCount = 0
+                    val container = (context.applicationContext as? com.musictracker.app.MusicTrackerApplication)?.appContainer
+                    scope.launch {
+                        container?.socialAndSecretsPreferencesStore?.unlockSecret(
+                            com.musictracker.app.domain.model.SecretTrophyType.LINER_NOTES_ARCHIVIST.name
+                        )
+                        val summary = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching {
+                                val flow = container?.listeningRepository?.observeSummary(0L)
+                                    ?: kotlinx.coroutines.flow.flowOf(com.musictracker.app.domain.model.ListeningSummary())
+                                flow.first()
+                            }.getOrNull()
+                        }
+                        lifetimeMs = summary?.totalListenedMs ?: 0L
+                        lifetimePlays = summary?.playCount ?: 0
+                        showLinerNotes = true
+                    }
+                }
+            }
+            .padding(vertical = 18.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "Collecto 6.0.0",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.labelTertiary
+        )
+    }
+
+    if (showLinerNotes) {
+        com.musictracker.app.ui.eastereggs.LinerNotesSheet(
+            totalListenedMs = lifetimeMs,
+            totalPlays = lifetimePlays,
+            onDismiss = { showLinerNotes = false }
+        )
     }
 }
 

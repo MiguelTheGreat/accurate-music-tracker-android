@@ -113,6 +113,7 @@ private fun MilestoneType.trophyCategory(): TrophyCategory = when (this) {
 fun TrophyCabinetSheet(
     milestones: List<CollectorMilestone>,
     onDismiss: () -> Unit,
+    secretTrophies: List<com.musictracker.app.domain.model.UnlockedSecretTrophy> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
@@ -222,6 +223,56 @@ fun TrophyCabinetSheet(
                                 }
                             }
                         )
+                    }
+
+                    if (secretTrophies.isNotEmpty() && selectedCategory == TrophyCategory.ALL) {
+                        item(key = "hidden_pressings_header") {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "HIDDEN PRESSINGS",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = colors.accentAmber,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
+                        items(
+                            items = secretTrophies,
+                            key = { "secret_${it.type.name}" }
+                        ) { secret ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(TROPHY_CARD_SHAPE)
+                                    .background(colors.standardCardFill)
+                                    .border(1.dp, colors.accentAmber.copy(alpha = 0.35f), TROPHY_CARD_SHAPE)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = secret.type.title,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.labelPrimary
+                                    )
+                                    secret.unlockedHint?.let { hint ->
+                                        Text(
+                                            text = hint,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.accentAmber
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = secret.type.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.labelSecondary
+                                )
+                            }
+                        }
                     }
                 }
             }
