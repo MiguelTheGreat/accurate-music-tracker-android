@@ -125,6 +125,10 @@ class AppContainer(
         DigestPreferencesStore(dataStore = preferencesDataStore)
     }
 
+    val socialAndSecretsPreferencesStore: com.musictracker.app.data.preferences.SocialAndSecretsPreferencesStore by lazy {
+        com.musictracker.app.data.preferences.SocialAndSecretsPreferencesStore(dataStore = preferencesDataStore)
+    }
+
     val weeklyDigestScheduler: WeeklyDigestScheduler by lazy {
         WeeklyDigestScheduler(context = appContext)
     }

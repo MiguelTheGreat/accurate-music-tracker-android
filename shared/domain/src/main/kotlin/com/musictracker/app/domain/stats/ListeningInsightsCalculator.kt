@@ -33,7 +33,9 @@ object ListeningInsightsCalculator {
         allEvents: List<ListenEventInsightSample>,
         timeframeSinceEpochMs: Long,
         nowEpochMs: Long,
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        topGenres: List<com.musictracker.app.domain.model.GenreStat> = emptyList(),
+        unlockedTactileSecrets: Set<String> = emptySet()
     ): ListeningInsights {
         val streak = computeStreak(
             events = allEvents,
@@ -50,10 +52,37 @@ object ListeningInsightsCalculator {
             sinceEpochMs = timeframeSinceEpochMs,
             zoneId = zoneId
         )
+        val dna = ListeningDnaCalculator.computeDna(
+            allEvents = allEvents,
+            timeframeSinceEpochMs = timeframeSinceEpochMs,
+            topGenres = topGenres,
+            longestStreakDays = streak.longestStreakDays,
+            zoneId = zoneId
+        )
+        val weekdayBuckets = ListeningDnaCalculator.computeWeekdayBuckets(
+            allEvents = allEvents,
+            timeframeSinceEpochMs = timeframeSinceEpochMs,
+            zoneId = zoneId
+        )
+        val sparkline = ListeningDnaCalculator.computeRecentSparkline(
+            allEvents = allEvents,
+            nowEpochMs = nowEpochMs,
+            daysCount = 14,
+            zoneId = zoneId
+        )
+        val secretTrophies = SecretTrophyEvaluator.evaluate(
+            allEvents = allEvents,
+            unlockedTactileIds = unlockedTactileSecrets,
+            zoneId = zoneId
+        )
         return ListeningInsights(
             streak = streak,
             milestones = milestones,
-            rhythm = rhythm
+            rhythm = rhythm,
+            dna = dna,
+            weekdayBuckets = weekdayBuckets,
+            recentActivitySparkline = sparkline,
+            secretTrophies = secretTrophies
         )
     }
 

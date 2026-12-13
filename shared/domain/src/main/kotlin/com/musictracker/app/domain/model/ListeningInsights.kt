@@ -186,7 +186,11 @@ data class ListeningRhythm(
 data class ListeningInsights(
     val streak: ListeningStreak = ListeningStreak(),
     val milestones: List<CollectorMilestone> = emptyList(),
-    val rhythm: ListeningRhythm = ListeningRhythm.empty()
+    val rhythm: ListeningRhythm = ListeningRhythm.empty(),
+    val dna: ListeningDnaProfile? = null,
+    val weekdayBuckets: List<WeekdayListeningBucket> = emptyList(),
+    val recentActivitySparkline: List<SparklineDayPoint> = emptyList(),
+    val secretTrophies: List<UnlockedSecretTrophy> = emptyList()
 )
 
 /**
@@ -218,4 +222,259 @@ enum class DiscoveryTag(val label: String) {
     NEW_DISCOVERY("New Find"),
     REDISCOVERED("Rediscovered")
 }
+
+/**
+ * Distinct geometric printmaker emblem drawn for each listening archetype in Recap,
+ * Share Cards, and the Stats Listening DNA card.
+ */
+enum class ArchetypeEmblemKind {
+    CONCENTRIC_VINYL,
+    CRESCENT_WAVE,
+    RISING_SUN,
+    HORIZON_ARC,
+    COMPASS_ROSE,
+    SPIRAL_LOOP,
+    MONOLITH_PILLAR,
+    RADAR_GRID,
+    VINYL_B_SIDE,
+    CONSTELLATION,
+    SINGLE_BEAM,
+    ZEN_CIRCLE,
+    LIGHTNING_TICKS,
+    ENDURANCE_WAVE,
+    METRONOME,
+    WEEKEND_PEAKS,
+    HOURGLASS_DRIFT,
+    PRISM_BALANCE
+}
+
+/**
+ * 18 grounded music-culture listening archetypes scored across 8 real behavioral dimensions.
+ */
+enum class ListeningArchetype(
+    val title: String,
+    val tagline: String,
+    val emblemKind: ArchetypeEmblemKind
+) {
+    ALBUM_PURIST(
+        title = "Album Purist",
+        tagline = "Records heard front-to-back, the way they were sequenced.",
+        emblemKind = ArchetypeEmblemKind.CONCENTRIC_VINYL
+    ),
+    AFTER_HOURS_ARCHIVIST(
+        title = "After-Hours Archivist",
+        tagline = "Your sharpest listening happens when the rest of the city sleeps.",
+        emblemKind = ArchetypeEmblemKind.CRESCENT_WAVE
+    ),
+    DAWN_RITUALIST(
+        title = "Dawn Ritualist",
+        tagline = "First light, first spin — mornings set your sonic pace.",
+        emblemKind = ArchetypeEmblemKind.RISING_SUN
+    ),
+    VELVET_DUSK(
+        title = "Velvet Dusk",
+        tagline = "Evening hours are your prime listening window.",
+        emblemKind = ArchetypeEmblemKind.HORIZON_ARC
+    ),
+    MIDDAY_DRIFTER(
+        title = "Midday Drifter",
+        tagline = "Soundtracking the heart of the day from late morning to afternoon.",
+        emblemKind = ArchetypeEmblemKind.COMPASS_ROSE
+    ),
+    ONE_TRACK_ZEALOT(
+        title = "One-Track Zealot",
+        tagline = "When a song hits, it stays on heavy rotation until every note is memorized.",
+        emblemKind = ArchetypeEmblemKind.SPIRAL_LOOP
+    ),
+    DEVOTED_PATRON(
+        title = "Devoted Patron",
+        tagline = "Deep loyalty to a flagship artist at the center of your rotation.",
+        emblemKind = ArchetypeEmblemKind.MONOLITH_PILLAR
+    ),
+    DEEP_CUT_DIVER(
+        title = "Deep-Cut Diver",
+        tagline = "Constantly pulling fresh tracks and unexplored corners into your queue.",
+        emblemKind = ArchetypeEmblemKind.RADAR_GRID
+    ),
+    B_SIDE_SCHOLAR(
+        title = "B-Side Scholar",
+        tagline = "You never stop at the singles — you study whole artist catalogs.",
+        emblemKind = ArchetypeEmblemKind.VINYL_B_SIDE
+    ),
+    GENRE_CARTOGRAPHER(
+        title = "Genre Cartographer",
+        tagline = "Mapping wide sonic territory across distinct scenes and styles.",
+        emblemKind = ArchetypeEmblemKind.CONSTELLATION
+    ),
+    SINGLE_LANE_PURIST(
+        title = "Single-Lane Purist",
+        tagline = "Laser-focused on the exact sound and scene that moves you.",
+        emblemKind = ArchetypeEmblemKind.SINGLE_BEAM
+    ),
+    ZERO_SKIP_MONK(
+        title = "Zero-Skip Monk",
+        tagline = "Patient, locked-in listening with almost zero skips.",
+        emblemKind = ArchetypeEmblemKind.ZEN_CIRCLE
+    ),
+    RESTLESS_FLIPPER(
+        title = "Restless Flipper",
+        tagline = "Fast on the skip button, always hunting for the exact right mood.",
+        emblemKind = ArchetypeEmblemKind.LIGHTNING_TICKS
+    ),
+    MARATHON_LISTENER(
+        title = "Marathon Listener",
+        tagline = "Built for long, uninterrupted multi-hour listening sessions.",
+        emblemKind = ArchetypeEmblemKind.ENDURANCE_WAVE
+    ),
+    STEADY_METRONOME(
+        title = "Steady Metronome",
+        tagline = "Day after day, music is a constant fixture in your routine.",
+        emblemKind = ArchetypeEmblemKind.METRONOME
+    ),
+    WEEKEND_ESCAPIST(
+        title = "Weekend Escapist",
+        tagline = "Saving your deepest listening stretches for Friday night through Sunday.",
+        emblemKind = ArchetypeEmblemKind.WEEKEND_PEAKS
+    ),
+    SLOW_BURNER(
+        title = "Slow Burner",
+        tagline = "Drawn to expansive, unhurried tracks that take their time to unfold.",
+        emblemKind = ArchetypeEmblemKind.HOURGLASS_DRIFT
+    ),
+    SOUND_COLLECTOR(
+        title = "Sound Collector",
+        tagline = "A balanced, well-rounded ear across eras, hours, and moods.",
+        emblemKind = ArchetypeEmblemKind.PRISM_BALANCE
+    )
+}
+
+/**
+ * Result of the 8-dimension weighted Listening Personality Engine.
+ */
+data class ListeningPersonalityResult(
+    val archetype: ListeningArchetype,
+    val title: String = archetype.title,
+    val subtitle: String = archetype.tagline,
+    val proofLine: String,
+    val secondaryTrait: String? = null,
+    val confidenceScore: Float = 1f
+)
+
+/**
+ * Horizontal bipolar trait spectrum (`position` in `0f..1f` from [leftPole] to [rightPole]).
+ */
+data class ListeningTraitScore(
+    val label: String,
+    val leftPole: String,
+    val rightPole: String,
+    val position: Float,
+    val summary: String
+)
+
+/**
+ * Unified Listening DNA profile shared by the Stats screen, Collecto Recap, and Share Cards.
+ */
+data class ListeningDnaProfile(
+    val personality: ListeningPersonalityResult,
+    val traits: List<ListeningTraitScore>,
+    val discoveryRatePercent: Int,
+    val attentionScorePercent: Int,
+    val uniqueTracksCount: Int,
+    val uniqueArtistsCount: Int,
+    val longestSessionMs: Long,
+    val peakDayLabel: String? = null,
+    val peakDayMs: Long = 0L
+)
+
+/**
+ * Day-of-week listening aggregation (`dayOfWeekIso` 1 = Monday .. 7 = Sunday).
+ */
+data class WeekdayListeningBucket(
+    val dayOfWeekIso: Int,
+    val shortLabel: String,
+    val totalListenedMs: Long,
+    val playCount: Int
+)
+
+/**
+ * Single calendar day point for the inline Activity Sparkline on Stats.
+ */
+data class SparklineDayPoint(
+    val dayEpochMs: Long,
+    val totalListenedMs: Long,
+    val playCount: Int,
+    val isToday: Boolean
+)
+
+enum class SecretTrophyCategory {
+    ARTIST,
+    HABIT,
+    TACTILE
+}
+
+/**
+ * Unlisted secret trophies — completely hidden from UI until discovered.
+ */
+enum class SecretTrophyType(
+    val title: String,
+    val description: String,
+    val category: SecretTrophyCategory
+) {
+    BCNR_YOU_KNOW_BALL(
+        title = "You Know Ball",
+        description = "Played Black Country, New Road. Immaculate taste confirmed.",
+        category = SecretTrophyCategory.ARTIST
+    ),
+    GEESE_3D_COUNTRY(
+        title = "3D Country Club",
+        description = "Caught spinning Geese. Certified noisy rock connoisseur.",
+        category = SecretTrophyCategory.ARTIST
+    ),
+    CAMERON_WINTER_HEAVY_METAL(
+        title = "Heavy Metal Heart",
+        description = "Discovered Cameron Winter in the wild.",
+        category = SecretTrophyCategory.ARTIST
+    ),
+    GYBE_SKINNY_FISTS(
+        title = "Lift Your Skinny Fists",
+        description = "Entered the 20-minute post-rock crescendo zone with Godspeed You! Black Emperor.",
+        category = SecretTrophyCategory.ARTIST
+    ),
+    THREE_AM_CLUB(
+        title = "3 AM Club",
+        description = "Logged 5+ plays during the 3:00–3:59 AM witching hour.",
+        category = SecretTrophyCategory.HABIT
+    ),
+    OBSESSIVE_LOOP(
+        title = "Obsessive Loop",
+        description = "Replayed the exact same track 5 times in a row.",
+        category = SecretTrophyCategory.HABIT
+    ),
+    SKIP_TRIGGER(
+        title = "Skip Trigger",
+        description = "Skipped 10 tracks in a row hunting for the right vibe.",
+        category = SecretTrophyCategory.HABIT
+    ),
+    MARATHON_DEEP_DIVE(
+        title = "Deep Dive",
+        description = "Completed a 3+ hour uninterrupted listening marathon.",
+        category = SecretTrophyCategory.HABIT
+    ),
+    CRATE_DIGGER(
+        title = "Side B Crate Digger",
+        description = "Spun the record sleeve 7 times in a row.",
+        category = SecretTrophyCategory.TACTILE
+    ),
+    LINER_NOTES_ARCHIVIST(
+        title = "Liner Notes Archivist",
+        description = "Uncovered the hidden Pressing Sheet in Settings.",
+        category = SecretTrophyCategory.TACTILE
+    )
+}
+
+data class UnlockedSecretTrophy(
+    val type: SecretTrophyType,
+    val unlockedHint: String? = null
+)
+
 
