@@ -192,7 +192,7 @@ class CollectoGlanceWidget : GlanceAppWidget() {
                 val todayCutoffMs = computeTimeframeSinceEpochMs(StatsTimeframe.TODAY, nowMs)
                 val weekCutoffMs = computeTimeframeSinceEpochMs(StatsTimeframe.SEVEN_DAYS, nowMs)
 
-                val live = appContainer.playSessionEngine.nowTracking.value
+                val live = appContainer.mediaSessionCoordinator.currentWidgetNowTracking()
                 val todaySummary = appContainer.listeningRepository
                     .observeSummary(sinceEpochMs = todayCutoffMs)
                     .first()
@@ -218,7 +218,7 @@ class CollectoGlanceWidget : GlanceAppWidget() {
                     zoneId = ZoneId.systemDefault()
                 )
 
-                val heroArtFile: File? = if (live != null && live.isPlaying) {
+                val heroArtFile: File? = if (live != null) {
                     val dedupKey = MusicMetadataNormalizer.buildDedupKey(
                         normalizedArtist = live.normalizedArtist.ifBlank { live.rawArtist },
                         normalizedTitle = live.normalizedTitle.ifBlank { live.rawTitle }
@@ -438,7 +438,7 @@ private fun SlimWidgetLayout(
         }
         if (state is CollectoWidgetState.NowTracking) {
             Spacer(modifier = GlanceModifier.width(8.dp))
-            PlayPauseButton(palette = palette)
+            PlayPauseButton(isPlaying = state.isPlaying, palette = palette)
         }
     }
 }
@@ -468,7 +468,7 @@ private fun CompactWidgetLayout(
             StatusPill(text = statusBadgeText(state, compact = true), palette = palette)
             if (showFooter && state is CollectoWidgetState.NowTracking) {
                 Spacer(modifier = GlanceModifier.defaultWeight())
-                PlayPauseButton(palette = palette)
+                PlayPauseButton(isPlaying = state.isPlaying, palette = palette)
             }
         }
         Spacer(modifier = GlanceModifier.height(8.dp))
@@ -669,13 +669,22 @@ private fun HeroHeaderRow(
         }
         if (state is CollectoWidgetState.NowTracking) {
             Spacer(modifier = GlanceModifier.width(8.dp))
-            PlayPauseButton(palette = palette)
+            PlayPauseButton(isPlaying = state.isPlaying, palette = palette)
         }
     }
 }
 
 @Composable
-private fun PlayPauseButton(palette: CollectoWidgetPalette) {
+private fun PlayPauseButton(
+    isPlaying: Boolean,
+    palette: CollectoWidgetPalette
+) {
+    val iconRes = if (isPlaying) {
+        com.musictracker.app.R.drawable.ic_widget_pause
+    } else {
+        com.musictracker.app.R.drawable.ic_widget_play
+    }
+    val description = if (isPlaying) "Pause playback" else "Resume playback"
     Box(
         modifier = GlanceModifier
             .size(34.dp)
@@ -685,8 +694,8 @@ private fun PlayPauseButton(palette: CollectoWidgetPalette) {
         contentAlignment = Alignment.Center
     ) {
         Image(
-            provider = ImageProvider(com.musictracker.app.R.drawable.ic_widget_pause),
-            contentDescription = "Pause playback",
+            provider = ImageProvider(iconRes),
+            contentDescription = description,
             colorFilter = androidx.glance.ColorFilter.tint(ColorProvider(palette.onAccentColor)),
             modifier = GlanceModifier.size(18.dp)
         )
@@ -854,10 +863,10 @@ private fun QuickActionChip(
 }
 
 private fun statusBadgeText(state: CollectoWidgetState, compact: Boolean): String = when (state) {
-    is CollectoWidgetState.NowTracking -> if (compact) {
-        "LIVE"
+    is CollectoWidgetState.NowTracking -> if (state.isPlaying) {
+        if (compact) "LIVE" else "NOW TRACKING • ${state.sourceApp.uppercase(Locale.US)}"
     } else {
-        "NOW TRACKING • ${state.sourceApp.uppercase(Locale.US)}"
+        if (compact) "PAUSED" else "PAUSED • ${state.sourceApp.uppercase(Locale.US)}"
     }
     is CollectoWidgetState.WeeklyTopArtist -> if (compact) "WEEKLY #1" else "COLLECTO • THIS WEEK"
     CollectoWidgetState.Empty -> "COLLECTO"

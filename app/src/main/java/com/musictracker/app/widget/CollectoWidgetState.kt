@@ -19,7 +19,8 @@ sealed interface CollectoWidgetState {
         val title: String,
         val artist: String,
         val sourceApp: String,
-        val artworkPath: String?
+        val artworkPath: String?,
+        val isPlaying: Boolean = true
     ) : CollectoWidgetState
 
     data class WeeklyTopArtist(
@@ -84,14 +85,15 @@ object CollectoWidgetStateMapper {
         weeklySummary: ListeningSummary,
         artworkPath: String?
     ): CollectoWidgetState {
-        if (nowTracking != null && nowTracking.isPlaying) {
+        if (nowTracking != null) {
             val title = nowTracking.normalizedTitle.ifBlank { nowTracking.rawTitle }.ifBlank { "Unknown Track" }
             val artist = nowTracking.normalizedArtist.ifBlank { nowTracking.rawArtist }.ifBlank { "Unknown Artist" }
             return CollectoWidgetState.NowTracking(
                 title = title,
                 artist = artist,
                 sourceApp = formatSourceAppName(nowTracking.sourcePackage),
-                artworkPath = artworkPath
+                artworkPath = artworkPath,
+                isPlaying = nowTracking.isPlaying
             )
         }
 

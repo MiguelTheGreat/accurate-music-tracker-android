@@ -240,7 +240,8 @@ class MediaSessionCoordinator(
     )
 
     private data class WidgetTrackingSignature(
-        val isActivelyPlaying: Boolean,
+        val hasSession: Boolean,
+        val isPlaying: Boolean,
         val normalizedTitle: String?,
         val normalizedArtist: String?,
         val sourcePackage: String?
@@ -398,11 +399,57 @@ class MediaSessionCoordinator(
         packageName in allowedPackages
     }
 
+    fun currentWidgetNowTracking(): NowTrackingState? = synchronized(stateLock) {
+        currentWidgetNowTrackingLocked()
+    }
+
+    private fun currentWidgetNowTrackingLocked(): NowTrackingState? {
+        playSessionEngine.nowTracking.value?.let { return it }
+
+        val candidate = focusedTokenId?.let { attachedControllers[it] }
+            ?.takeIf { it.isPausedWidgetCandidate() }
+            ?: attachedControllers.values.firstOrNull { it.isPausedWidgetCandidate() }
+            ?: return null
+
+        val meta = candidate.cachedMetadata ?: return null
+        val normalized = metadataNormalizer.normalize(
+            rawTitle = meta.title,
+            rawArtist = meta.artist
+        )
+        return NowTrackingState(
+            sourcePackage = candidate.controller.packageName,
+            rawTitle = meta.title,
+            rawArtist = meta.artist,
+            normalizedTitle = normalized.normalizedTitle,
+            normalizedArtist = normalized.normalizedArtist,
+            album = meta.album,
+            durationMs = meta.durationMs,
+            artworkUri = meta.artworkUri,
+            isPlaying = false,
+            accumulatedMs = 0L,
+            segmentStartElapsedMs = null,
+            isDebouncing = false
+        )
+    }
+
+    private fun AttachedEntry.isPausedWidgetCandidate(): Boolean {
+        val status = cachedState?.status ?: return false
+        if (status != PlaybackStatus.PAUSED &&
+            status != PlaybackStatus.BUFFERING &&
+            status != PlaybackStatus.CONNECTING
+        ) {
+            return false
+        }
+        val meta = cachedMetadata ?: return false
+        return meta.title.isNotBlank() && !AdAndPlaceholderFilter.isAdOrPlaceholder(meta)
+    }
+
     fun togglePlayPause(): Boolean = synchronized(stateLock) {
         val entry = focusedTokenId?.let { attachedControllers[it] }
             ?: playSessionEngine.nowTracking.value?.sourcePackage?.let { pkg ->
                 attachedControllers.values.firstOrNull { it.controller.packageName == pkg }
             }
+            ?: attachedControllers.values.firstOrNull { it.isPausedWidgetCandidate() }
             ?: return false
         val isCurrentlyPlaying = entry.cachedState?.status == PlaybackStatus.PLAYING ||
             (playSessionEngine.nowTracking.value?.isPlaying == true)
@@ -810,7 +857,7 @@ class MediaSessionCoordinator(
     }
 
     private fun notifyWidgetIfTrackingChangedLocked() {
-        val currentSignature = playSessionEngine.nowTracking.value.toWidgetSignature()
+        val currentSignature = currentWidgetNowTrackingLocked().toWidgetSignature()
         if (currentSignature != lastWidgetTrackingSignature) {
             lastWidgetTrackingSignature = currentSignature
             onWidgetRefreshRequested?.invoke()
@@ -818,17 +865,18 @@ class MediaSessionCoordinator(
     }
 
     private fun NowTrackingState?.toWidgetSignature(): WidgetTrackingSignature {
-        val isActive = this != null && isPlaying
-        return if (isActive) {
+        return if (this != null) {
             WidgetTrackingSignature(
-                isActivelyPlaying = true,
-                normalizedTitle = this!!.normalizedTitle,
-                normalizedArtist = this.normalizedArtist,
-                sourcePackage = this.sourcePackage
+                hasSession = true,
+                isPlaying = isPlaying,
+                normalizedTitle = normalizedTitle,
+                normalizedArtist = normalizedArtist,
+                sourcePackage = sourcePackage
             )
         } else {
             WidgetTrackingSignature(
-                isActivelyPlaying = false,
+                hasSession = false,
+                isPlaying = false,
                 normalizedTitle = null,
                 normalizedArtist = null,
                 sourcePackage = null

@@ -74,13 +74,28 @@ class CollectoWidgetStateTest {
     }
 
     @Test
-    fun map_whenPausedOrNullWithWeeklyData_returnsWeeklyTopArtist() {
+    fun map_whenPausedWithWeeklyData_preservesPausedNowTrackingState() {
         val pausedState = CollectoWidgetStateMapper.map(
             nowTracking = sampleNowTracking(isPlaying = false, isDebouncing = false),
             topArtist = weeklyArtist,
             weeklySummary = weeklySummary,
-            artworkPath = null
+            artworkPath = "/data/artwork/tracks/abc.webp"
         )
+
+        assertEquals(
+            CollectoWidgetState.NowTracking(
+                title = "Instant Crush",
+                artist = "Daft Punk",
+                sourceApp = "YouTube Music",
+                artworkPath = "/data/artwork/tracks/abc.webp",
+                isPlaying = false
+            ),
+            pausedState
+        )
+    }
+
+    @Test
+    fun map_whenNullWithWeeklyData_returnsWeeklyTopArtist() {
         val nullState = CollectoWidgetStateMapper.map(
             nowTracking = null,
             topArtist = weeklyArtist,
@@ -94,7 +109,6 @@ class CollectoWidgetStateTest {
             weeklyPlayCount = 31,
             artworkPath = null
         )
-        assertEquals(expected, pausedState)
         assertEquals(expected, nullState)
     }
 
