@@ -123,6 +123,8 @@ fn run_smtc_loop(
     let mut saved_hashes: HashSet<String> = HashSet::new();
     let mut site_cache: HashMap<(String, String, String), (Option<ResolvedBrowserSite>, Instant)> =
         HashMap::new();
+    let mut thumb_cache: HashMap<String, (String, String, String, Option<String>, Option<String>)> =
+        HashMap::new();
 
     let map_status = |s: GlobalSystemMediaTransportControlsSessionPlaybackStatus| match s {
         GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing => PlaybackStatus::Playing,
@@ -134,25 +136,26 @@ fn run_smtc_loop(
         _ => PlaybackStatus::None,
     };
 
-    let read_thumbnail = |session: &GlobalSystemMediaTransportControlsSession| -> Option<Vec<u8>> {
-        let props = session.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
-        let thumb_ref = props.Thumbnail().ok()?;
-        let stream = thumb_ref.OpenReadAsync().ok()?.get().ok()?;
-        let size = stream.Size().ok()? as usize;
-        if size == 0 || size > MAX_THUMBNAIL_BYTES {
-            return None;
-        }
-        let buf = Buffer::Create(size as u32).ok()?;
-        stream
-            .ReadAsync(&buf, size as u32, InputStreamOptions::None)
-            .ok()?
-            .get()
-            .ok()?;
-        let reader = windows::Storage::Streams::DataReader::FromBuffer(&buf).ok()?;
-        let mut bytes = vec![0u8; size];
-        reader.ReadBytes(&mut bytes).ok()?;
-        Some(bytes)
-    };
+    let read_thumbnail =
+        |props: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties|
+         -> Option<Vec<u8>> {
+            let thumb_ref = props.Thumbnail().ok()?;
+            let stream = thumb_ref.OpenReadAsync().ok()?.get().ok()?;
+            let size = stream.Size().ok()? as usize;
+            if size == 0 || size > MAX_THUMBNAIL_BYTES {
+                return None;
+            }
+            let buf = Buffer::Create(size as u32).ok()?;
+            stream
+                .ReadAsync(&buf, size as u32, InputStreamOptions::None)
+                .ok()?
+                .get()
+                .ok()?;
+            let reader = windows::Storage::Streams::DataReader::FromBuffer(&buf).ok()?;
+            let mut bytes = vec![0u8; size];
+            reader.ReadBytes(&mut bytes).ok()?;
+            Some(bytes)
+        };
 
     loop {
         // Drain pending media commands
@@ -319,7 +322,18 @@ fn run_smtc_loop(
                     })
                     .unwrap_or((0, 0));
 
-                let (thumbnail_hash, artwork_path) = if let Some(bytes) = read_thumbnail(&session) {
+                let cached_thumb = thumb_cache.get(&session_id).and_then(
+                    |(ct, ca, calb, chash, cpath)| {
+                        if ct == &title && ca == &artist && calb == &album && chash.is_some() {
+                            Some((chash.clone(), cpath.clone()))
+                        } else {
+                            None
+                        }
+                    },
+                );
+                let (thumbnail_hash, artwork_path) = if let Some(cached) = cached_thumb {
+                    cached
+                } else if let Some(bytes) = read_thumbnail(&props) {
                     let hash = short_sha256_hex(&bytes);
                     let path = artwork_cache_dir.join(format!("{hash}.img"));
                     if !saved_hashes.contains(&hash) {
@@ -328,7 +342,18 @@ fn run_smtc_loop(
                             saved_hashes.insert(hash.clone());
                         }
                     }
-                    (Some(hash), Some(path.to_string_lossy().into_owned()))
+                    let path_str = path.to_string_lossy().into_owned();
+                    thumb_cache.insert(
+                        session_id.clone(),
+                        (
+                            title.clone(),
+                            artist.clone(),
+                            album.clone(),
+                            Some(hash.clone()),
+                            Some(path_str.clone()),
+                        ),
+                    );
+                    (Some(hash), Some(path_str))
                 } else {
                     (None, None)
                 };
@@ -373,6 +398,7 @@ fn run_smtc_loop(
             .collect();
         for (id, aumid) in removed {
             known_sessions.remove(&id);
+            thumb_cache.remove(&id);
             if let Some((sess, mp_tok, pi_tok)) = session_tokens.remove(&id) {
                 if let Some(tok) = mp_tok {
                     let _ = sess.RemoveMediaPropertiesChanged(tok);

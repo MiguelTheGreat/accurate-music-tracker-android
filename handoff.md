@@ -1,10 +1,10 @@
 # Collecto — Conversation Handoff
 
-> **Last updated:** 2026-12-05  
+> **Last updated:** 2026-12-13  
 > **Repository:** `MiguelTheGreat/accurate-music-tracker-android` (`main`)  
-> **Latest Stable Release:** [`v4.0.0`](https://github.com/MiguelTheGreat/accurate-music-tracker-android/releases/tag/v4.0.0) — *"Collecto 4.0.0 — Fidget and Widget"*  
-> **Room Schema Version:** `3` (`MIGRATION_1_2` + `MIGRATION_2_3` verified, `3.json` exported)  
-> **Next Milestone:** `v4.1.0` (TBD — run `/plan` & `/grill-me` at next kickoff) — see [`implementation.md`](./implementation.md)
+> **Android App:** Room Schema `3` (`MIGRATION_1_2` + `MIGRATION_2_3`), latest album artwork/refresh fixes on `main` (`2847101`..`fd98ae8`) + LAN thumbnail sync  
+> **PC App (`desktop-tauri`):** Pure Rust + Tauri v2 + React (`v5.5.0` stable-ready after challenger-audited tracking, artwork backfill, and UI bugfixes)  
+> **Next Milestone:** Tag & publish Collecto PC `v5.5.0` stable release (`.github/workflows/release-desktop.yml`) — see [`implementation.md`](./implementation.md)
 
 ---
 
@@ -83,3 +83,22 @@ Collecto must stay **ultra-lightweight, snappy, and 60fps** on all Android devic
 8. **Album Key Normalization:** Always use `ListeningInsightsCalculator.albumKey(artist, album)`.
 9. **Stale Intent on Config Change:** Guard `handleIncomingIntent(intent)` in `MainActivity.onCreate` with `if (savedInstanceState == null)`.
 10. **OEM Idle Freeze / Unbind (Samsung & HyperOS):** Never trust stale `cachedState` on `hasIdenticalTokenOrder` fast-path; always poll live state and re-register dropped callbacks, and keep `MusicNotificationListenerService` rebind/fallback off the main thread.
+
+---
+
+## 5. Recent Progress (2026-12-08 → 2026-12-13)
+
+### A. Collecto PC (`desktop-tauri`, `v5.5.0` Stable-Ready)
+All fixes below were audited by two independent Challenger agents and verified (`cargo test`: 71/71, `npm run build`: 0 errors, `node desktop-tauri/tests-e2e/run-e2e.mjs`: 37/37):
+- **Instant Detection & Tick Starvation (`lib.rs`, `session_engine.rs`):** Wall-clock 1-second tick deadline in `lib.rs` emits `tracking://state-changed`, refreshes tray tooltip, and republishes Android Live Presence whenever `on_tick()` transitions state (e.g., `DETECTING → PLAYING` after 1.5s debounce, or overrun/idle-pause).
+- **Unified Live Timer (`session_engine.rs`, `ipc.rs`, `App.tsx`, `HomeScreen.tsx`, `FloatingMiniDeck.tsx`, `AmbientStageOverlay.tsx`):** Added `NowTrackingState.effective_listened_ms` (clamped to `duration_ms`), wired it into `cmd_get_tracking_snapshot()` and `publish_live_presence()`, and lifted a single shared 1s `livePositionMs` ticker into `App.tsx`.
+- **Lifecycle & Multi-Session Safety (`controller.rs`, `tray.rs`, `lib.rs`):** Paused/stopped background apps can no longer hijack an actively playing session; **Resume Tracking** immediately re-attaches to any playing session; tray **Quit** and clean app exit flush active sessions to SQLite.
+- **Browser Tracking & Firefox/Zen Naming (`browser_guard.rs`, `win_browser_site.rs`, `controller.rs`, `ipc.rs`):** Enforced `browser_tracking_enabled` toggle, fixed `BrowserSitePickerModal` save race, prioritized title matches over artist-only tab matches, persisted friendly site names (e.g., `"YouTube Music"`) for new browser listens, and mapped legacy Gecko hex AUMIDs (`E7CF176E110C211B`) to `"Firefox / Zen"`.
+- **Phone-Synced Cover Art Backfill (`artwork.rs`, `database.rs`, `lib.rs`, `ipc.rs`):** Added background iTunes Search API artwork backfill worker (strict artist matching, 300×300 cached locally in `artwork_cache_dir`, sibling-album propagation, most-recently-played first) on PC startup and after LAN sync; fixed `AlbumSummaryDto` and `RankedStatItemDto` to pass `artwork_cache_dir`.
+- **SMTC Background Performance (`win_smtc.rs`):** Removed duplicate `TryGetMediaPropertiesAsync()` calls and cached resolved thumbnails per `(session_id, title, artist, album)`.
+- **Home, Archive, Stats & Inspector Fixes:** Fixed Home `"summary"` vs `"kpis"` shelf ID mismatch, wired Archive to server-side `deviceFilter` + `isLocalDevice` + `availableSources`, fixed Stats 52-week heatmap to use local-timezone `formatLocalDateIso()` and consistent `plays_delta_pct`, and wired `ContextualInspector` to Rust's `completionPct` / `frontToBackCompleted`.
+
+### B. Collecto Android (`app/`)
+- **Album Cover Art & Refresh Fixes (`2847101`, `f3527d2`, `fef48e6`, `fd98ae8`):** User shipped strict artist matching for album artwork, cover-art refresh inside **"Refresh cover & track info"** (now also shown on completed albums in `AlbumCompleteKeepsakeContent` with `String` feedback state), and overwriting the album cover cache key on `forceRefresh`.
+- **LAN Sync Thumbnail Attachment (`AndroidDesktopSyncManager.kt`):** Outbound `syncPeer()` now attaches cached `<= 32 KB` JPEG thumbnails (`artworkThumbnailBase64`, deduplicated per `dedupKey`, capped at 40 per sync batch) from `ArtworkCacheManager` so phone-to-PC sync also carries cover art offline.
+

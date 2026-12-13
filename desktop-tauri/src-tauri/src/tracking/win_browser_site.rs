@@ -312,6 +312,42 @@ pub fn parse_site_from_tab_title(tab_title: &str) -> Option<ResolvedBrowserSite>
     }
 }
 
+/// Selects the best matching website from candidate browser window/tab titles.
+/// Prioritizes titles matching the track `title` over artist-only matches so an
+/// unrelated tab mentioning the same artist cannot shadow the actual playing tab.
+pub fn select_matching_site_from_titles<S: AsRef<str>>(
+    candidate_titles: &[S],
+    title: &str,
+    artist: &str,
+) -> Option<ResolvedBrowserSite> {
+    let t = title.trim().to_lowercase();
+    let a = artist.trim().to_lowercase();
+
+    if !t.is_empty() {
+        for raw in candidate_titles {
+            let tab_title = raw.as_ref();
+            if tab_title.to_lowercase().contains(&t) {
+                if let Some(site) = parse_site_from_tab_title(tab_title) {
+                    return Some(site);
+                }
+            }
+        }
+    }
+
+    if !a.is_empty() && a.len() >= 3 {
+        for raw in candidate_titles {
+            let tab_title = raw.as_ref();
+            if tab_title.to_lowercase().contains(&a) {
+                if let Some(site) = parse_site_from_tab_title(tab_title) {
+                    return Some(site);
+                }
+            }
+        }
+    }
+
+    None
+}
+
 #[cfg(not(windows))]
 pub fn resolve_browser_site(
     _aumid: &str,
@@ -414,19 +450,6 @@ pub fn resolve_browser_site(
         }
     }
 
-    fn matches_track(tab_title: &str, title: &str, artist: &str) -> bool {
-        let tab_l = tab_title.to_lowercase();
-        let t = title.trim().to_lowercase();
-        let a = artist.trim().to_lowercase();
-        if !t.is_empty() && tab_l.contains(&t) {
-            return true;
-        }
-        if !a.is_empty() && a.len() >= 3 && tab_l.contains(&a) {
-            return true;
-        }
-        false
-    }
-
     struct EnumContext {
         exe_hints: Option<&'static [&'static str]>,
         windows: Vec<(HWND, String)>,
@@ -469,13 +492,10 @@ pub fn resolve_browser_site(
         let _ = EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut EnumContext as isize));
     }
 
-    // Pass 1: Active tab title in matching browser top-level windows
-    for (_hwnd, win_title) in &ctx.windows {
-        if matches_track(win_title, title, artist) {
-            if let Some(site) = parse_site_from_tab_title(win_title) {
-                return Some(site);
-            }
-        }
+    // Pass 1: Active tab title in matching browser top-level windows (title match before artist-only)
+    let win_titles: Vec<&str> = ctx.windows.iter().map(|(_, t)| t.as_str()).collect();
+    if let Some(site) = select_matching_site_from_titles(&win_titles, title, artist) {
+        return Some(site);
     }
 
     if ctx.windows.is_empty() {
@@ -504,7 +524,7 @@ pub fn resolve_browser_site(
             let com_ok = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
             let _guard = if com_ok { Some(StaGuard) } else { None };
 
-            let mut found = None;
+            let mut tab_names: Vec<String> = Vec::new();
             let uia: Option<IUIAutomation> =
                 unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok() };
             if let Some(automation) = uia {
@@ -512,7 +532,7 @@ pub fn resolve_browser_site(
                 if let Ok(cond) = unsafe {
                     automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &tab_type_var)
                 } {
-                    'outer: for raw_hwnd in hwnd_raws {
+                    for raw_hwnd in hwnd_raws {
                         let hwnd = HWND(raw_hwnd as *mut core::ffi::c_void);
                         if let Ok(root) = unsafe { automation.ElementFromHandle(hwnd) } {
                             if let Ok(tabs) = unsafe { root.FindAll(TreeScope_Descendants, &cond) }
@@ -521,16 +541,7 @@ pub fn resolve_browser_site(
                                 for i in 0..count {
                                     if let Ok(el) = unsafe { tabs.GetElement(i) } {
                                         if let Ok(name) = unsafe { el.CurrentName() } {
-                                            let tab_name = name.to_string();
-                                            if matches_track(&tab_name, &title_owned, &artist_owned)
-                                            {
-                                                if let Some(site) =
-                                                    parse_site_from_tab_title(&tab_name)
-                                                {
-                                                    found = Some(site);
-                                                    break 'outer;
-                                                }
-                                            }
+                                            tab_names.push(name.to_string());
                                         }
                                     }
                                 }
@@ -539,6 +550,7 @@ pub fn resolve_browser_site(
                     }
                 }
             }
+            let found = select_matching_site_from_titles(&tab_names, &title_owned, &artist_owned);
             let _ = tx.send(found);
         });
 
@@ -647,5 +659,17 @@ mod tests {
         let spotify_web = parse_site_from_tab_title("Blinding Lights • The Weeknd - Google Chrome")
             .expect("should parse Spotify Web playing tab");
         assert_eq!(spotify_web.domain, "open.spotify.com");
+    }
+
+    #[test]
+    fn select_matching_site_prioritizes_title_over_artist_only() {
+        let tabs = [
+            "Queen Interview - YouTube - Google Chrome",
+            "Bohemian Rhapsody - YouTube Music - Google Chrome",
+        ];
+        let matched = select_matching_site_from_titles(&tabs, "Bohemian Rhapsody", "Queen")
+            .expect("should prefer title match over earlier artist-only tab");
+        assert_eq!(matched.domain, "music.youtube.com");
+        assert_eq!(matched.display_name, "YouTube Music");
     }
 }

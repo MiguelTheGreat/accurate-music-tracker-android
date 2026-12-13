@@ -138,6 +138,22 @@ export const App: React.FC = () => {
   const [stats, setStats] = useState<StatsPayload>(DEFAULT_STATS);
   const [syncStatus, setSyncStatus] = useState<SyncStatusPayload>(DEFAULT_SYNC);
   const [extractedAura, setExtractedAura] = useState<ExtractedPalette | null>(null);
+  const [livePositionMs, setLivePositionMs] = useState<number>(0);
+
+  useEffect(() => {
+    setLivePositionMs(snapshot.positionMs);
+  }, [snapshot.positionMs, snapshot.title, snapshot.artist, snapshot.status]);
+
+  useEffect(() => {
+    if (snapshot.status !== "PLAYING") return;
+    const id = window.setInterval(() => {
+      setLivePositionMs((prev) => {
+        const next = prev + 1000;
+        return snapshot.durationMs > 0 ? Math.min(next, snapshot.durationMs) : next;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [snapshot.status, snapshot.durationMs]);
 
   // Overlays & Modals
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -365,6 +381,7 @@ export const App: React.FC = () => {
         {activeTab === "home" && (
           <HomeScreen
             snapshot={snapshot}
+            livePositionMs={livePositionMs}
             todaySummary={todaySummary}
             streak={stats.streak}
             recentAlbums={recentAlbums}
@@ -421,6 +438,7 @@ export const App: React.FC = () => {
       <FloatingMiniDeck
         activeTab={activeTab}
         snapshot={snapshot}
+        livePositionMs={livePositionMs}
         motionLevel={motionLevel}
         onOpenHome={() => setActiveTab("home")}
         onOpenAmbientStage={() => setAmbientStageOpen(true)}
@@ -462,6 +480,7 @@ export const App: React.FC = () => {
       <AmbientStageOverlay
         open={ambientStageOpen}
         snapshot={snapshot}
+        livePositionMs={livePositionMs}
         stageStyle={prefs.stageStyle ?? "GALLERY"}
         motionLevel={motionLevel}
         onClose={() => setAmbientStageOpen(false)}
@@ -473,12 +492,9 @@ export const App: React.FC = () => {
         motionLevel={motionLevel}
         onSaveSites={(domains) => {
           void setAllowedBrowserSites(domains).then(() => {
-            void handleUpdatePrefs({
-              ...prefs,
-              browserTrackingEnabled: true,
-              allowedBrowserSites: domains,
-              browserSiteOnboardingSeen: true,
-            });
+            getPreferences()
+              .then((fresh) => setPrefs(fresh))
+              .catch(() => {});
           });
           setSitePickerOpen(false);
         }}

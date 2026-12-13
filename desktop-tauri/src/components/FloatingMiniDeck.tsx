@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Play,
@@ -37,11 +37,30 @@ export const FloatingMiniDeck: React.FC<FloatingMiniDeckProps> = ({
   onOpenHome,
   onOpenAmbientStage,
 }) => {
+  const [fallbackPosMs, setFallbackPosMs] = useState(snapshot.positionMs);
+  const hasExternalPos = livePositionMs !== undefined;
+
+  useEffect(() => {
+    if (hasExternalPos) return;
+    setFallbackPosMs(snapshot.positionMs);
+  }, [hasExternalPos, snapshot.positionMs, snapshot.title, snapshot.status]);
+
+  useEffect(() => {
+    if (hasExternalPos || snapshot.status !== "PLAYING") return;
+    const id = window.setInterval(() => {
+      setFallbackPosMs((prev) => {
+        const next = prev + 1000;
+        return snapshot.durationMs > 0 ? Math.min(next, snapshot.durationMs) : next;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [hasExternalPos, snapshot.status, snapshot.durationMs]);
+
   const hasTrack = Boolean(snapshot.title);
   const visible = activeTab !== "home" && hasTrack;
   const isPlaying = snapshot.status === "PLAYING";
   const artSrc = normalizeArtworkSrc(snapshot.artworkBase64);
-  const posMs = livePositionMs ?? snapshot.positionMs;
+  const posMs = livePositionMs ?? fallbackPosMs;
   const durMs = Math.max(0, snapshot.durationMs);
   const progressPct = durMs > 0 ? Math.min(100, (posMs / durMs) * 100) : 0;
 

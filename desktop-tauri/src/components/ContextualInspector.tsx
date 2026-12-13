@@ -61,6 +61,9 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({
 
   const albumCompletionPct = (() => {
     if (!drilldown || drilldown.entityType !== "ALBUM") return null;
+    if (typeof drilldown.completionPct === "number" && !Number.isNaN(drilldown.completionPct)) {
+      return Math.round(drilldown.completionPct);
+    }
     const tracks = drilldown.topTracks.length;
     if (tracks === 0) return null;
     const nonSkipped = drilldown.recentListens.filter((l) => !l.wasSkipped).length;
@@ -71,8 +74,9 @@ export const ContextualInspector: React.FC<ContextualInspectorProps> = ({
 
   const isFrontToBack =
     drilldown?.entityType === "ALBUM" &&
-    drilldown.topTracks.length >= 4 &&
-    (albumCompletionPct ?? 0) >= 85;
+    (typeof drilldown.frontToBackCompleted === "boolean"
+      ? drilldown.frontToBackCompleted
+      : drilldown.topTracks.length >= 4 && (albumCompletionPct ?? 0) >= 85);
 
   return (
     <AnimatePresence>

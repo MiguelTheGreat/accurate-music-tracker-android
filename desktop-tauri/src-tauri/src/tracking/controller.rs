@@ -46,6 +46,8 @@ pub struct TrackingSnapshot {
     pub is_paused_by_user: bool,
     pub bridge_status: String,
     pub active_session_id: Option<String>,
+    pub active_site_name: Option<String>,
+    pub active_site_domain: Option<String>,
     pub suggested_apps: Vec<SuggestedDesktopApp>,
     pub detected_sessions: Vec<DetectedDesktopSession>,
 }
@@ -60,6 +62,7 @@ pub struct TrackingController {
     suggested_apps: Vec<SuggestedDesktopApp>,
     dismissed_aumids: Vec<String>,
     latest_raw_session_by_aumid: HashMap<String, SessionSnapshot>,
+    last_site_name_by_aumid: HashMap<String, String>,
     active_session_id: Option<String>,
 }
 
@@ -79,6 +82,7 @@ impl TrackingController {
             suggested_apps: Vec::new(),
             dismissed_aumids: Vec::new(),
             latest_raw_session_by_aumid: HashMap::new(),
+            last_site_name_by_aumid: HashMap::new(),
             active_session_id: None,
         }
     }
@@ -88,11 +92,26 @@ impl TrackingController {
     }
 
     pub fn snapshot(&self) -> TrackingSnapshot {
+        let now_tracking = self.state_machine.now_tracking();
+        let (active_site_name, active_site_domain) = now_tracking
+            .as_ref()
+            .map(|nt| {
+                let key = nt.source_package.trim().to_lowercase();
+                let raw = self.latest_raw_session_by_aumid.get(&key);
+                let site_name = raw
+                    .and_then(|r| r.browser_site_name.clone())
+                    .or_else(|| self.last_site_name_by_aumid.get(&key).cloned());
+                let site_domain = raw.and_then(|r| r.browser_site_domain.clone());
+                (site_name, site_domain)
+            })
+            .unwrap_or((None, None));
         TrackingSnapshot {
-            now_tracking: self.state_machine.now_tracking(),
+            now_tracking,
             is_paused_by_user: self.is_paused,
             bridge_status: self.bridge_status.clone(),
             active_session_id: self.active_session_id.clone(),
+            active_site_name,
+            active_site_domain,
             suggested_apps: self.suggested_apps.clone(),
             detected_sessions: self.build_detected_sessions(),
         }
@@ -100,6 +119,13 @@ impl TrackingController {
 
     pub fn on_session_updated(&mut self, event: SessionSnapshot) -> Vec<CompletedListenSession> {
         let aumid_key = event.aumid.trim().to_lowercase();
+        if let Some(ref site_name) = event.browser_site_name {
+            let trimmed = site_name.trim();
+            if !trimmed.is_empty() {
+                self.last_site_name_by_aumid
+                    .insert(aumid_key.clone(), trimmed.to_string());
+            }
+        }
         self.latest_raw_session_by_aumid
             .insert(aumid_key, event.clone());
 
@@ -155,14 +181,23 @@ impl TrackingController {
             return Vec::new();
         }
 
+        // Multi-session priority guard: never let a paused/stopped/idle update from a
+        // *different* allowed app finalize and hijack an actively playing track.
+        let current_nt = self.state_machine.now_tracking();
+        let matches_active_source = current_nt
+            .as_ref()
+            .map(|nt| nt.source_package.eq_ignore_ascii_case(&event.aumid))
+            .unwrap_or(false);
+        if !matches_active_source
+            && current_nt.as_ref().map(|nt| nt.is_playing).unwrap_or(false)
+            && event.playback_status != PlaybackStatus::Playing
+        {
+            return Vec::new();
+        }
+
         self.active_session_id = Some(event.session_id.clone());
 
         // Soft-pause: translate STOPPED / NONE -> PAUSED when matching active now_tracking
-        let matches_active_source = self
-            .state_machine
-            .now_tracking()
-            .map(|nt| nt.source_package.eq_ignore_ascii_case(&event.aumid))
-            .unwrap_or(false);
         let mut status = event.playback_status;
         if matches_active_source
             && matches!(status, PlaybackStatus::Stopped | PlaybackStatus::None)
@@ -261,8 +296,28 @@ impl TrackingController {
             self.persist_completed(&completed);
             completed
         } else {
+            // Re-attach immediately to any already-playing session so Resume Tracking
+            // doesn't sit idle waiting for a fresh SMTC event.
+            let candidate = self
+                .latest_raw_session_by_aumid
+                .values()
+                .filter(|s| s.playback_status == PlaybackStatus::Playing)
+                .max_by_key(|s| {
+                    let is_prev = self.active_session_id.as_deref() == Some(s.session_id.as_str());
+                    (is_prev, s.last_position_update_ms)
+                })
+                .cloned();
+            if let Some(raw) = candidate {
+                return self.on_session_updated(raw);
+            }
             Vec::new()
         }
+    }
+
+    pub fn flush_on_shutdown(&mut self) -> Vec<CompletedListenSession> {
+        let completed = self.state_machine.flush();
+        self.persist_completed(&completed);
+        completed
     }
 
     pub fn approve_suggested_app(&mut self, aumid: &str) -> Vec<CompletedListenSession> {
@@ -387,6 +442,7 @@ impl TrackingController {
             }
             p.allowed_browser_sites = normalized.clone();
             p.browser_tracking_enabled = !p.allowed_browser_sites.is_empty();
+            p.browser_site_onboarding_seen = true;
         });
         self.suggested_apps.retain(|s| {
             s.site_domain
@@ -394,10 +450,10 @@ impl TrackingController {
                 .map(|d| !normalized.contains(&d.to_ascii_lowercase()))
                 .unwrap_or(true)
         });
-        self.recheck_active_browser_sessions()
+        self.recheck_active_sessions()
     }
 
-    fn recheck_active_browser_sessions(&mut self) -> Vec<CompletedListenSession> {
+    pub fn recheck_active_sessions(&mut self) -> Vec<CompletedListenSession> {
         let Some(active) = self.state_machine.now_tracking() else {
             return Vec::new();
         };
@@ -406,6 +462,10 @@ impl TrackingController {
             return self.on_session_updated(raw);
         }
         Vec::new()
+    }
+
+    fn recheck_active_browser_sessions(&mut self) -> Vec<CompletedListenSession> {
+        self.recheck_active_sessions()
     }
 
     fn record_suggestion(
@@ -511,6 +571,16 @@ impl TrackingController {
     fn persist_completed(&self, completed: &[CompletedListenSession]) {
         let device_id = self.prefs.get().device_id;
         for session in completed {
+            let (cat, _) = BrowserMediaGuard::classify_source(&session.source_package);
+            if cat == MediaSourceCategory::Browser {
+                let key = session.source_package.trim().to_lowercase();
+                if let Some(site_name) = self.last_site_name_by_aumid.get(&key) {
+                    let mut labeled = session.clone();
+                    labeled.source_package = site_name.clone();
+                    let _ = self.db.record_completed_session(&labeled, &device_id);
+                    continue;
+                }
+            }
             let _ = self.db.record_completed_session(session, &device_id);
         }
     }

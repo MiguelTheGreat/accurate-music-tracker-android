@@ -262,7 +262,7 @@ impl BrowserMediaGuard {
         title: &str,
         artist: &str,
         album: &str,
-        _browser_tracking_enabled: bool,
+        browser_tracking_enabled: bool,
         allowed_apps: &[S],
         site_domain: Option<&str>,
         allowed_browser_sites: &[A],
@@ -311,9 +311,20 @@ impl BrowserMediaGuard {
                     };
                 };
 
-                let is_site_allowed = allowed_browser_sites
-                    .iter()
-                    .any(|s| s.as_ref().trim().eq_ignore_ascii_case(&site));
+                if !browser_tracking_enabled && !allowed_browser_sites.is_empty() {
+                    return GuardDecision {
+                        allowed: false,
+                        category,
+                        friendly_name,
+                        reason: "browser_tracking_disabled",
+                        suggest_allowlist: false,
+                    };
+                }
+
+                let is_site_allowed = browser_tracking_enabled
+                    && allowed_browser_sites
+                        .iter()
+                        .any(|s| s.as_ref().trim().eq_ignore_ascii_case(&site));
                 if is_site_allowed {
                     if site == "youtube.com"
                         && !Self::passes_strict_browser_music_filter(title, artist, album)
@@ -494,13 +505,29 @@ mod tests {
         assert_eq!(d_ytm_pending.reason, "browser_site_approval_required");
         assert!(d_ytm_pending.suggest_allowlist);
 
-        // Explicitly allowed site -> allowed
-        let d_ytm_allowed = BrowserMediaGuard::evaluate_with_site(
+        // Explicitly allowed site with browser_tracking_enabled = false -> blocked
+        let d_ytm_disabled = BrowserMediaGuard::evaluate_with_site(
             "chrome.exe",
             "Bohemian Rhapsody",
             "Queen",
             "A Night at the Opera",
             false,
+            &[] as &[&str],
+            Some("music.youtube.com"),
+            &["music.youtube.com"],
+            &[] as &[&str],
+        );
+        assert!(!d_ytm_disabled.allowed);
+        assert_eq!(d_ytm_disabled.reason, "browser_tracking_disabled");
+        assert!(!d_ytm_disabled.suggest_allowlist);
+
+        // Explicitly allowed site with browser_tracking_enabled = true -> allowed
+        let d_ytm_allowed = BrowserMediaGuard::evaluate_with_site(
+            "chrome.exe",
+            "Bohemian Rhapsody",
+            "Queen",
+            "A Night at the Opera",
+            true,
             &[] as &[&str],
             Some("music.youtube.com"),
             &["music.youtube.com"],
@@ -515,7 +542,7 @@ mod tests {
             "Song",
             "Artist",
             "",
-            false,
+            true,
             &[] as &[&str],
             Some("soundcloud.com"),
             &[] as &[&str],
@@ -531,7 +558,7 @@ mod tests {
             "Joe Rogan #1999",
             "JRE",
             "",
-            false,
+            true,
             &[] as &[&str],
             Some("youtube.com"),
             &["youtube.com"],
@@ -545,7 +572,7 @@ mod tests {
             "Bohemian Rhapsody",
             "Queen",
             "",
-            false,
+            true,
             &[] as &[&str],
             Some("youtube.com"),
             &["youtube.com"],

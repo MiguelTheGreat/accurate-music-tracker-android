@@ -36,6 +36,7 @@ export const ArchiveScreen: React.FC<ArchiveScreenProps> = ({ onInspectEntity })
   const [sourceAppFilter, setSourceAppFilter] = useState<string>("");
 
   const [items, setItems] = useState<RecentListenItem[]>([]);
+  const [backendSources, setBackendSources] = useState<string[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -56,6 +57,7 @@ export const ArchiveScreen: React.FC<ArchiveScreenProps> = ({ onInspectEntity })
       try {
         const page = await queryArchive({
           search: debouncedSearch || null,
+          deviceFilter,
           sourceApp: sourceAppFilter || null,
           completedOnly: statusFilter === "COMPLETED",
           skippedOnly: statusFilter === "SKIPPED",
@@ -63,6 +65,9 @@ export const ArchiveScreen: React.FC<ArchiveScreenProps> = ({ onInspectEntity })
           offset,
         });
         setItems((prev) => (append ? [...prev, ...page.items] : page.items));
+        if (Array.isArray(page.availableSources)) {
+          setBackendSources(page.availableSources);
+        }
         setTotalCount(page.totalCount);
         setHasMore(page.hasMore);
       } catch {
@@ -76,7 +81,7 @@ export const ArchiveScreen: React.FC<ArchiveScreenProps> = ({ onInspectEntity })
         setIsLoadingMore(false);
       }
     },
-    [debouncedSearch, sourceAppFilter, statusFilter]
+    [debouncedSearch, deviceFilter, sourceAppFilter, statusFilter]
   );
 
   useEffect(() => {
@@ -105,16 +110,15 @@ export const ArchiveScreen: React.FC<ArchiveScreenProps> = ({ onInspectEntity })
         map.set(item.sourceApp, item.sourceAppName || item.sourceApp);
       }
     }
+    for (const src of backendSources) {
+      if (src && !map.has(src)) {
+        map.set(src, src);
+      }
+    }
     return Array.from(map.entries()).sort((a, b) => a[1].localeCompare(b[1]));
-  }, [items]);
+  }, [items, backendSources]);
 
-  const filteredItems = useMemo(() => {
-    if (deviceFilter === "ALL") return items;
-    return items.filter((item) => {
-      const phone = isPhoneSource(item.sourceApp);
-      return deviceFilter === "PHONE" ? phone : !phone;
-    });
-  }, [items, deviceFilter]);
+  const filteredItems = items;
 
   return (
     <div className="screen-stack" style={{ maxWidth: 1220, margin: "0 auto", width: "100%" }}>
@@ -245,7 +249,10 @@ export const ArchiveScreen: React.FC<ArchiveScreenProps> = ({ onInspectEntity })
           <div>
             {filteredItems.map((item) => {
               const art = normalizeArtworkSrc(item.artworkBase64);
-              const fromPhone = isPhoneSource(item.sourceApp);
+              const fromPhone =
+                typeof item.isLocalDevice === "boolean"
+                  ? !item.isLocalDevice
+                  : isPhoneSource(item.sourceApp);
               return (
                 <div
                   key={item.id}

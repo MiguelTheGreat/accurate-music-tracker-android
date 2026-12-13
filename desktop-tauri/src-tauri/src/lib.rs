@@ -1,3 +1,4 @@
+pub mod artwork;
 pub mod db;
 pub mod domain;
 pub mod ipc;
@@ -170,6 +171,29 @@ pub fn run() {
                         updated_at_epoch_ms: now_ms,
                     }
                 } else if let Some(nt) = snap.now_tracking {
+                    let live_pos = if nt.duration_ms > 0 {
+                        nt.effective_listened_ms.clamp(0, nt.duration_ms)
+                    } else {
+                        nt.effective_listened_ms.max(0)
+                    };
+                    let source_app_label = snap
+                        .active_site_name
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .or_else(|| {
+                            if nt.source_package.trim().is_empty() {
+                                None
+                            } else {
+                                Some(
+                                    crate::domain::browser_guard::BrowserMediaGuard::classify_source(
+                                        &nt.source_package,
+                                    )
+                                    .1,
+                                )
+                            }
+                        });
                     crate::sync::models::LivePresenceSnapshot {
                         device_id: prefs.device_id,
                         device_name: prefs.device_name,
@@ -182,12 +206,8 @@ pub fn run() {
                         } else {
                             Some(nt.album)
                         },
-                        source_app: if nt.source_package.trim().is_empty() {
-                            None
-                        } else {
-                            Some(nt.source_package)
-                        },
-                        position_ms: nt.accumulated_ms.max(0),
+                        source_app: source_app_label,
+                        position_ms: live_pos,
                         duration_ms: nt.duration_ms.max(0),
                         updated_at_epoch_ms: now_ms,
                     }
@@ -216,56 +236,94 @@ pub fn run() {
 
             let core_tracker = Arc::clone(&core_setup);
             let handle_tracker = handle.clone();
-            std::thread::spawn(move || loop {
-                match event_rx.recv_timeout(Duration::from_secs(1)) {
-                    Ok(MediaBridgeEvent::SessionUpdated(snap)) => {
-                        let completed = core_tracker
-                            .tracking
-                            .lock()
-                            .unwrap()
-                            .on_session_updated(snap);
-                        refresh_tray_tooltip(&handle_tracker, &core_tracker);
-                        // Emit immediately on every update (even while is_debouncing == true)
-                        emit_tracking_state(&handle_tracker, &core_tracker);
-                        publish_live_presence(&core_tracker);
+            std::thread::spawn(move || {
+                let mut next_tick = std::time::Instant::now() + Duration::from_secs(1);
+                loop {
+                    let wait = next_tick.saturating_duration_since(std::time::Instant::now());
+                    match event_rx.recv_timeout(wait) {
+                        Ok(MediaBridgeEvent::SessionUpdated(snap)) => {
+                            let completed = core_tracker
+                                .tracking
+                                .lock()
+                                .unwrap()
+                                .on_session_updated(snap);
+                            refresh_tray_tooltip(&handle_tracker, &core_tracker);
+                            // Emit immediately on every update (even while is_debouncing == true)
+                            emit_tracking_state(&handle_tracker, &core_tracker);
+                            publish_live_presence(&core_tracker);
+                            if !completed.is_empty() {
+                                emit_library_updated(&handle_tracker);
+                            }
+                        }
+                        Ok(MediaBridgeEvent::SessionRemoved { aumid, .. }) => {
+                            let completed = core_tracker
+                                .tracking
+                                .lock()
+                                .unwrap()
+                                .on_session_removed(&aumid);
+                            refresh_tray_tooltip(&handle_tracker, &core_tracker);
+                            emit_tracking_state(&handle_tracker, &core_tracker);
+                            publish_live_presence(&core_tracker);
+                            if !completed.is_empty() {
+                                emit_library_updated(&handle_tracker);
+                            }
+                        }
+                        Ok(MediaBridgeEvent::BridgeStatus(status)) => {
+                            core_tracker
+                                .tracking
+                                .lock()
+                                .unwrap()
+                                .set_bridge_status(status);
+                            emit_tracking_state(&handle_tracker, &core_tracker);
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+
+                    // Wall-clock 1s tick: immune to starvation from noisy background sessions,
+                    // and emits UI + tray + Live Presence updates whenever state transitions
+                    // (e.g. DETECTING -> PLAYING after 1.5s debounce, or overrun/idle-pause).
+                    let now = std::time::Instant::now();
+                    if now >= next_tick {
+                        next_tick = now + Duration::from_secs(1);
+                        let (state_changed, completed) = {
+                            let mut guard = core_tracker.tracking.lock().unwrap();
+                            let before = guard.snapshot().now_tracking.map(|n| {
+                                (
+                                    n.is_debouncing,
+                                    n.is_playing,
+                                    n.normalized_title,
+                                    n.normalized_artist,
+                                )
+                            });
+                            let completed = guard.on_tick();
+                            let after = guard.snapshot().now_tracking.map(|n| {
+                                (
+                                    n.is_debouncing,
+                                    n.is_playing,
+                                    n.normalized_title,
+                                    n.normalized_artist,
+                                )
+                            });
+                            (before != after, completed)
+                        };
+                        if state_changed || !completed.is_empty() {
+                            refresh_tray_tooltip(&handle_tracker, &core_tracker);
+                            emit_tracking_state(&handle_tracker, &core_tracker);
+                            publish_live_presence(&core_tracker);
+                        }
                         if !completed.is_empty() {
                             emit_library_updated(&handle_tracker);
                         }
                     }
-                    Ok(MediaBridgeEvent::SessionRemoved { aumid, .. }) => {
-                        let completed = core_tracker
-                            .tracking
-                            .lock()
-                            .unwrap()
-                            .on_session_removed(&aumid);
-                        refresh_tray_tooltip(&handle_tracker, &core_tracker);
-                        emit_tracking_state(&handle_tracker, &core_tracker);
-                        publish_live_presence(&core_tracker);
-                        if !completed.is_empty() {
-                            emit_library_updated(&handle_tracker);
-                        }
-                    }
-                    Ok(MediaBridgeEvent::BridgeStatus(status)) => {
-                        core_tracker
-                            .tracking
-                            .lock()
-                            .unwrap()
-                            .set_bridge_status(status);
-                        emit_tracking_state(&handle_tracker, &core_tracker);
-                    }
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                        let completed = core_tracker.tracking.lock().unwrap().on_tick();
-                        if !completed.is_empty() {
-                            emit_library_updated(&handle_tracker);
-                        }
-                    }
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                 }
             });
 
-            // 4. Feature #17: Start LAN sync server + mDNS + background auto-sync on startup
+            // 4. Feature #17: Start LAN sync server + mDNS + background auto-sync + artwork backfill
             let core_sync = Arc::clone(&core_setup);
             let handle_sync = handle.clone();
+            let artwork_worker = Arc::new(crate::artwork::ArtworkBackfillWorker::new());
+            let artwork_worker_sync = Arc::clone(&artwork_worker);
             tauri::async_runtime::spawn(async move {
                 let result = core_sync.start_sync_server_and_auto_sync(true).await;
                 {
@@ -273,12 +331,22 @@ pub fn run() {
                     if let Some(server) = guard.as_ref() {
                         let handle_cb = handle_sync.clone();
                         let core_cb = Arc::clone(&core_sync);
+                        let worker_cb = Arc::clone(&artwork_worker_sync);
                         server.set_on_sync_event(Arc::new(move || {
                             let h = handle_cb.clone();
                             let c = Arc::clone(&core_cb);
+                            let w = Arc::clone(&worker_cb);
                             tauri::async_runtime::spawn(async move {
                                 emit_sync_status(&h, &c).await;
                                 emit_library_updated(&h);
+                                let h_art = h.clone();
+                                let _ = w
+                                    .backfill_missing(
+                                        Arc::clone(&c.db),
+                                        c.paths.artwork_cache_dir.clone(),
+                                        move || emit_library_updated(&h_art),
+                                    )
+                                    .await;
                             });
                         }));
                     }
@@ -287,6 +355,15 @@ pub fn run() {
                 if result.pulled_events > 0 {
                     emit_library_updated(&handle_sync);
                 }
+                // Backfill missing artwork for already-synced phone tracks & imports on startup
+                let h_art = handle_sync.clone();
+                let _ = artwork_worker_sync
+                    .backfill_missing(
+                        Arc::clone(&core_sync.db),
+                        core_sync.paths.artwork_cache_dir.clone(),
+                        move || emit_library_updated(&h_art),
+                    )
+                    .await;
             });
 
             Ok(())
@@ -300,6 +377,9 @@ pub fn run() {
             // When `minimize_to_tray` is enabled, keep the Rust backend + tray alive with WebView unloaded.
             if code.is_none() && core_exit.prefs.get().minimize_to_tray {
                 api.prevent_exit();
+            } else {
+                core_exit.flush_tracking_on_shutdown();
+                core_exit.shutdown_media_bridge();
             }
         }
     });

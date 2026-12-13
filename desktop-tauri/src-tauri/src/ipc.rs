@@ -196,16 +196,22 @@ pub struct AlbumSummaryDto {
     pub last_played_at: i64,
 }
 
-impl From<AlbumSummary> for AlbumSummaryDto {
-    fn from(a: AlbumSummary) -> Self {
+impl AlbumSummaryDto {
+    pub fn from_item(a: AlbumSummary, artwork_cache_dir: Option<&Path>) -> Self {
         Self {
             album: a.album,
             artist: a.artist,
             play_count: a.play_count,
             total_listen_ms: a.total_listened_ms,
-            artwork_base64: load_artwork_base64(a.artwork_uri.as_deref(), None),
+            artwork_base64: load_artwork_base64(a.artwork_uri.as_deref(), artwork_cache_dir),
             last_played_at: a.last_played_epoch,
         }
+    }
+}
+
+impl From<AlbumSummary> for AlbumSummaryDto {
+    fn from(a: AlbumSummary) -> Self {
+        Self::from_item(a, None)
     }
 }
 
@@ -236,7 +242,7 @@ impl RecentListenItemDto {
         let friendly = if r.source_package.trim().is_empty() {
             None
         } else {
-            Some(BrowserMediaGuard::friendly_fallback_name(&r.source_package))
+            Some(BrowserMediaGuard::classify_source(&r.source_package).1)
         };
         let origin = if r.origin_device_id.trim().is_empty() {
             None
@@ -281,8 +287,8 @@ pub struct RankedStatItemDto {
     pub discovery_tag: Option<String>,
 }
 
-impl From<RankedItem> for RankedStatItemDto {
-    fn from(item: RankedItem) -> Self {
+impl RankedStatItemDto {
+    pub fn from_item(item: RankedItem, artwork_cache_dir: Option<&Path>) -> Self {
         let subtitle = if item.subtitle.trim().is_empty() {
             None
         } else {
@@ -293,10 +299,16 @@ impl From<RankedItem> for RankedStatItemDto {
             subtitle,
             play_count: item.play_count,
             total_listen_ms: item.total_listened_ms,
-            artwork_base64: load_artwork_base64(item.artwork_uri.as_deref(), None),
+            artwork_base64: load_artwork_base64(item.artwork_uri.as_deref(), artwork_cache_dir),
             rank_delta: None,
             discovery_tag: None,
         }
+    }
+}
+
+impl From<RankedItem> for RankedStatItemDto {
+    fn from(item: RankedItem) -> Self {
+        Self::from_item(item, None)
     }
 }
 
@@ -538,6 +550,13 @@ impl AppCore {
         }
     }
 
+    pub fn flush_tracking_on_shutdown(&self) -> usize {
+        self.tracking
+            .lock()
+            .map(|mut t| t.flush_on_shutdown().len())
+            .unwrap_or(0)
+    }
+
     pub fn shutdown_media_bridge(&self) {
         if let Ok(guard) = self.media_cmd_tx.lock() {
             if let Some(tx) = guard.as_ref() {
@@ -584,15 +603,28 @@ impl AppCore {
                     "PAUSED"
                 }
                 .to_string();
-                let friendly = if nt.source_package.trim().is_empty() {
-                    None
-                } else {
-                    Some(BrowserMediaGuard::friendly_fallback_name(&nt.source_package))
-                };
+                let friendly = snap
+                    .active_site_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(String::from)
+                    .or_else(|| {
+                        if nt.source_package.trim().is_empty() {
+                            None
+                        } else {
+                            Some(BrowserMediaGuard::classify_source(&nt.source_package).1)
+                        }
+                    });
                 let artwork = load_artwork_base64(
                     nt.artwork_uri.as_deref(),
                     Some(self.paths.artwork_cache_dir.as_path()),
                 );
+                let live_pos_ms = if nt.duration_ms > 0 {
+                    nt.effective_listened_ms.clamp(0, nt.duration_ms)
+                } else {
+                    nt.effective_listened_ms.max(0)
+                };
                 (
                     Some(nt.normalized_title),
                     Some(nt.normalized_artist),
@@ -602,7 +634,7 @@ impl AppCore {
                         Some(nt.album)
                     },
                     status_str,
-                    nt.accumulated_ms.max(0),
+                    live_pos_ms,
                     nt.duration_ms.max(0),
                     if nt.source_package.trim().is_empty() {
                         None
@@ -704,8 +736,8 @@ impl AppCore {
         self.send_media_command(MediaCommand::SkipPrevious(session_id));
     }
 
-    pub fn cmd_set_tracking_paused(&self, paused: bool) {
-        let _ = self.tracking.lock().unwrap().set_paused(paused);
+    pub fn cmd_set_tracking_paused(&self, paused: bool) -> usize {
+        self.tracking.lock().unwrap().set_paused(paused).len()
     }
 
     pub fn cmd_allow_app(&self, app_id: &str) {
@@ -737,7 +769,11 @@ impl AppCore {
             .db
             .get_recent_albums(limit.max(1))
             .map_err(|e| format!("Failed to load recent albums: {e}"))?;
-        Ok(albums.into_iter().map(Into::into).collect())
+        let cache_dir = Some(self.paths.artwork_cache_dir.as_path());
+        Ok(albums
+            .into_iter()
+            .map(|a| AlbumSummaryDto::from_item(a, cache_dir))
+            .collect())
     }
 
     pub fn cmd_get_recent_listens(&self, limit: u32) -> Result<Vec<RecentListenItemDto>, String> {
@@ -844,12 +880,12 @@ impl AppCore {
             } else {
                 0.0
             };
-            let plays_delta_pct = if prev_plays > 0 {
-                ((summary.play_count - prev_plays) as f64 / prev_plays as f64) * 100.0
+            let prev_total = prev_plays + prev_skipped;
+            let plays_delta_pct = if prev_total > 0 {
+                ((summary.play_count - prev_total) as f64 / prev_total as f64) * 100.0
             } else {
                 0.0
             };
-            let prev_total = prev_plays + prev_skipped;
             let prev_skip_rate = if prev_total > 0 {
                 prev_skipped as f64 / prev_total as f64
             } else {
@@ -923,12 +959,13 @@ impl AppCore {
             }
         };
 
+        let cache_dir = Some(self.paths.artwork_cache_dir.as_path());
         let top_artists: Vec<RankedStatItemDto> = top_artists_raw
             .into_iter()
             .enumerate()
             .map(|(idx, item)| {
                 let key = item.title.to_lowercase();
-                let mut dto: RankedStatItemDto = item.into();
+                let mut dto = RankedStatItemDto::from_item(item, cache_dir);
                 dto.rank_delta = artist_rank_deltas.get(idx).and_then(|rd| rd.delta);
                 if let Some(&(plays_7d, total_plays, first_seen)) = artist_stats.get(&key) {
                     dto.discovery_tag = ListeningInsightsCalculator::compute_discovery_tag(
@@ -946,7 +983,7 @@ impl AppCore {
 
         let top_tracks: Vec<RankedStatItemDto> = top_tracks_raw
             .into_iter()
-            .map(Into::into)
+            .map(|item| RankedStatItemDto::from_item(item, cache_dir))
             .collect();
 
         Ok(StatsPayloadDto {
@@ -954,8 +991,14 @@ impl AppCore {
             hourly_rhythm: hourly_rhythm.to_vec(),
             top_tracks,
             top_artists,
-            top_albums: top_albums_raw.into_iter().map(Into::into).collect(),
-            top_genres: top_genres_raw.into_iter().map(Into::into).collect(),
+            top_albums: top_albums_raw
+                .into_iter()
+                .map(|item| RankedStatItemDto::from_item(item, cache_dir))
+                .collect(),
+            top_genres: top_genres_raw
+                .into_iter()
+                .map(|item| RankedStatItemDto::from_item(item, cache_dir))
+                .collect(),
             streak,
             summary_delta,
             peak_hour,
@@ -1161,13 +1204,20 @@ impl AppCore {
     }
 
     pub fn cmd_update_preferences(&self, next: DesktopPreferences) -> Result<(), String> {
-        let prev_start = self.prefs.get().start_on_windows_boot;
+        let prev = self.prefs.get();
         let start_on_boot = next.start_on_windows_boot;
+        let tracking_policy_changed = prev.browser_tracking_enabled != next.browser_tracking_enabled
+            || prev.allowed_apps != next.allowed_apps
+            || prev.allowed_browser_sites != next.allowed_browser_sites
+            || prev.blocked_browser_sites != next.blocked_browser_sites;
         self.prefs
             .save(next)
             .map_err(|e| format!("Failed to save preferences: {e}"))?;
-        if start_on_boot != prev_start {
+        if start_on_boot != prev.start_on_windows_boot {
             let _ = startup::set_start_on_boot(start_on_boot);
+        }
+        if tracking_policy_changed {
+            let _ = self.tracking.lock().unwrap().recheck_active_sessions();
         }
         Ok(())
     }
@@ -1540,9 +1590,12 @@ pub mod commands {
 
     #[tauri::command]
     pub fn set_tracking_paused(app: AppHandle, core: State<'_, Arc<AppCore>>, paused: bool) {
-        core.cmd_set_tracking_paused(paused);
+        let completed = core.cmd_set_tracking_paused(paused);
         refresh_tray_tooltip(&app, &core);
         emit_tracking_state(&app, &core);
+        if completed > 0 {
+            emit_library_updated(&app);
+        }
     }
 
     #[tauri::command]
@@ -1648,6 +1701,7 @@ pub mod commands {
     ) -> Result<(), String> {
         core.cmd_update_preferences(prefs)?;
         emit_prefs_updated(&app, &core);
+        emit_tracking_state(&app, &core);
         Ok(())
     }
 

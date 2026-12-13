@@ -137,10 +137,13 @@ pub mod tauri_tray {
                 MENU_TOGGLE_PAUSE_ID => {
                     let currently_paused = core_menu.cmd_get_tracking_snapshot().is_paused_by_user;
                     let next_paused = !currently_paused;
-                    core_menu.cmd_set_tracking_paused(next_paused);
+                    let completed = core_menu.cmd_set_tracking_paused(next_paused);
                     let _ = pause_item_clone.set_text(pause_toggle_label(next_paused));
                     refresh_tray_tooltip(app, &core_menu);
                     emit_tracking_state(app, &core_menu);
+                    if completed > 0 {
+                        emit_library_updated(app);
+                    }
                 }
                 MENU_SYNC_NOW_ID => {
                     let app_handle = app.clone();
@@ -154,6 +157,7 @@ pub mod tauri_tray {
                     });
                 }
                 MENU_QUIT_ID => {
+                    core_menu.flush_tracking_on_shutdown();
                     core_menu.shutdown_media_bridge();
                     app.exit(0);
                 }

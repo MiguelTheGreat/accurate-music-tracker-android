@@ -144,6 +144,7 @@ pub struct NowTrackingState {
     pub artwork_uri: Option<String>,
     pub is_playing: bool,
     pub accumulated_ms: i64,
+    pub effective_listened_ms: i64,
     pub segment_start_elapsed_ms: Option<i64>,
     pub is_debouncing: bool,
 }
@@ -224,7 +225,7 @@ impl ActiveSession {
         }
     }
 
-    fn to_now_tracking(&self) -> NowTrackingState {
+    fn to_now_tracking(&self, now_elapsed_ms: i64) -> NowTrackingState {
         NowTrackingState {
             source_package: self.source_package.clone(),
             raw_title: self.raw_title.clone(),
@@ -236,6 +237,7 @@ impl ActiveSession {
             artwork_uri: self.artwork_uri.clone(),
             is_playing: self.segment_start_elapsed_ms.is_some(),
             accumulated_ms: self.accumulated_ms,
+            effective_listened_ms: self.effective_listened_ms(now_elapsed_ms),
             segment_start_elapsed_ms: self.segment_start_elapsed_ms,
             is_debouncing: self.phase == SessionPhase::Pending,
         }
@@ -268,7 +270,8 @@ impl PlaySessionStateMachine {
     }
 
     pub fn now_tracking(&self) -> Option<NowTrackingState> {
-        self.current.as_ref().map(|s| s.to_now_tracking())
+        let now = self.clock.elapsed_realtime_ms();
+        self.current.as_ref().map(|s| s.to_now_tracking(now))
     }
 
     pub fn on_playback_event(&mut self, event: PlaybackEvent) -> Vec<CompletedListenSession> {
@@ -790,6 +793,24 @@ mod tests {
         clock.advance(1_000); // < 1500ms
         let done = sm.on_session_ended("spotify");
         assert!(done.is_empty());
+    }
+
+    #[test]
+    fn now_tracking_effective_listened_ms_includes_open_segment() {
+        let clock = Arc::new(FakeClock::new(10_000, 1_700_000_000_000));
+        let mut sm = PlaySessionStateMachine::new(clock.clone());
+        sm.on_playback_event(PlaybackEvent::SessionSnapshot {
+            source_package: "spotify".into(),
+            metadata: Some(meta("Live Track", "Artist A", 240_000)),
+            state: Some(playing(0, 10_000)),
+        });
+        clock.advance(45_000);
+        sm.on_playback_event(PlaybackEvent::Tick);
+        let nt = sm.now_tracking().unwrap();
+        assert!(!nt.is_debouncing);
+        assert!(nt.is_playing);
+        assert_eq!(nt.accumulated_ms, 0);
+        assert_eq!(nt.effective_listened_ms, 45_000);
     }
 
     #[test]

@@ -42,6 +42,7 @@ import { RollingNumber, StageArtworkCard } from "../components/motion/MotionPrim
 
 export interface HomeScreenProps {
   snapshot: TrackingSnapshot;
+  livePositionMs?: number;
   todaySummary: SummaryStats;
   streak?: ListeningStreak | null;
   recentAlbums: AlbumSummary[];
@@ -75,6 +76,7 @@ function statusLabel(status: TrackingSnapshot["status"]): string {
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   snapshot,
+  livePositionMs: externalLivePositionMs,
   todaySummary,
   streak,
   recentAlbums,
@@ -84,7 +86,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onInspectEntity,
   onRefresh,
 }) => {
-  const [livePositionMs, setLivePositionMs] = useState(snapshot.positionMs);
+  const [internalPositionMs, setInternalPositionMs] = useState(snapshot.positionMs);
   const [localSummary, setLocalSummary] = useState<SummaryStats>(todaySummary);
   const [localAlbums, setLocalAlbums] = useState<AlbumSummary[]>(recentAlbums);
   const [localListens, setLocalListens] = useState<RecentListenItem[]>(recentListens);
@@ -137,20 +139,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     };
   }, []);
 
-  useEffect(() => {
-    setLivePositionMs(snapshot.positionMs);
-  }, [snapshot.positionMs, snapshot.title, snapshot.status]);
+  const hasExternalPos = externalLivePositionMs !== undefined;
 
   useEffect(() => {
-    if (snapshot.status !== "PLAYING") return;
+    if (hasExternalPos) return;
+    setInternalPositionMs(snapshot.positionMs);
+  }, [hasExternalPos, snapshot.positionMs, snapshot.title, snapshot.status]);
+
+  useEffect(() => {
+    if (hasExternalPos || snapshot.status !== "PLAYING") return;
     const id = window.setInterval(() => {
-      setLivePositionMs((prev) => {
+      setInternalPositionMs((prev) => {
         const next = prev + 1000;
         return snapshot.durationMs > 0 ? Math.min(next, snapshot.durationMs) : next;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [snapshot.status, snapshot.durationMs]);
+  }, [hasExternalPos, snapshot.status, snapshot.durationMs]);
+
+  const livePositionMs = externalLivePositionMs ?? internalPositionMs;
 
   const artworkSrc = normalizeArtworkSrc(snapshot.artworkBase64);
   const progressPct =
@@ -161,16 +168,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const stageStyle: StageStyle = prefs.stageStyle ?? "GALLERY";
   const motionLevel = prefs.motionLevel ?? "EXPRESSIVE";
 
+  const normalizeShelfId = (id: string) => (id === "kpis" ? "summary" : id);
+
   const hiddenSet = useMemo(
-    () => new Set(prefs.hiddenHomeSections ?? []),
+    () => new Set((prefs.hiddenHomeSections ?? []).map(normalizeShelfId)),
     [prefs.hiddenHomeSections]
   );
 
   const rightShelfOrder = useMemo(() => {
-    const base = (prefs.homeShelfOrder ?? ["kpis", "albums", "recent"]).filter(
-      (id) => id !== "stage" && !hiddenSet.has(id)
+    const base = Array.from(
+      new Set(
+        (prefs.homeShelfOrder ?? ["summary", "albums", "recent"])
+          .map(normalizeShelfId)
+          .filter((id) => id !== "stage" && !hiddenSet.has(id))
+      )
     );
-    const defaults = ["kpis", "albums", "recent"].filter(
+    const defaults = ["summary", "albums", "recent"].filter(
       (id) => !hiddenSet.has(id) && !base.includes(id)
     );
     return [...base, ...defaults];
@@ -209,7 +222,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   const renderShelf = (shelfId: string) => {
-    if (shelfId === "kpis") {
+    if (shelfId === "summary") {
       return (
         <section key="kpis" className="editorial-section" aria-label="Today's listening summary">
           <div className="editorial-kpi-strip">

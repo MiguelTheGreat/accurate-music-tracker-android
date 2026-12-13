@@ -136,6 +136,8 @@ export interface RecentListenItem {
   sourceAppName?: string | null;
   playedAt: number;
   artworkBase64?: string | null;
+  originDeviceId?: string | null;
+  isLocalDevice?: boolean;
 }
 
 export interface RankedStatItem {
@@ -169,12 +171,14 @@ export interface ArchiveQuery {
   toEpochMs?: number | null;
   limit?: number;
   offset?: number;
+  deviceFilter?: "ALL" | "PC" | "PHONE" | null;
 }
 
 export interface ArchivePage {
   items: RecentListenItem[];
   totalCount: number;
   hasMore: boolean;
+  availableSources?: string[];
 }
 
 export interface ActivityDay {
@@ -195,6 +199,8 @@ export interface EntityDrilldown {
   lastPlayedAt?: number | null;
   topTracks: RankedStatItem[];
   recentListens: RecentListenItem[];
+  completionPct?: number | null;
+  frontToBackCompleted?: boolean;
 }
 
 export interface QuickSearchResult {
@@ -319,6 +325,13 @@ export function formatShortTime(epochMs: number | null | undefined): string {
     return `${Math.floor(diffMs / 60_000)}m ago`;
   }
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+export function formatLocalDateIso(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 // ---------------------------------------------------------------------------

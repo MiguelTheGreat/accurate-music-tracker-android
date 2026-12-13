@@ -339,7 +339,8 @@ class AndroidDesktopSyncManager(
                 val localDeltaSinceCursor =
                     (peer.lastSyncCursorEpoch - SyncCrypto.DEFAULT_MAX_CLOCK_SKEW_SEC * 1_000L)
                         .coerceAtLeast(0L)
-                val localDelta = listeningRepository.getSyncEventsSince(localDeltaSinceCursor)
+                val localDeltaRaw = listeningRepository.getSyncEventsSince(localDeltaSinceCursor)
+                val localDelta = attachCachedThumbnails(localDeltaRaw)
                 val response = client.syncDelta(
                     peer = peer.toPeerConfig(),
                     sinceCursor = peer.lastSyncCursorEpoch,
@@ -448,6 +449,64 @@ class AndroidDesktopSyncManager(
         }
     }
 
+    private fun attachCachedThumbnails(
+        events: List<com.musictracker.app.sync.SyncListenEventPayload>
+    ): List<com.musictracker.app.sync.SyncListenEventPayload> {
+        val cache = artworkCacheManager ?: return events
+        if (events.isEmpty()) return events
+        val attachedKeys = HashSet<String>()
+        return events.map { event ->
+            if (attachedKeys.size >= MAX_SYNC_THUMBNAILS_PER_BATCH) return@map event
+            val track = event.track ?: return@map event
+            val key = track.dedupKey.trim()
+            if (key.isEmpty() || !track.artworkThumbnailBase64.isNullOrBlank() || !attachedKeys.add(key)) {
+                return@map event
+            }
+            val file = runCatching { cache.getTrackFile(key) }.getOrNull() ?: return@map event
+            val bytes = runCatching {
+                val raw = file.readBytes()
+                if (raw.isEmpty()) return@runCatching null
+                if (raw.size <= MAX_SYNC_THUMBNAIL_BYTES) {
+                    raw
+                } else {
+                    val decoded = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size)
+                        ?: return@runCatching null
+                    try {
+                        val maxDim = 220
+                        val scale = minOf(
+                            maxDim.toFloat() / decoded.width.coerceAtLeast(1),
+                            maxDim.toFloat() / decoded.height.coerceAtLeast(1),
+                            1f
+                        )
+                        val scaled = if (scale < 1f) {
+                            android.graphics.Bitmap.createScaledBitmap(
+                                decoded,
+                                (decoded.width * scale).toInt().coerceAtLeast(1),
+                                (decoded.height * scale).toInt().coerceAtLeast(1),
+                                true
+                            )
+                        } else {
+                            decoded
+                        }
+                        try {
+                            val out = java.io.ByteArrayOutputStream()
+                            scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 72, out)
+                            val compressed = out.toByteArray()
+                            compressed.takeIf { it.isNotEmpty() && it.size <= MAX_SYNC_THUMBNAIL_BYTES }
+                        } finally {
+                            if (scaled !== decoded) scaled.recycle()
+                        }
+                    } finally {
+                        decoded.recycle()
+                    }
+                }
+            }.getOrNull() ?: return@map event
+            val b64 = Base64.getEncoder().encodeToString(bytes)
+            if (b64.length > MAX_SYNC_THUMBNAIL_BASE64_CHARS) return@map event
+            event.copy(track = track.copy(artworkThumbnailBase64 = b64))
+        }
+    }
+
     suspend fun syncAllPeers() = withContext(ioDispatcher) {
         val peers = syncPeerDao.getAll()
         for (peer in peers) {
@@ -466,6 +525,7 @@ class AndroidDesktopSyncManager(
         private const val MAX_RECONNECT_BACKOFF_MS = 30_000L
         private const val MAX_SYNC_THUMBNAIL_BYTES = 32_768
         private const val MAX_SYNC_THUMBNAIL_BASE64_CHARS = 48_000
+        private const val MAX_SYNC_THUMBNAILS_PER_BATCH = 40
         private const val MAX_ATTEMPTED_ARTWORK_ENRICHMENTS = 500
     }
 }

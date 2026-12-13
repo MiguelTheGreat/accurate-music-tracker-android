@@ -91,6 +91,15 @@ pub struct AlbumSummary {
     pub last_played_epoch: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackMissingArtwork {
+    pub track_id: i64,
+    pub dedup_key: String,
+    pub normalized_title: String,
+    pub normalized_artist: String,
+    pub album: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RankedItem {
@@ -1001,6 +1010,63 @@ impl Database {
             }
         }
         payload.artwork_url.clone()
+    }
+
+    pub fn get_tracks_missing_artwork(
+        &self,
+        limit: u32,
+    ) -> rusqlite::Result<Vec<TrackMissingArtwork>> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT t.id, t.dedup_key, t.normalized_title, t.normalized_artist, t.album
+             FROM tracks t
+             LEFT JOIN listen_events e ON e.track_id = t.id
+             WHERE (t.artwork_uri_or_hash IS NULL OR TRIM(t.artwork_uri_or_hash) = '')
+               AND TRIM(t.normalized_title) != ''
+               AND TRIM(t.normalized_artist) != ''
+               AND LOWER(TRIM(t.normalized_artist)) != 'unknown artist'
+             GROUP BY t.id
+             ORDER BY COALESCE(MAX(e.started_at_epoch), 0) DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit.clamp(1, 200) as i64], |row| {
+            Ok(TrackMissingArtwork {
+                track_id: row.get(0)?,
+                dedup_key: row.get(1)?,
+                normalized_title: row.get(2)?,
+                normalized_artist: row.get(3)?,
+                album: row.get(4)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    pub fn update_track_artwork(
+        &self,
+        track_id: i64,
+        normalized_artist: &str,
+        album: &str,
+        artwork_path: &str,
+    ) -> rusqlite::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE tracks SET artwork_uri_or_hash = ?1 WHERE id = ?2",
+            params![artwork_path, track_id],
+        )?;
+        // Also populate sibling tracks on the same album that are still missing artwork.
+        let clean_album = album.trim();
+        let clean_artist = normalized_artist.trim();
+        if !clean_album.is_empty() && !clean_artist.is_empty() {
+            let _ = conn.execute(
+                "UPDATE tracks
+                 SET artwork_uri_or_hash = ?1
+                 WHERE (artwork_uri_or_hash IS NULL OR TRIM(artwork_uri_or_hash) = '')
+                   AND LOWER(TRIM(normalized_artist)) = LOWER(?2)
+                   AND LOWER(TRIM(album)) = LOWER(?3)",
+                params![artwork_path, clean_artist, clean_album],
+            );
+        }
+        Ok(())
     }
 
     pub fn upsert_sync_peer(&self, peer: &SyncPeerRecord) -> rusqlite::Result<()> {

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import {
   formatDuration,
+  formatLocalDateIso,
   getActivityCalendar,
   getStats,
   normalizeArtworkSrc,
@@ -144,7 +145,7 @@ export const StatsScreen: React.FC<StatsScreenProps> = ({
     for (let i = 363; i >= 0; i--) {
       const dt = new Date(today);
       dt.setDate(today.getDate() - i);
-      const iso = dt.toISOString().slice(0, 10);
+      const iso = formatLocalDateIso(dt);
       const entry = byDate.get(iso);
       const plays = entry?.playCount ?? 0;
       const ratio = plays / maxPlays;
