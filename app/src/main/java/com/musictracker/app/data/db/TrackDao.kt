@@ -79,6 +79,10 @@ interface TrackDao {
                     TRIM(album) = ''
                     OR (
                         (LOWER(TRIM(album)) = LOWER(TRIM(normalized_title))
+                         OR LOWER(TRIM(album)) LIKE '% - single'
+                         OR LOWER(TRIM(album)) LIKE '% (single)'
+                         OR LOWER(TRIM(album)) LIKE '% - ep'
+                         OR LOWER(TRIM(album)) LIKE '% (ep)'
                          OR (album_track_count IS NOT NULL AND album_track_count <= 1))
                         AND (LOWER(TRIM(:album)) != LOWER(TRIM(normalized_title))
                              OR (:albumTrackCount IS NOT NULL AND :albumTrackCount > 1))
@@ -135,8 +139,23 @@ interface TrackDao {
 
     @Query(
         """
+        SELECT * FROM tracks
+        WHERE LOWER(TRIM(COALESCE(album_artist, ''))) LIKE :artistLowerPattern
+           OR LOWER(TRIM(normalized_artist)) LIKE :artistLowerPattern
+        ORDER BY id ASC
+        """
+    )
+    suspend fun findByArtistLike(artistLowerPattern: String): List<TrackEntity>
+
+    @Query(
+        """
         UPDATE tracks
         SET
+            album = CASE
+                WHEN :album IS NOT NULL AND TRIM(:album) != ''
+                THEN TRIM(:album)
+                ELSE album
+            END,
             album_artist = CASE
                 WHEN :albumArtist IS NOT NULL AND TRIM(:albumArtist) != ''
                      AND (:forceOverwrite = 1 OR album_artist IS NULL OR TRIM(album_artist) = '')
@@ -177,7 +196,8 @@ interface TrackDao {
         genre: String?,
         albumTrackCount: Int?,
         trackNumber: Int?,
-        forceOverwrite: Boolean = true
+        forceOverwrite: Boolean = true,
+        album: String? = null
     )
 
     @Query("SELECT * FROM tracks ORDER BY id ASC")

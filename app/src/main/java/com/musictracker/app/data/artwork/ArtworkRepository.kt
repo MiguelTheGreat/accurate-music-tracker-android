@@ -274,8 +274,12 @@ class ArtworkRepository(
                 val effectiveAlbumArtist = tracklist.albumArtist?.trim()?.ifBlank { null }
                     ?: cleanArtist.ifBlank { null }
                 var matchedCount = 0
+                val matchedTrackNumbers = HashSet<Int>(matchingLocalTracks.size)
+                val seenLocalTrackIds = HashSet<Long>(matchingLocalTracks.size)
+                val allSyncedTracks = ArrayList<com.musictracker.app.data.db.TrackEntity>(matchingLocalTracks)
 
                 for (localTrack in matchingLocalTracks) {
+                    seenLocalTrackIds.add(localTrack.id)
                     val exactKey = canonicalMatchText(localTrack.normalizedTitle)
                     val strippedKey = canonicalMatchText(stripTitleParentheticals(localTrack.normalizedTitle))
                     val rawKey = canonicalMatchText(localTrack.rawTitle)
@@ -290,6 +294,7 @@ class ArtworkRepository(
 
                     if (matched != null) {
                         matchedCount++
+                        matchedTrackNumbers.add(matched.sequentialTrackNumber)
                         val needsUpdate = localTrack.albumTrackCount != tracklist.trackCount ||
                             localTrack.trackNumber != matched.sequentialTrackNumber ||
                             (effectiveAlbumArtist != null && localTrack.albumArtist != effectiveAlbumArtist) ||
@@ -318,6 +323,50 @@ class ArtworkRepository(
                     }
                 }
 
+                // Rescue tracks that belong to this album's tracklist but were previously
+                // logged under a single/EP or blank album name (e.g. "Holy, Holy - Single").
+                val artistQueryLower = (effectiveAlbumArtist ?: cleanArtist).trim().lowercase(Locale.ROOT)
+                if (matchedTrackNumbers.size < tracklist.trackCount && artistQueryLower.isNotEmpty()) {
+                    val artistTracks = runCatching {
+                        dao.findByArtistLike("%$artistQueryLower%")
+                    }.getOrDefault(emptyList())
+
+                    for (candidate in artistTracks) {
+                        if (candidate.id in seenLocalTrackIds) continue
+                        val exactKey = canonicalMatchText(candidate.normalizedTitle)
+                        val strippedKey = canonicalMatchText(stripTitleParentheticals(candidate.normalizedTitle))
+                        val rawKey = canonicalMatchText(candidate.rawTitle)
+                        val matched = exactMap[exactKey]
+                            ?: exactMap[rawKey]
+                            ?: baseMap[strippedKey]
+                            ?: tracklist.tracks.firstOrNull { entry ->
+                                val entryBase = canonicalMatchText(stripTitleParentheticals(entry.title))
+                                strippedKey.length >= 4 && entryBase.length >= 4 &&
+                                    (entryBase.startsWith(strippedKey) || strippedKey.startsWith(entryBase))
+                            }
+                        if (matched == null || matched.sequentialTrackNumber in matchedTrackNumbers) continue
+
+                        val canRescue = forceRefresh || isSingleOrBlankAlbum(candidate)
+                        if (!canRescue) continue
+
+                        matchedCount++
+                        matchedTrackNumbers.add(matched.sequentialTrackNumber)
+                        seenLocalTrackIds.add(candidate.id)
+                        allSyncedTracks.add(candidate)
+                        runCatching {
+                            dao.applyAlbumSyncMetadata(
+                                id = candidate.id,
+                                albumArtist = effectiveAlbumArtist,
+                                genre = tracklist.genre,
+                                albumTrackCount = tracklist.trackCount,
+                                trackNumber = matched.sequentialTrackNumber,
+                                forceOverwrite = true,
+                                album = cleanAlbum
+                            )
+                        }
+                    }
+                }
+
                 if (forceRefresh) {
                     val coverUrl = tracklist.coverUrl
                     val coverBytes = coverUrl?.let { onlineFetcher.downloadImageBytes(it) }
@@ -336,7 +385,7 @@ class ArtworkRepository(
                                 updatedAnyCover = true
                             }
                         }
-                        for (localTrack in matchingLocalTracks) {
+                        for (localTrack in allSyncedTracks) {
                             if (cacheManager.saveTrackBytes(localTrack.dedupKey, coverBytes) != null) {
                                 updatedAnyCover = true
                             }
@@ -350,11 +399,24 @@ class ArtworkRepository(
                 AlbumSyncResult(
                     succeeded = matchedCount > 0,
                     matchedTracks = matchedCount,
-                    totalLocalTracks = matchingLocalTracks.size,
+                    totalLocalTracks = allSyncedTracks.size,
                     albumTrackCount = tracklist.trackCount
                 )
             }
         }
+    }
+
+    private fun isSingleOrBlankAlbum(track: com.musictracker.app.data.db.TrackEntity): Boolean {
+        val trimmedAlbum = track.album.trim()
+        if (trimmedAlbum.isEmpty()) return true
+        if ((track.albumTrackCount ?: 0) == 1) return true
+        val lowerAlbum = trimmedAlbum.lowercase(Locale.ROOT)
+        val lowerTitle = track.normalizedTitle.trim().lowercase(Locale.ROOT)
+        return lowerAlbum == lowerTitle ||
+            lowerAlbum.endsWith(" - single") ||
+            lowerAlbum.endsWith(" (single)") ||
+            lowerAlbum.endsWith(" - ep") ||
+            lowerAlbum.endsWith(" (ep)")
     }
 
     private fun isAlbumMetadataConsistent(tracks: List<com.musictracker.app.data.db.TrackEntity>): Boolean {
