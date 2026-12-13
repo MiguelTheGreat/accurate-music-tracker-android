@@ -1,32 +1,30 @@
-# Collecto (v5.0.0) — Everything Glass, Everywhere
+# Collecto (v5.5.0) — Less Companion. More Stage.
 
 **Collecto** is a **local-first**, cross-platform music tracker for **Android** (**Kotlin**, **Jetpack Compose + AGSL**, **Room**) and **Windows PC** (**Pure Rust + Tauri v2**, **React + TypeScript**, **WinRT SMTC**, **SQLite**) that accurately tracks your true music listening time across YouTube Music, Spotify, Apple Music, browsers, and local players — **without root, Accessibility Services, cloud accounts, or modifying other apps**.
 
-> **Seamless Upgrade Continuity:** Collecto `v5.0.0` retains `applicationId = "com.musictracker.app"`, Room database `music_tracker.db` (schema version `4` with verified `MIGRATION_1_2`, `MIGRATION_2_3`, and `MIGRATION_3_4`), DataStore preferences, and the `MusicNotificationListenerService` component name on Android — and the same `%LOCALAPPDATA%\Collecto\collecto.db` + MSI `upgradeCode` on Windows — so existing installs update in place without losing history, permissions, or paired devices.
+> **Seamless Upgrade Continuity:** Collecto `v5.5.0` retains `applicationId = "com.musictracker.app"`, Room database `music_tracker.db` (schema version `4` with verified `MIGRATION_1_2`, `MIGRATION_2_3`, and `MIGRATION_3_4`), DataStore preferences, and the `MusicNotificationListenerService` component name on Android — and the same `%LOCALAPPDATA%\Collecto\collecto.db` + MSI `upgradeCode` on Windows — so existing installs update in place without losing history, permissions, or paired devices.
 
 ---
 
-## What's New in Collecto 5.0.0 — Everything Glass, Everywhere
+## What's New in Collecto 5.5.0 — Less Companion. More Stage.
 
-### Collecto PC — Pure Rust + Tauri v2 (Windows x64)
-- **Native Rust + Tauri v2 Rewrite:** Zero JVM, instant startup, ~8–12 MB `.msi` installer, ~25–40 MB RAM while open, **<15 MB RAM** minimized to the system tray, and locked 60–144 FPS GPU-accelerated UI.
-- **Everything Glass on Desktop:** 3-aura ambient canvas (and pure `#000000` AMOLED mode), **Clear Liquid Glass** hero control deck over full-bleed album artwork (with the 35% bright-media dimming rule), 315° opposing dual-corner specular Fresnel bevel rims, gliding liquid pill navigation rail, calm frosted content cards, and instant zero-lag theme switching.
-- **Instant (<100ms) WinRT Media Tracking:** Event-driven Windows SMTC callbacks (`SessionsChanged`, `MediaPropertiesChanged`, `PlaybackInfoChanged`) detect new tracks, play/pause, and skips in under 100ms — with native Play/Pause/Skip controls, browser & modded YouTube Music tracking, soft-pause protection for browser tabs, and offline-first immediate local history load on launch.
+### Collecto PC — Chromatic Gatefold Redesign, Accuracy & Artwork Backfill (Windows x64)
+- **Chromatic Gatefold UI & Appearance Studio:** Open editorial canvas with sticky Now Playing stage (**Gallery / Vinyl / Sleeve**), **Floating Mini-Deck**, fullscreen **Ambient Stage (`F11`)**, **Command Palette (`Ctrl+K`)**, **Contextual Inspector** drawer, **Archive** ledger, **52-Week Listening Heatmap**, **Share Card Studio**, and 3 surface skins (**Silk / Gouache / Soft Glass**) with 6 curated palettes, custom hue, and living Artwork Aura.
+- **Instant Detection & Unified Live Timer:** Wall-clock 1-second tick loop promotes `Detecting → Live · Now Tracking` automatically after the 1.5s debounce without ever requiring a pause/resume, and a single shared live timer (`effective_listened_ms`) ticks smoothly across **Home**, **Floating Mini-Deck**, **Ambient Stage**, and **Android Live Presence** without snapping back.
+- **Per-Website Browser Tracking & Firefox/Zen Support:** Fail-closed per-website allowlist (`BrowserSitePickerModal`) with title-first tab matching across Chrome, Edge, Brave, Firefox, and Zen Browser — honoring the master browser tracking toggle, showing friendly site names (`YouTube Music`, `Spotify`, `SoundCloud`) in live tracking & saved history, and mapping legacy Gecko hex AUMIDs (`E7CF176E110C211B`) to `Firefox / Zen`.
+- **Phone-Synced Track & Album Cover Art:** Background iTunes Search API artwork backfill (strict artist matching, 300×300 local cache, sibling-album propagation, most-recently-played first) automatically fills missing covers for phone-synced tracks & imports on startup and after LAN sync.
+- **Reliability & Performance:** Multi-session priority guard (paused background apps never hijack an active playing track), immediate re-attach on **Resume Tracking**, active session flush on **Tray → Quit** / exit, cached SMTC thumbnails cutting ~95% of background COM/hashing churn, server-side Archive `PC / Phone` filtering, and local-timezone heatmap alignment.
 
-### Encrypted Android ↔ PC LAN Sync & Live Presence
-- **Zero-Cloud Local Wi-Fi Sync:** Pair Android and Windows PC with a single QR scan (`collecto1://sync`) or pasteable code (`COLLECTO-CODE1:`) — all delta sync payloads use **AES-256-GCM + HMAC-SHA256** with automatic mDNS discovery and clock-skew-safe overlap deduplication.
-- **Real-Time Live Presence (`WS /sync/live`):** View what's playing on your PC right from your Android Home screen in real time.
-- **Durable Identity & Auto-Sync:** Sync keys and device identity persist across PC reboots and app updates (no re-scanning QR codes), with automatic background sync on launch.
+### Collecto Android — Album Artwork Accuracy & Offline LAN Thumbnails
+- **Strict Album Artwork Matching & Cover Refresh:** Enforced strict artist matching when resolving album artwork, added cover art refreshing inside **"Refresh cover & track info"** (now also available on completed albums in `AlbumCompleteKeepsakeContent`), and ensured `forceRefresh` overwrites stale cached album covers.
+- **Offline Phone → PC Thumbnail Sync:** Outbound LAN delta sync (`AndroidDesktopSyncManager`) now attaches cached `<= 32 KB` JPEG thumbnails (deduplicated per track and capped per batch) so newly synced phone tracks display cover art on PC even without internet access.
 
-### Everything Glass on Android
-- **Pre-Blurred Ambient Material Pipeline (`LiquidGlassBackdropHost` & `ContentMaterialSurface`):** Content-layer cards and controls sample a cached pre-blurred ambient background layer with zero per-card `RenderEffect` overhead across Light, Dark, and pure `#000000` AMOLED themes.
-- **Clear Glass Over Media (`LiquidGlassMediaBackdrop`):** Home hero badges and control decks refract the live album artwork behind them with a compact inline timer so long track titles shine.
-- **Cohesive Pill Language & Polish:** Full-pill segmented controls, pill-clipped radial touch illumination everywhere, auto-contrast foreground text on bright Artwork Aura accents, dynamic status-bar scroll scrims, real album artwork in the Listening Calendar, calm vibrancy Trophy Cabinet cards, and screen-space aligned bottom sheets.
+---
 
-### Accuracy, Ad Filtering & All-Day Battery Hardening
-- **Smarter Ad Filtering (Android & PC):** Blocks Spotify Free and YouTube Music promotional audio ads (including `"Listen to music, ad-free."`, `"Sponsored by ..."`, and short empty-artist audio ads).
-- **Lean Android Background Battery & RAM:** Adaptive OEM watchdog cadence (2h on aggressive OEMs / 6h on stock & Samsung with flex + battery-not-low), zero background HTTP tracklist wakeups, `onTrimMemory` bitmap eviction, and a tuned Coil `ImageLoader` (`RGB_565`, 15% memory cap, 32 MB disk cap).
-- **120fps Foreground Smoothness:** Restored `LazyColumn` recycling for Full Listening History, leaf-isolated 1s live counter, off-main-thread artwork lookups, downsampled Share/Recap bitmaps, and 5-challenger stability hardening across crypto, sync, tracking, UI contrast, and crash safety.
+## Previous Releases (v5.0.0 — Everything Glass, Everywhere)
+- **Pure Rust + Tauri v2 PC Rewrite:** Zero JVM, instant startup, ~8–12 MB `.msi` installer, <15 MB RAM in tray, and event-driven WinRT SMTC tracking.
+- **Encrypted Android ↔ PC LAN Sync & Live Presence:** Zero-cloud local Wi-Fi sync (`AES-256-GCM + HMAC-SHA256`), QR pairing (`collecto1://sync`), mDNS discovery, durable sync identity, and real-time `WS /sync/live` presence.
+- **Pre-Blurred Ambient Material Pipeline & 120fps Android Polish:** Cached ambient surfaces, Clear Glass hero decks, smarter Spotify Free / YouTube Music ad filtering, and adaptive OEM watchdog battery hardening.
 
 ---
 
@@ -148,9 +146,10 @@ app/src/main/java/com/musictracker/app/
 
 ---
 
-## Installation & Setup (Android 13+ & HyperOS)
+## Installation & Setup (Windows PC & Android 13+)
 
-Download the signed release APK (`accurate-music-tracker-v3.0.1.apk`) from the repository's **GitHub Releases** page or build locally from source (`./gradlew :app:assembleDebug`).
+- **Windows PC (x64):** Download `collecto-pc-v5.5.0-windows-x64.msi` (or `collecto-pc-v5.5.0-windows-x64-portable.zip`) from the repository's **GitHub Releases** page and run it — existing installs upgrade in place while preserving `%LOCALAPPDATA%\Collecto\collecto.db` and paired devices.
+- **Android:** Download the signed release APK (`accurate-music-tracker-v5.5.0.apk`) from the repository's **GitHub Releases** page or build locally from source (`./gradlew :app:assembleDebug`).
 
 ### Android 13+ Sideloading Notes
 Because Collecto declares `BIND_NOTIFICATION_LISTENER_SERVICE` to read active system media sessions locally without root, Android 13+ applies two extra security gates to sideloaded APKs:
@@ -158,7 +157,7 @@ Because Collecto declares `BIND_NOTIFICATION_LISTENER_SERVICE` to read active sy
 1. **Google Play Protect:**
    - **Recommended — Install via ADB:**
      ```bash
-     adb install accurate-music-tracker-v3.0.1.apk
+     adb install accurate-music-tracker-v5.5.0.apk
      ```
    - **Alternative:** Temporarily pause **Scan apps with Play Protect** in **Google Play Store → Profile → Play Protect → Settings**, install the APK, and re-enable Play Protect afterward.
 2. **Allow Restricted Settings (Android 13+):**
