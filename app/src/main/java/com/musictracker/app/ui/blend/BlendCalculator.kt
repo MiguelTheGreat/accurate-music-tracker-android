@@ -37,7 +37,10 @@ object BlendCalculator {
     fun fromStats(
         topArtists: List<TopArtistStat>,
         topTracks: List<TopTrackStat>,
-        listenerName: String = "Collecto Listener"
+        listenerName: String = "Collecto Listener",
+        topGenres: List<com.musictracker.app.domain.model.GenreStat> = emptyList(),
+        peakHour: Int? = null,
+        archetype: String? = null
     ): BlendPayload {
         val artists = topArtists
             .filter { it.artist.isNotBlank() }
@@ -53,11 +56,18 @@ object BlendCalculator {
                     plays = max(1, it.playCount)
                 )
             }
+        val genres = topGenres
+            .filter { it.genre.isNotBlank() && it.playCount > 0 }
+            .take(8)
+            .map { BlendGenreEntry(name = it.genre.trim(), weight = max(1, it.playCount)) }
         return BlendPayload(
-            v = 1,
+            v = 2,
             name = listenerName.trim().ifBlank { "Collecto Listener" },
             artists = artists,
-            tracks = tracks
+            tracks = tracks,
+            genres = genres,
+            peakHour = peakHour,
+            archetype = archetype?.trim()?.takeIf { it.isNotEmpty() }
         )
     }
 
@@ -128,17 +138,54 @@ object BlendCalculator {
             }
         }
 
+        val myGenreWeights = mutableMapOf<String, Double>()
+        val genreDisplayNames = mutableMapOf<String, String>()
+        mine.genres.forEach { entry ->
+            val key = normalizeKey(entry.name)
+            if (key.isNotEmpty()) {
+                myGenreWeights[key] = (myGenreWeights[key] ?: 0.0) + max(1, entry.weight).toDouble()
+                genreDisplayNames.putIfAbsent(key, entry.name.trim())
+            }
+        }
+        val friendGenreWeights = mutableMapOf<String, Double>()
+        friend.genres.forEach { entry ->
+            val key = normalizeKey(entry.name)
+            if (key.isNotEmpty()) {
+                friendGenreWeights[key] = (friendGenreWeights[key] ?: 0.0) + max(1, entry.weight).toDouble()
+                genreDisplayNames.putIfAbsent(key, entry.name.trim())
+            }
+        }
+
         val hasArtists = myArtistWeights.isNotEmpty() || friendArtistWeights.isNotEmpty()
         val hasTracks = myTrackWeights.isNotEmpty() || friendTrackWeights.isNotEmpty()
+        val hasGenres = myGenreWeights.isNotEmpty() && friendGenreWeights.isNotEmpty()
 
         val artistSimilarity = weightedCosineSimilarity(myArtistWeights, friendArtistWeights)
         val trackSimilarity = weightedCosineSimilarity(myTrackWeights, friendTrackWeights)
+        val genreSimilarity = if (hasGenres) weightedCosineSimilarity(myGenreWeights, friendGenreWeights) else null
 
-        val combinedSimilarity = when {
+        val rhythmSimilarity = if (mine.peakHour != null && friend.peakHour != null) {
+            val rawDiff = kotlin.math.abs(Math.floorMod(mine.peakHour, 24) - Math.floorMod(friend.peakHour, 24))
+            val circularDiff = kotlin.math.min(rawDiff, 24 - rawDiff)
+            (1.0 - circularDiff / 12.0).coerceIn(0.0, 1.0)
+        } else {
+            null
+        }
+
+        val coreSimilarity = when {
             hasArtists && hasTracks -> artistSimilarity * 0.65 + trackSimilarity * 0.35
             hasArtists -> artistSimilarity
             hasTracks -> trackSimilarity
             else -> 0.0
+        }
+        val combinedSimilarity = when {
+            genreSimilarity != null && rhythmSimilarity != null ->
+                coreSimilarity * 0.72 + genreSimilarity * 0.18 + rhythmSimilarity * 0.10
+            genreSimilarity != null ->
+                coreSimilarity * 0.80 + genreSimilarity * 0.20
+            rhythmSimilarity != null ->
+                coreSimilarity * 0.88 + rhythmSimilarity * 0.12
+            else -> coreSimilarity
         }
 
         val matchPercent = (combinedSimilarity * 100.0).roundToInt().coerceIn(0, 100)
@@ -157,6 +204,13 @@ object BlendCalculator {
             }
             .mapNotNull { trackDisplayNames[it] }
 
+        val sharedGenres = myGenreWeights.keys
+            .intersect(friendGenreWeights.keys)
+            .sortedByDescending { key ->
+                (myGenreWeights[key] ?: 0.0) + (friendGenreWeights[key] ?: 0.0)
+            }
+            .mapNotNull { genreDisplayNames[it] }
+
         val myTopArtist = mine.artists.maxByOrNull { it.plays }?.name?.trim()?.ifBlank { null }
         val friendTopArtist = friend.artists.maxByOrNull { it.plays }?.name?.trim()?.ifBlank { null }
 
@@ -166,7 +220,17 @@ object BlendCalculator {
             sharedTracks = sharedTracks,
             myTopArtist = myTopArtist,
             friendTopArtist = friendTopArtist,
-            vibeLabel = vibeLabelFor(matchPercent)
+            vibeLabel = vibeLabelFor(matchPercent),
+            myName = mine.name.ifBlank { "You" },
+            friendName = friend.name.ifBlank { "Friend" },
+            artistMatchPercent = (artistSimilarity * 100.0).roundToInt().coerceIn(0, 100),
+            trackMatchPercent = (trackSimilarity * 100.0).roundToInt().coerceIn(0, 100),
+            genreMatchPercent = genreSimilarity?.let { (it * 100.0).roundToInt().coerceIn(0, 100) },
+            rhythmMatchPercent = rhythmSimilarity?.let { (it * 100.0).roundToInt().coerceIn(0, 100) },
+            sharedGenres = sharedGenres,
+            sharedAnthem = sharedTracks.firstOrNull(),
+            myArchetype = mine.archetype,
+            friendArchetype = friend.archetype
         )
     }
 

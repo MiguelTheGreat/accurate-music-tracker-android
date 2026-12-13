@@ -85,7 +85,12 @@ fun BlendSheet(
     topArtists: List<TopArtistStat>,
     topTracks: List<TopTrackStat>,
     initialFriendCode: String? = null,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    topGenres: List<com.musictracker.app.domain.model.GenreStat> = emptyList(),
+    peakHour: Int? = null,
+    archetype: String? = null,
+    initialHandle: String = "",
+    testPressingUnlocked: Boolean = false
 ) {
     val context = LocalContext.current
     val colors = LiquidGlassTheme.colors
@@ -99,8 +104,15 @@ fun BlendSheet(
     }
     var copiedFeedback by remember { mutableStateOf(false) }
 
-    val myPayload = remember(topArtists, topTracks) {
-        BlendCalculator.fromStats(topArtists = topArtists, topTracks = topTracks)
+    val myPayload = remember(topArtists, topTracks, topGenres, peakHour, archetype, initialHandle) {
+        BlendCalculator.fromStats(
+            topArtists = topArtists,
+            topTracks = topTracks,
+            listenerName = initialHandle.ifBlank { "Collecto Listener" },
+            topGenres = topGenres,
+            peakHour = peakHour,
+            archetype = archetype
+        )
     }
     val myCode = remember(myPayload) {
         BlendCalculator.encode(myPayload)

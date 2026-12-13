@@ -2,10 +2,12 @@ package com.musictracker.app.ui.share
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,12 +29,13 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -53,13 +56,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.musictracker.app.domain.model.GenreStat
+import com.musictracker.app.domain.model.HourlyListeningBucket
+import com.musictracker.app.domain.model.ListeningDnaProfile
 import com.musictracker.app.domain.model.ListeningSummary
 import com.musictracker.app.domain.model.StatsTimeframe
+import com.musictracker.app.domain.model.TopAlbumStat
 import com.musictracker.app.domain.model.TopArtistStat
 import com.musictracker.app.domain.model.TopTrackStat
 import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.glass.LiquidGlassButton
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
+import com.musictracker.app.ui.components.glass.LiquidGlassSwitch
 import com.musictracker.app.ui.components.glass.LiquidGlassVariant
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
@@ -87,7 +95,19 @@ fun ShareCardSheet(
     peakHour: Int?,
     onSelectTimeframe: (StatsTimeframe) -> Unit,
     onDismiss: () -> Unit,
-    artworkResolver: suspend (key: String, isArtist: Boolean) -> File? = { _, _ -> null }
+    artworkResolver: suspend (key: String, isArtist: Boolean) -> File? = { _, _ -> null },
+    topAlbums: List<TopAlbumStat> = emptyList(),
+    genres: List<GenreStat> = emptyList(),
+    hourlyBuckets: List<HourlyListeningBucket> = emptyList(),
+    dna: ListeningDnaProfile? = null,
+    albumArtworkResolver: (artist: String, album: String) -> File? = { _, _ -> null },
+    initialHandle: String = "",
+    initialHideExactCounts: Boolean = false,
+    initialTemplate: ShareCardTemplate = ShareCardTemplate.RISOGRAPH,
+    testPressingUnlocked: Boolean = false,
+    onSaveHandle: (String) -> Unit = {},
+    onSaveHideExactCounts: (Boolean) -> Unit = {},
+    onSaveTemplate: (ShareCardTemplate) -> Unit = {}
 ) {
     val context = LocalContext.current
     val colors = LiquidGlassTheme.colors
@@ -95,11 +115,23 @@ fun ShareCardSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var selectedMode by remember(initialConfig) { mutableStateOf(initialConfig.mode) }
+    var selectedTemplate by remember(initialTemplate) { mutableStateOf(initialTemplate) }
+    var selectedTone by remember { mutableStateOf(ShareCardTone.LIGHT) }
     var selectedAspect by remember { mutableStateOf(ShareAspectRatio.STORY_9_16) }
+    var collageGridSize by remember { mutableStateOf(CollageGridSize.GRID_3X3) }
+    var showCollageLabels by remember { mutableStateOf(true) }
+    var handleInput by remember(initialHandle) { mutableStateOf(initialHandle) }
+    var hideExactCounts by remember(initialHideExactCounts) { mutableStateOf(initialHideExactCounts) }
+    var showCustomize by remember { mutableStateOf(false) }
+
     var renderedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var isRendering by remember { mutableStateOf(true) }
     var isExporting by remember { mutableStateOf(false) }
     var statusFeedback by remember { mutableStateOf<ShareExportResult?>(null) }
+
+    val availableTemplates = remember(testPressingUnlocked) {
+        ShareCardTemplate.entries.filter { !it.isSecret || testPressingUnlocked }
+    }
 
     val instagramAvailable = remember(context) {
         ShareCardExporter.isInstagramStoriesAvailable(context)
@@ -114,30 +146,32 @@ fun ShareCardSheet(
     }
 
     val effectiveArtist = remember(selectedMode, initialConfig) {
-        if (selectedMode == ShareCardMode.TOP_ARTIST) {
-            initialConfig.featuredArtist
-        } else {
-            null
-        }
+        if (selectedMode == ShareCardMode.TOP_ARTIST) initialConfig.featuredArtist else null
     }
 
     val effectiveTrack = remember(selectedMode, initialConfig) {
-        if (selectedMode == ShareCardMode.TOP_MUSIC) {
-            initialConfig.featuredTrack
-        } else {
-            null
-        }
+        if (selectedMode == ShareCardMode.TOP_MUSIC) initialConfig.featuredTrack else null
     }
 
     LaunchedEffect(
         selectedMode,
+        selectedTemplate,
+        selectedTone,
         selectedAspect,
+        collageGridSize,
+        showCollageLabels,
+        handleInput,
+        hideExactCounts,
         timeframe,
         summary,
         effectiveArtist,
         effectiveTrack,
         effectiveTracks,
         topArtists,
+        topAlbums,
+        genres,
+        hourlyBuckets,
+        dna,
         streakDays,
         peakHour
     ) {
@@ -149,20 +183,19 @@ fun ShareCardSheet(
                 track = effectiveTrack ?: effectiveTracks.firstOrNull(),
                 artworkResolver = artworkResolver
             )
-            val accentArt = if (selectedMode == ShareCardMode.TOP_ARTIST && effectiveArtist == null) {
-                resolveArtistAccentBitmaps(
-                    artists = topArtists.take(5),
-                    artworkResolver = artworkResolver
-                )
+            val albumArts = if (selectedMode == ShareCardMode.ALBUM_COLLAGE) {
+                topAlbums.take(9).map { album ->
+                    val f = runCatching { albumArtworkResolver(album.artist, album.album) }.getOrNull()
+                    f?.let(::decodeFileSafely)
+                }
             } else {
-                resolveAccentBitmaps(
-                    tracks = effectiveTracks.take(5),
-                    artworkResolver = artworkResolver
-                )
+                emptyList()
             }
             ShareCardRenderer.render(
                 ShareCardData(
                     mode = selectedMode,
+                    template = selectedTemplate,
+                    tone = selectedTone,
                     aspectRatio = selectedAspect,
                     timeframe = timeframe,
                     summary = summary,
@@ -170,10 +203,18 @@ fun ShareCardSheet(
                     featuredTrack = effectiveTrack,
                     topTracks = effectiveTracks,
                     topArtists = topArtists,
+                    topAlbums = topAlbums,
+                    genres = genres,
+                    hourlyBuckets = hourlyBuckets,
+                    dna = dna,
                     streakDays = streakDays,
                     peakHour = peakHour,
+                    handle = handleInput,
+                    hideExactCounts = hideExactCounts,
+                    collageGridSize = collageGridSize,
+                    showCollageLabels = showCollageLabels,
                     primaryArtwork = primaryArt,
-                    accentArtworks = accentArt
+                    albumArtworks = albumArts
                 )
             )
         }
@@ -188,18 +229,15 @@ fun ShareCardSheet(
         dragHandle = null,
         contentWindowInsets = { WindowInsets(0) }
     ) {
-        LiquidGlassSheet(
-            isExpanded = sheetState.currentValue == SheetValue.Expanded
-        ) {
+        LiquidGlassSheet(isExpanded = sheetState.currentValue == SheetValue.Expanded) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Header
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -207,26 +245,95 @@ fun ShareCardSheet(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Share Collecto Card",
+                            text = "Share Studio",
                             style = MaterialTheme.typography.titleLarge,
                             color = colors.labelPrimary
                         )
                         Text(
-                            text = "Customize and export your listening snapshot",
+                            text = "Choose a print style, layout & format",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.labelSecondary
                         )
                     }
-                    SheetCircleIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = "Close share sheet",
-                        onClick = onDismiss
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SheetCircleIconButton(
+                            icon = Icons.Rounded.Tune,
+                            contentDescription = "Customize share card",
+                            onClick = { showCustomize = !showCustomize }
+                        )
+                        SheetCircleIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Close share studio",
+                            onClick = onDismiss
+                        )
+                    }
                 }
 
-                // Mode selector chips
-                Row(
+                // Live Preview
+                Box(
                     modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val previewAspect = selectedAspect.widthPx.toFloat() / selectedAspect.heightPx.toFloat()
+                    val previewWidthFraction = when (selectedAspect) {
+                        ShareAspectRatio.STORY_9_16 -> 0.52f
+                        ShareAspectRatio.POST_4_5 -> 0.66f
+                        ShareAspectRatio.SQUARE_1_1 -> 0.72f
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(previewWidthFraction)
+                            .aspectRatio(previewAspect)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(colors.standardCardFill)
+                            .border(1.dp, colors.rimBorder, RoundedCornerShape(18.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val bmp = renderedBitmap
+                        if (bmp != null) {
+                            val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
+                            Image(
+                                bitmap = imageBitmap,
+                                contentDescription = "Share card preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (isRendering) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(26.dp),
+                                strokeWidth = 2.5.dp,
+                                color = colors.accentBlue
+                            )
+                        }
+                    }
+                }
+
+                // Template picker
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    availableTemplates.forEach { template ->
+                        ShareOptionPill(
+                            label = template.label,
+                            selected = selectedTemplate == template,
+                            onClick = {
+                                selectedTemplate = template
+                                onSaveTemplate(template)
+                                statusFeedback = null
+                            }
+                        )
+                    }
+                }
+
+                // Mode picker
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ShareCardMode.entries.forEach { mode ->
@@ -236,28 +343,24 @@ fun ShareCardSheet(
                             onClick = {
                                 selectedMode = mode
                                 statusFeedback = null
-                            },
-                            modifier = Modifier.weight(1f)
+                            }
                         )
                     }
                 }
 
-                // Timeframe selector chips
+                // Timeframe + Aspect ratio
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val timeframes = remember {
-                        listOf(
-                            StatsTimeframe.TODAY to "Today",
-                            StatsTimeframe.SEVEN_DAYS to "7D",
-                            StatsTimeframe.THIRTY_DAYS to "30D",
-                            StatsTimeframe.ALL_TIME to "All"
-                        )
-                    }
-                    timeframes.forEach { (tf, shortLabel) ->
+                    listOf(
+                        StatsTimeframe.TODAY to "Today",
+                        StatsTimeframe.SEVEN_DAYS to "7D",
+                        StatsTimeframe.THIRTY_DAYS to "30D",
+                        StatsTimeframe.ALL_TIME to "All"
+                    ).forEach { (tf, label) ->
                         ShareOptionPill(
-                            label = shortLabel,
+                            label = label,
                             selected = timeframe == tf,
                             onClick = {
                                 onSelectTimeframe(tf)
@@ -268,7 +371,6 @@ fun ShareCardSheet(
                     }
                 }
 
-                // Aspect ratio toggle
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -286,42 +388,82 @@ fun ShareCardSheet(
                     }
                 }
 
-                // Card preview
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val previewAspect = selectedAspect.widthPx.toFloat() / selectedAspect.heightPx.toFloat()
-                    val previewWidthFraction = if (selectedAspect == ShareAspectRatio.STORY_9_16) 0.56f else 0.72f
-                    Box(
+                // Collapsible Customize panel
+                AnimatedVisibility(visible = showCustomize) {
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth(previewWidthFraction)
-                            .aspectRatio(previewAspect)
-                            .clip(RoundedCornerShape(20.dp))
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
                             .background(colors.standardCardFill)
-                            .border(
-                                width = 1.dp,
-                                color = colors.rimBorder,
-                                shape = RoundedCornerShape(20.dp)
-                            ),
-                        contentAlignment = Alignment.Center
+                            .border(1.dp, colors.standardCardBorder, RoundedCornerShape(16.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        val bmp = renderedBitmap
-                        if (bmp != null) {
-                            val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
-                            Image(
-                                bitmap = imageBitmap,
-                                contentDescription = "Share card preview",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                        if (selectedTemplate == ShareCardTemplate.RISOGRAPH || selectedTemplate == ShareCardTemplate.GALLERY) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ShareCardTone.entries.forEach { tone ->
+                                    ShareOptionPill(
+                                        label = tone.label,
+                                        selected = selectedTone == tone,
+                                        onClick = { selectedTone = tone },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
-                        if (isRendering) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(28.dp),
-                                strokeWidth = 2.5.dp,
-                                color = colors.accentBlue
+
+                        if (selectedMode == ShareCardMode.ALBUM_COLLAGE) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CollageGridSize.entries.forEach { grid ->
+                                    ShareOptionPill(
+                                        label = grid.label,
+                                        selected = collageGridSize == grid,
+                                        onClick = { collageGridSize = grid },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                ShareOptionPill(
+                                    label = if (showCollageLabels) "Labels On" else "Labels Off",
+                                    selected = showCollageLabels,
+                                    onClick = { showCollageLabels = !showCollageLabels },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = handleInput,
+                            onValueChange = {
+                                handleInput = it.take(28)
+                                onSaveHandle(handleInput)
+                            },
+                            label = { Text("Display @handle (optional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Hide exact hours & play counts",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.labelSecondary
+                            )
+                            LiquidGlassSwitch(
+                                checked = hideExactCounts,
+                                onCheckedChange = {
+                                    hideExactCounts = it
+                                    onSaveHideExactCounts(it)
+                                }
                             )
                         }
                     }
@@ -330,16 +472,8 @@ fun ShareCardSheet(
                 // Feedback pill
                 statusFeedback?.let { result ->
                     val (bgColor, textColor, msg) = when (result) {
-                        is ShareExportResult.Success -> Triple(
-                            colors.accentGreen.copy(alpha = 0.16f),
-                            colors.accentGreen,
-                            result.message
-                        )
-                        is ShareExportResult.Error -> Triple(
-                            colors.accentRed.copy(alpha = 0.16f),
-                            colors.accentRed,
-                            result.message
-                        )
+                        is ShareExportResult.Success -> Triple(colors.accentGreen.copy(alpha = 0.16f), colors.accentGreen, result.message)
+                        is ShareExportResult.Error -> Triple(colors.accentRed.copy(alpha = 0.16f), colors.accentRed, result.message)
                     }
                     Box(
                         modifier = Modifier
@@ -359,7 +493,6 @@ fun ShareCardSheet(
                     }
                 }
 
-                // Export / Share action buttons
                 val canAct = renderedBitmap != null && !isRendering && !isExporting
 
                 if (instagramAvailable) {
@@ -377,15 +510,8 @@ fun ShareCardSheet(
                         modifier = Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Share to Stories",
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("Share to Stories", style = MaterialTheme.typography.labelLarge)
                     }
                 }
 
@@ -407,15 +533,8 @@ fun ShareCardSheet(
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Download,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Save Image",
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("Save Image", style = MaterialTheme.typography.labelLarge)
                     }
 
                     LiquidGlassButton(
@@ -432,15 +551,8 @@ fun ShareCardSheet(
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Share,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Share",
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text("Share", style = MaterialTheme.typography.labelLarge)
                     }
                 }
 
@@ -466,7 +578,7 @@ private fun ShareOptionPill(
             .clip(LiquidGlassShapes.Capsule)
             .background(bgColor)
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -488,21 +600,13 @@ private suspend fun resolvePrimaryBitmap(
     artworkResolver: suspend (key: String, isArtist: Boolean) -> File?
 ): Bitmap? {
     val resolvedFile = when (mode) {
-        ShareCardMode.TOP_ARTIST, ShareCardMode.LISTENING_SUMMARY -> {
+        ShareCardMode.TOP_ARTIST, ShareCardMode.LISTENING_SUMMARY, ShareCardMode.LISTENING_DNA -> {
             val artistKey = artist?.artist
-            if (!artistKey.isNullOrBlank()) {
-                runCatching { artworkResolver(artistKey, true) }.getOrNull()
-            } else {
-                null
-            }
+            if (!artistKey.isNullOrBlank()) runCatching { artworkResolver(artistKey, true) }.getOrNull() else null
         }
-        ShareCardMode.TOP_MUSIC -> {
+        ShareCardMode.TOP_MUSIC, ShareCardMode.ALBUM_COLLAGE -> {
             val trackKey = track?.let { "${it.artist}::${it.title}" }
-            if (!trackKey.isNullOrBlank()) {
-                runCatching { artworkResolver(trackKey, false) }.getOrNull()
-            } else {
-                null
-            }
+            if (!trackKey.isNullOrBlank()) runCatching { artworkResolver(trackKey, false) }.getOrNull() else null
         }
     }
     if (resolvedFile != null) {
@@ -510,23 +614,6 @@ private suspend fun resolvePrimaryBitmap(
     }
     val localUriFile = track?.artworkUri?.let(::localFileFromUri)
     return localUriFile?.let(::decodeFileSafely)
-}
-
-private suspend fun resolveAccentBitmaps(
-    tracks: List<TopTrackStat>,
-    artworkResolver: suspend (key: String, isArtist: Boolean) -> File?
-): List<Bitmap?> = tracks.map { track ->
-    val resolved = runCatching { artworkResolver("${track.artist}::${track.title}", false) }.getOrNull()
-    val file = resolved ?: track.artworkUri?.let(::localFileFromUri)
-    file?.let(::decodeFileSafely)
-}
-
-private suspend fun resolveArtistAccentBitmaps(
-    artists: List<TopArtistStat>,
-    artworkResolver: suspend (key: String, isArtist: Boolean) -> File?
-): List<Bitmap?> = artists.map { artist ->
-    val resolved = runCatching { artworkResolver(artist.artist, true) }.getOrNull()
-    resolved?.let(::decodeFileSafely)
 }
 
 private fun localFileFromUri(uri: String): File? {
@@ -549,6 +636,5 @@ private fun decodeFileSafely(file: File): Bitmap? = runCatching {
             sampleSize *= 2
         }
     }
-    val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-    BitmapFactory.decodeFile(file.absolutePath, decodeOptions)
+    BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sampleSize })
 }.getOrNull()

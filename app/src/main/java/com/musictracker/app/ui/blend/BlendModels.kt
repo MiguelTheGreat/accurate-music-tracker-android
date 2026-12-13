@@ -16,11 +16,24 @@ data class BlendTrackEntry(
 )
 
 @Serializable
+data class BlendGenreEntry(
+    val name: String,
+    val weight: Int
+)
+
+/**
+ * Backward-compatible `COLLECTO1:` Blend payload.
+ * `v = 2` adds optional genres, peakHour, and archetype while decoding legacy `v = 1` codes cleanly.
+ */
+@Serializable
 data class BlendPayload(
-    val v: Int = 1,
+    val v: Int = 2,
     val name: String = "Collecto Listener",
     val artists: List<BlendArtistEntry> = emptyList(),
-    val tracks: List<BlendTrackEntry> = emptyList()
+    val tracks: List<BlendTrackEntry> = emptyList(),
+    val genres: List<BlendGenreEntry> = emptyList(),
+    val peakHour: Int? = null,
+    val archetype: String? = null
 )
 
 data class BlendComparisonResult(
@@ -29,5 +42,15 @@ data class BlendComparisonResult(
     val sharedTracks: List<String>,
     val myTopArtist: String?,
     val friendTopArtist: String?,
-    val vibeLabel: String
+    val vibeLabel: String,
+    val myName: String = "You",
+    val friendName: String = "Friend",
+    val artistMatchPercent: Int = matchPercent,
+    val trackMatchPercent: Int = matchPercent,
+    val genreMatchPercent: Int? = null,
+    val rhythmMatchPercent: Int? = null,
+    val sharedGenres: List<String> = emptyList(),
+    val sharedAnthem: String? = sharedTracks.firstOrNull(),
+    val myArchetype: String? = null,
+    val friendArchetype: String? = null
 )
