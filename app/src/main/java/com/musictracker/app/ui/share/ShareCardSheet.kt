@@ -348,126 +348,6 @@ fun ShareCardSheet(
                     }
                 }
 
-                // Collapsible Customize panel (Timeframe, Ratio, Paper/Charcoal, Collage, Handle, Privacy)
-                AnimatedVisibility(visible = showCustomize) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(colors.standardCardFill)
-                            .border(1.dp, colors.standardCardBorder, RoundedCornerShape(16.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(
-                                StatsTimeframe.TODAY to "Today",
-                                StatsTimeframe.SEVEN_DAYS to "7D",
-                                StatsTimeframe.THIRTY_DAYS to "30D",
-                                StatsTimeframe.ALL_TIME to "All"
-                            ).forEach { (tf, label) ->
-                                ShareOptionPill(
-                                    label = label,
-                                    selected = timeframe == tf,
-                                    onClick = {
-                                        onSelectTimeframe(tf)
-                                        statusFeedback = null
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ShareAspectRatio.entries.forEach { ratio ->
-                                ShareOptionPill(
-                                    label = ratio.label,
-                                    selected = selectedAspect == ratio,
-                                    onClick = {
-                                        selectedAspect = ratio
-                                        statusFeedback = null
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-
-                        if (selectedTemplate == ShareCardTemplate.RISOGRAPH || selectedTemplate == ShareCardTemplate.GALLERY) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                ShareCardTone.entries.forEach { tone ->
-                                    ShareOptionPill(
-                                        label = tone.label,
-                                        selected = selectedTone == tone,
-                                        onClick = { selectedTone = tone },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-
-                        if (selectedMode == ShareCardMode.ALBUM_COLLAGE) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                CollageGridSize.entries.forEach { grid ->
-                                    ShareOptionPill(
-                                        label = grid.label,
-                                        selected = collageGridSize == grid,
-                                        onClick = { collageGridSize = grid },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                ShareOptionPill(
-                                    label = if (showCollageLabels) "Labels On" else "Labels Off",
-                                    selected = showCollageLabels,
-                                    onClick = { showCollageLabels = !showCollageLabels },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-
-                        OutlinedTextField(
-                            value = handleInput,
-                            onValueChange = {
-                                handleInput = it.take(28)
-                                onSaveHandle(handleInput)
-                            },
-                            label = { Text("Display @handle (optional)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Hide exact hours & play counts",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.labelSecondary
-                            )
-                            LiquidGlassSwitch(
-                                checked = hideExactCounts,
-                                onCheckedChange = {
-                                    hideExactCounts = it
-                                    onSaveHideExactCounts(it)
-                                }
-                            )
-                        }
-                    }
-                }
-
                 // Feedback pill
                 statusFeedback?.let { result ->
                     val (bgColor, textColor, msg) = when (result) {
@@ -494,30 +374,31 @@ fun ShareCardSheet(
 
                 val canAct = renderedBitmap != null && !isRendering && !isExporting
 
-                if (instagramAvailable) {
-                    LiquidGlassButton(
-                        onClick = {
-                            val bmp = renderedBitmap ?: return@LiquidGlassButton
-                            coroutineScope.launch {
-                                isExporting = true
-                                statusFeedback = ShareCardExporter.shareToInstagramStories(context, bmp)
-                                isExporting = false
-                            }
-                        },
-                        enabled = canAct,
-                        variant = LiquidGlassVariant.Prominent,
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("Share to Stories", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-
+                // Single clean bottom action bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    if (instagramAvailable) {
+                        LiquidGlassButton(
+                            onClick = {
+                                val bmp = renderedBitmap ?: return@LiquidGlassButton
+                                coroutineScope.launch {
+                                    isExporting = true
+                                    statusFeedback = ShareCardExporter.shareToInstagramStories(context, bmp)
+                                    isExporting = false
+                                }
+                            },
+                            enabled = canAct,
+                            variant = LiquidGlassVariant.Prominent,
+                            modifier = Modifier.weight(1.2f),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("Stories", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+
                     LiquidGlassButton(
                         onClick = {
                             val bmp = renderedBitmap ?: return@LiquidGlassButton
@@ -530,10 +411,10 @@ fun ShareCardSheet(
                         enabled = canAct,
                         variant = LiquidGlassVariant.Regular,
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
                     ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("Save Image", style = MaterialTheme.typography.labelLarge)
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("Save", style = MaterialTheme.typography.labelLarge)
                     }
 
                     LiquidGlassButton(
@@ -548,14 +429,159 @@ fun ShareCardSheet(
                         enabled = canAct,
                         variant = if (instagramAvailable) LiquidGlassVariant.Regular else LiquidGlassVariant.Prominent,
                         modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
                     ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Text("Share", style = MaterialTheme.typography.labelLarge)
                     }
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
+            }
+        }
+    }
+
+    if (showCustomize) {
+        val customizeSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showCustomize = false },
+            sheetState = customizeSheetState,
+            containerColor = Color.Transparent,
+            dragHandle = null,
+            contentWindowInsets = { WindowInsets(0) }
+        ) {
+            LiquidGlassSheet(isExpanded = false) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Card Options",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.labelPrimary
+                        )
+                        SheetCircleIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Close options",
+                            onClick = { showCustomize = false }
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            StatsTimeframe.TODAY to "Today",
+                            StatsTimeframe.SEVEN_DAYS to "7D",
+                            StatsTimeframe.THIRTY_DAYS to "30D",
+                            StatsTimeframe.ALL_TIME to "All"
+                        ).forEach { (tf, label) ->
+                            ShareOptionPill(
+                                label = label,
+                                selected = timeframe == tf,
+                                onClick = {
+                                    onSelectTimeframe(tf)
+                                    statusFeedback = null
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ShareAspectRatio.entries.forEach { ratio ->
+                            ShareOptionPill(
+                                label = ratio.label,
+                                selected = selectedAspect == ratio,
+                                onClick = {
+                                    selectedAspect = ratio
+                                    statusFeedback = null
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    if (selectedTemplate == ShareCardTemplate.RISOGRAPH || selectedTemplate == ShareCardTemplate.GALLERY) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ShareCardTone.entries.forEach { tone ->
+                                ShareOptionPill(
+                                    label = tone.label,
+                                    selected = selectedTone == tone,
+                                    onClick = { selectedTone = tone },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+
+                    if (selectedMode == ShareCardMode.ALBUM_COLLAGE) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CollageGridSize.entries.forEach { grid ->
+                                ShareOptionPill(
+                                    label = grid.label,
+                                    selected = collageGridSize == grid,
+                                    onClick = { collageGridSize = grid },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            ShareOptionPill(
+                                label = if (showCollageLabels) "Labels On" else "Labels Off",
+                                selected = showCollageLabels,
+                                onClick = { showCollageLabels = !showCollageLabels },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = handleInput,
+                        onValueChange = {
+                            handleInput = it.take(28)
+                            onSaveHandle(handleInput)
+                        },
+                        label = { Text("Display @handle (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Hide exact hours & play counts",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.labelSecondary
+                        )
+                        LiquidGlassSwitch(
+                            checked = hideExactCounts,
+                            onCheckedChange = {
+                                hideExactCounts = it
+                                onSaveHideExactCounts(it)
+                            }
+                        )
+                    }
+                }
             }
         }
     }

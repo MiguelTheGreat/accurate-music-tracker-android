@@ -78,48 +78,59 @@ internal object ReceiptCardRenderer {
         drawDashedRule(canvas, left, right, y, inkMuted)
         y += 36f
         canvas.drawText("QTY  ITEM", left, y, ShareCardCanvasUtils.textPaint(20f, inkMuted, monoBold))
-        canvas.drawText(if (data.hideExactCounts) "RANK" else "AMT", right, y, ShareCardCanvasUtils.textPaint(20f, inkMuted, monoBold, Paint.Align.RIGHT))
+        canvas.drawText("TIME", right, y, ShareCardCanvasUtils.textPaint(20f, inkMuted, monoBold, Paint.Align.RIGHT))
         y += 22f
         drawDashedRule(canvas, left, right, y, inkMuted)
         y += 42f
 
         val barcodeHeight = if (data.aspectRatio == ShareAspectRatio.SQUARE_1_1) 66f else 88f
-        val footerAreaTop = paperRect.bottom - barcodeHeight - 155f
+        val footerAreaTop = paperRect.bottom - barcodeHeight - 165f
 
-        val rows: List<Triple<String, String, String>> = when (data.mode) {
+        data class ReceiptRow(val qty: String, val title: String, val subtitle: String?, val time: String)
+
+        val rows: List<ReceiptRow> = when (data.mode) {
             ShareCardMode.TOP_ARTIST -> data.topArtists.take(7).mapIndexed { i, a ->
-                Triple("0${i + 1}", a.artist, if (data.hideExactCounts) "#${i + 1}" else formatSummaryDuration(a.totalListenedMs))
+                ReceiptRow("0${i + 1}", a.artist, "${a.playCount} plays", formatSummaryDuration(a.totalListenedMs))
             }
             ShareCardMode.ALBUM_COLLAGE -> data.topAlbums.take(7).mapIndexed { i, a ->
-                Triple("0${i + 1}", "${a.album} — ${a.artist}", if (data.hideExactCounts) "#${i + 1}" else formatSummaryDuration(a.totalListenedMs))
+                ReceiptRow("0${i + 1}", a.album, a.artist, formatSummaryDuration(a.totalListenedMs))
             }
             ShareCardMode.LISTENING_DNA -> buildList {
                 val dna = data.dna
-                add(Triple("ID", dna?.personality?.title ?: "Sound Collector", "DNA"))
+                add(ReceiptRow("ID", dna?.personality?.title ?: "Sound Collector", "Listening Archetype", "DNA"))
                 dna?.traits?.forEachIndexed { idx, t ->
-                    add(Triple("T${idx + 1}", "${t.label}: ${t.summary}", "${(t.position * 100).toInt()}%"))
+                    add(ReceiptRow("T${idx + 1}", t.label, t.summary, "${(t.position * 100).toInt()}%"))
                 }
                 if (dna != null) {
-                    add(Triple("DS", "Discovery Rate", "${dna.discoveryRatePercent}%"))
-                    add(Triple("AT", "Attention Score", "${dna.attentionScorePercent}%"))
+                    add(ReceiptRow("DS", "Discovery Rate", null, "${dna.discoveryRatePercent}%"))
+                    add(ReceiptRow("AT", "Attention Score", null, "${dna.attentionScorePercent}%"))
                 }
             }
             else -> data.topTracks.take(7).mapIndexed { i, t ->
-                Triple("0${i + 1}", "${t.title} — ${t.artist}", if (data.hideExactCounts) "#${i + 1}" else formatSummaryDuration(t.totalListenedMs))
+                ReceiptRow("0${i + 1}", t.title, t.artist, formatSummaryDuration(t.totalListenedMs))
             }
         }
 
-        val itemPaint = ShareCardCanvasUtils.textPaint(23f, ink, monoBold)
+        val itemPaint = ShareCardCanvasUtils.textPaint(24f, ink, monoBold)
+        val subPaint = ShareCardCanvasUtils.textPaint(18f, Color.rgb(122, 118, 112), monoReg)
         val amtPaint = ShareCardCanvasUtils.textPaint(23f, ink, monoReg, Paint.Align.RIGHT)
-        val step = if (data.aspectRatio == ShareAspectRatio.STORY_9_16) 72f else 56f
+        val step = if (data.aspectRatio == ShareAspectRatio.STORY_9_16) 86f else 66f
 
-        rows.forEach { (qty, item, amt) ->
-            if (y + 24f <= footerAreaTop) {
-                val amtW = amtPaint.measureText(amt)
+        rows.forEach { row ->
+            if (y + 38f <= footerAreaTop) {
+                val amtW = amtPaint.measureText(row.time)
                 val maxItemW = (right - left - 64f - amtW - 20f).coerceAtLeast(100f)
-                canvas.drawText(qty, left, y, itemPaint)
-                canvas.drawText(ShareCardCanvasUtils.ellipsize(item.uppercase(Locale.US), itemPaint, maxItemW), left + 64f, y, itemPaint)
-                canvas.drawText(amt, right, y, amtPaint)
+                canvas.drawText(row.qty, left, y, itemPaint)
+                canvas.drawText(ShareCardCanvasUtils.ellipsize(row.title.uppercase(Locale.US), itemPaint, maxItemW), left + 64f, y, itemPaint)
+                canvas.drawText(row.time, right, y, amtPaint)
+                row.subtitle?.takeIf { it.isNotBlank() }?.let { artist ->
+                    canvas.drawText(
+                        ShareCardCanvasUtils.ellipsize(artist.uppercase(Locale.US), subPaint, maxItemW),
+                        left + 64f,
+                        y + 26f,
+                        subPaint
+                    )
+                }
                 y += step
             }
         }
@@ -130,7 +141,7 @@ internal object ReceiptCardRenderer {
         ty += 40f
         canvas.drawText("TOTAL LISTENED", left, ty, itemPaint)
         canvas.drawText(
-            if (data.hideExactCounts) "VERIFIED" else formatSummaryDuration(data.summary.totalListenedMs),
+            formatSummaryDuration(data.summary.totalListenedMs),
             right,
             ty,
             amtPaint
@@ -146,7 +157,12 @@ internal object ReceiptCardRenderer {
         ty += 32f
         val barcodeRect = RectF(left + 40f, ty, right - 40f, ty + barcodeHeight)
         ShareCardCanvasUtils.drawBarcode(canvas, barcodeRect, "$seed|$orderNum", ink)
-        canvas.drawText("THANK YOU FOR LISTENING", centerX, barcodeRect.bottom + 34f, ShareCardCanvasUtils.textPaint(19f, inkMuted, monoBold, Paint.Align.CENTER, 0.12f))
+        canvas.drawText(
+            "VERIFIED BY COLLECTO  ·  THANK YOU",
+            centerX,
+            barcodeRect.bottom + 34f,
+            ShareCardCanvasUtils.textPaint(18f, inkMuted, monoBold, Paint.Align.CENTER, 0.1f)
+        )
     }
 
     private fun drawDashedRule(canvas: Canvas, left: Float, right: Float, y: Float, color: Int) {

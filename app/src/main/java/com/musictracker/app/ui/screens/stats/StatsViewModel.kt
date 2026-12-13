@@ -481,7 +481,7 @@ class StatsViewModel(
 
     companion object {
         private const val TOP_LIST_LIMIT = 5
-        private const val TOP_ALBUMS_LIMIT = 5
+        private const val TOP_ALBUMS_LIMIT = 9
         private const val TOP_GENRES_LIMIT = 5
         private const val BLEND_TOP_TRACKS_LIMIT = 10
         private const val BLEND_TOP_ARTISTS_LIMIT = 15

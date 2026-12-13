@@ -78,80 +78,88 @@ fun ListeningLabRoute(
         )
     }
 
-    LazyColumn(
+    com.musictracker.app.ui.components.glass.ScrollEdgeContainer(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
-            top = statusBarTop + 14.dp,
-            bottom = navBarBottom + 32.dp
-        ),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        showTopEdge = true,
+        showBottomEdge = true
     ) {
-        item(key = "lab_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SheetCircleIconButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back to Stats",
-                    onClick = onNavigateBack
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Listening Lab",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = colors.labelPrimary
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = statusBarTop + 14.dp,
+                bottom = navBarBottom + 36.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item(key = "lab_header") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SheetCircleIconButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back to Stats",
+                        onClick = onNavigateBack
                     )
-                    Text(
-                        text = "DNA, calendar, rhythm & weekly cadence",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.labelSecondary
-                    )
-                }
-            }
-        }
-
-        item(key = "lab_timeframe") {
-            LiquidGlassSegmentedControl(
-                options = timeframeOptions,
-                selectedOption = uiState.selectedTimeframe,
-                onOptionSelected = viewModel::selectTimeframe,
-                labelProvider = { tf ->
-                    when (tf) {
-                        StatsTimeframe.TODAY -> "Today"
-                        StatsTimeframe.SEVEN_DAYS -> "7 Days"
-                        StatsTimeframe.THIRTY_DAYS -> "30 Days"
-                        StatsTimeframe.ALL_TIME -> "All Time"
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Listening Lab",
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = colors.labelPrimary
+                        )
+                        Text(
+                            text = "DNA, calendar, rhythm & weekly cadence",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.labelSecondary
+                        )
                     }
                 }
-            )
-        }
+            }
 
-        uiState.insights.dna?.let { dnaProfile ->
-            item(key = "lab_dna") {
-                ListeningDnaCard(
-                    dna = dnaProfile,
-                    onShareDna = { showShareDna = true }
+            item(key = "lab_timeframe") {
+                LiquidGlassSegmentedControl(
+                    options = timeframeOptions,
+                    selectedOption = uiState.selectedTimeframe,
+                    onOptionSelected = viewModel::selectTimeframe,
+                    labelProvider = { tf ->
+                        when (tf) {
+                            StatsTimeframe.TODAY -> "Today"
+                            StatsTimeframe.SEVEN_DAYS -> "7 Days"
+                            StatsTimeframe.THIRTY_DAYS -> "30 Days"
+                            StatsTimeframe.ALL_TIME -> "All Time"
+                        }
+                    }
                 )
             }
-        }
 
-        item(key = "lab_sparkline") {
-            ActivitySparklineCard(
-                points = uiState.insights.recentActivitySparkline,
-                onOpenCalendar = { showActivityCalendar = true }
-            )
-        }
+            uiState.insights.dna?.let { dnaProfile ->
+                item(key = "lab_dna") {
+                    ListeningDnaCard(
+                        dna = dnaProfile,
+                        onShareDna = { showShareDna = true }
+                    )
+                }
+            }
 
-        item(key = "lab_rhythm") {
-            ListeningRhythmCard(rhythm = uiState.insights.rhythm)
-        }
+            item(key = "lab_sparkline") {
+                ActivitySparklineCard(
+                    points = uiState.insights.recentActivitySparkline,
+                    onOpenCalendar = { showActivityCalendar = true }
+                )
+            }
 
-        item(key = "lab_cadence") {
-            WeeklyCadenceCard(buckets = uiState.insights.weekdayBuckets)
+            item(key = "lab_rhythm") {
+                ListeningRhythmCard(rhythm = uiState.insights.rhythm)
+            }
+
+            if (uiState.selectedTimeframe != StatsTimeframe.TODAY) {
+                item(key = "lab_cadence") {
+                    WeeklyCadenceCard(buckets = uiState.insights.weekdayBuckets)
+                }
+            }
         }
     }
 

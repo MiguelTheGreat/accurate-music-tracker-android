@@ -3,6 +3,9 @@ package com.musictracker.app.ui.screens.stats
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import com.musictracker.app.ui.components.glass.liquidBounce
+import com.musictracker.app.ui.components.glass.touchPointIllumination
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -633,39 +636,32 @@ fun StatsScreenContent(
             }
 
             item(key = "stats_listening_lab_entry") {
-                LiquidGlassButton(
-                    onClick = onOpenListeningLab,
+                val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val pressed by interactionSource.collectIsPressedAsState()
+                com.musictracker.app.ui.components.glass.LiquidGlassSurface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidBounce(pressed = pressed, shape = LiquidGlassShapes.Capsule)
+                        .touchPointIllumination(shape = LiquidGlassShapes.Capsule)
+                        .clip(LiquidGlassShapes.Capsule)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = onOpenListeningLab
+                        ),
                     variant = LiquidGlassVariant.Regular,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)
+                    shape = LiquidGlassShapes.Capsule,
+                    interactive = true,
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        contentAlignment = Alignment.Center
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "Listening Lab",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.labelPrimary
-                            )
-                            Text(
-                                text = "DNA, 52-week calendar, rhythm & weekly cadence",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.labelSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Open →",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.accentBlue
+                            text = "Listening Lab",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.labelPrimary
                         )
                     }
                 }

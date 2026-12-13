@@ -417,7 +417,49 @@ fun MusicTrackerNavHost(
                 .nestedScroll(navScrollConnection)
         ) {
             composable(AppDestination.HOME.route) { homeContent() }
-            composable(AppDestination.STATS.route) { statsContent() }
+            composable(
+                route = AppDestination.STATS.route,
+                exitTransition = {
+                    if (targetState.destination.route == ROUTE_LISTENING_LAB) {
+                        if (accessibility.reduceMotion) {
+                            ExitTransition.None
+                        } else {
+                            slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                targetOffsetX = { fullWidth -> -fullWidth / 8 }
+                            ) + androidx.compose.animation.fadeOut(
+                                animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                            )
+                        }
+                    } else {
+                        directionalExitTransition(
+                            fromRoute = initialState.destination.route,
+                            toRoute = targetState.destination.route,
+                            reduceMotion = accessibility.reduceMotion
+                        )
+                    }
+                },
+                popEnterTransition = {
+                    if (initialState.destination.route == ROUTE_LISTENING_LAB) {
+                        if (accessibility.reduceMotion) {
+                            EnterTransition.None
+                        } else {
+                            slideInHorizontally(
+                                animationSpec = tween(durationMillis = 220, delayMillis = 60, easing = FastOutSlowInEasing),
+                                initialOffsetX = { fullWidth -> -fullWidth / 8 }
+                            ) + androidx.compose.animation.fadeIn(
+                                animationSpec = tween(durationMillis = 180, delayMillis = 60, easing = FastOutSlowInEasing)
+                            )
+                        }
+                    } else {
+                        directionalEnterTransition(
+                            fromRoute = initialState.destination.route,
+                            toRoute = targetState.destination.route,
+                            reduceMotion = accessibility.reduceMotion
+                        )
+                    }
+                }
+            ) { statsContent() }
             composable(
                 route = AppDestination.SETTINGS.route,
                 exitTransition = {

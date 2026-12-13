@@ -143,33 +143,26 @@ fun ActivitySparklineCard(
     val maxMs = remember(points) { points.maxOf { it.totalListenedMs }.coerceAtLeast(1L) }
     val activeDays = remember(points) { points.count { it.totalListenedMs > 0L } }
 
+    val cardShape = RoundedCornerShape(LiquidGlassTheme.appearance.cornerRoundness.cardRadiusDp.dp)
+
     StandardMaterialCard(
         modifier = modifier
             .fillMaxWidth()
+            .clip(cardShape)
             .clickable(onClick = onOpenCalendar),
+        shape = cardShape,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = "14-Day Activity",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.labelPrimary
-                )
-                Text(
-                    text = "$activeDays of ${points.size} active days · Tap for 52-week calendar",
-                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                    color = colors.labelSecondary
-                )
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "Calendar →",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.accentBlue
+                text = "14-Day Activity",
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.labelPrimary
+            )
+            Text(
+                text = "$activeDays of ${points.size} active days · Tap for 52-week calendar",
+                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                color = colors.labelSecondary
             )
         }
 
