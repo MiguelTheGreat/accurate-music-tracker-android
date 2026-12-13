@@ -168,7 +168,7 @@ class RecapCalculatorTest {
         assertEquals(3, recap.longestStreakDays) // May 10, 11, 12
         assertEquals("2 AM", recap.peakHourLabel)
         assertEquals("Monday", recap.peakDayLabel)
-        assertEquals("Midnight Wanderer", recap.listeningPersona)
+        assertEquals("After-Hours Archivist", recap.listeningPersona)
         assertEquals(1, recap.completedAlbumsCount)
         assertEquals("In Rainbows", recap.topAlbum?.album)
         assertEquals(2, recap.topGenres.size)
