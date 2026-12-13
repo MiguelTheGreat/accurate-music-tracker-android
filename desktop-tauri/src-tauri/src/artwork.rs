@@ -56,9 +56,9 @@ fn artists_match(expected: &str, candidate: &str) -> bool {
     if e == c {
         return true;
     }
-    // Allow "Artist A" matching "Artist A & Artist B" or "Artist A, Artist B"
-    c.split_whitespace().take(3).collect::<Vec<_>>().join(" ") == e
-        || (e.len() >= 4 && (c.contains(&e) || e.contains(&c)))
+    // Allow "Artist A" matching "Artist A & Artist B" / "Artist A feat Artist B"
+    // at a word boundary, but never let a short candidate like "MK" match "Mk.gee".
+    c.starts_with(&format!("{e} "))
 }
 
 /// Parses an iTunes Search API JSON response and picks the best matching
@@ -301,5 +301,11 @@ mod tests {
 
         let none = pick_itunes_artwork_url(json, "Digital Love", "Completely Different Artist", "");
         assert!(none.is_none());
+
+        // Regression: short candidate artist "MK" must never match "Mk.gee"
+        assert!(!artists_match("Mk.gee", "MK"));
+        assert!(!artists_match("Mk.gee", "Gee"));
+        assert!(artists_match("Mk.gee", "Mk.gee"));
+        assert!(artists_match("Mk.gee", "Mk.gee & Dijon"));
     }
 }
