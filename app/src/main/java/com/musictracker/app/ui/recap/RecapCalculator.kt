@@ -166,15 +166,16 @@ object RecapCalculator {
         val peakDayLabel = computePeakDayLabel(windowEvents, zoneId)
         val completedAlbumsCount = ListeningInsightsCalculator.findCompletedAlbumsInOrder(windowEvents).size
 
-        val persona = resolveListeningPersona(
-            totalPlays = effectivePlayCount.coerceAtLeast(windowEvents.size),
-            peakHour = rhythm.peakHour,
-            longestStreakDays = streak.longestStreakDays,
-            newTracksDiscovered = newTracksDiscovered,
-            uniqueTrackCount = uniqueTrackCount,
+        val dna = com.musictracker.app.domain.stats.ListeningDnaCalculator.computeDna(
+            allEvents = allEvents,
+            timeframeSinceEpochMs = windowStartEpochMs,
+            windowEndEpochMs = windowEndEpochMs,
             topGenres = topGenres,
-            topArtists = topArtists
+            longestStreakDays = streak.longestStreakDays,
+            zoneId = zoneId
         )
+        val personality = dna?.personality
+        val personaTitle = personality?.title ?: "Sound Collector"
 
         return RecapData(
             period = period,
@@ -189,11 +190,16 @@ object RecapCalculator {
             topGenres = topGenres,
             peakHourLabel = peakHourLabel,
             peakDayLabel = peakDayLabel,
-            listeningPersona = persona,
+            listeningPersona = personaTitle,
+            personality = personality,
+            dna = dna,
             longestStreakDays = streak.longestStreakDays,
             currentStreakDays = streak.currentStreakDays,
             newTracksDiscovered = newTracksDiscovered,
             completedAlbumsCount = completedAlbumsCount,
+            attentionScorePercent = dna?.attentionScorePercent ?: 0,
+            discoveryRatePercent = dna?.discoveryRatePercent ?: 0,
+            longestSessionMs = dna?.longestSessionMs ?: 0L,
             hourlyDistribution = rhythm.buckets
         )
     }
@@ -236,30 +242,5 @@ object RecapCalculator {
         }
         if (bestIndex < 0) return null
         return DayOfWeek.of(bestIndex + 1).getDisplayName(TextStyle.FULL, Locale.US)
-    }
-
-    private fun resolveListeningPersona(
-        totalPlays: Int,
-        peakHour: Int?,
-        longestStreakDays: Int,
-        newTracksDiscovered: Int,
-        uniqueTrackCount: Int,
-        topGenres: List<GenreStat>,
-        topArtists: List<TopArtistStat>
-    ): String {
-        if (totalPlays <= 0) return "Quiet Listener"
-        if (peakHour != null && peakHour in 0..4) return "Midnight Wanderer"
-        if (peakHour != null && peakHour in 5..8) return "Morning Ritualist"
-        if (longestStreakDays >= 14) return "Devoted Daily Spinner"
-        if (newTracksDiscovered >= 20 && newTracksDiscovered * 2 >= uniqueTrackCount.coerceAtLeast(1)) {
-            return "Crate Digger"
-        }
-        if (topGenres.size >= 4) return "Genre Nomad"
-        val topArtist = topArtists.firstOrNull()
-        if (topArtist != null && totalPlays >= 10 && topArtist.playCount * 3 >= totalPlays) {
-            return "Dedicated Loyalist"
-        }
-        if (peakHour != null && peakHour in 17..22) return "Evening Audiophile"
-        return "Sound Collector"
     }
 }
