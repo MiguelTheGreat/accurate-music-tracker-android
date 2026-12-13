@@ -125,6 +125,11 @@ fn run_smtc_loop(
         HashMap::new();
     let mut thumb_cache: HashMap<String, (String, String, String, Option<String>, Option<String>)> =
         HashMap::new();
+    // Tracks the last thumbnail hash seen for a different track on each session_id so
+    // stale browser SMTC thumbnails (e.g. previous YouTube video art lingering after
+    // switching to YouTube Music) are rejected until the browser updates the thumbnail.
+    let mut last_seen_thumb_by_session: HashMap<String, (String, String, String, String)> =
+        HashMap::new();
 
     let map_status = |s: GlobalSystemMediaTransportControlsSessionPlaybackStatus| match s {
         GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing => PlaybackStatus::Playing,
@@ -335,25 +340,46 @@ fn run_smtc_loop(
                     cached
                 } else if let Some(bytes) = read_thumbnail(&props) {
                     let hash = short_sha256_hex(&bytes);
-                    let path = artwork_cache_dir.join(format!("{hash}.img"));
-                    if !saved_hashes.contains(&hash) {
-                        let _ = fs::create_dir_all(&artwork_cache_dir);
-                        if fs::write(&path, &bytes).is_ok() {
-                            saved_hashes.insert(hash.clone());
+                    let is_stale_from_prev_track = last_seen_thumb_by_session
+                        .get(&session_id)
+                        .map(|(pt, pa, palb, phash)| {
+                            let track_changed = pt != &title || pa != &artist;
+                            let same_non_empty_album = !album.trim().is_empty()
+                                && !palb.trim().is_empty()
+                                && album.trim().eq_ignore_ascii_case(palb.trim());
+                            track_changed && !same_non_empty_album && phash == &hash
+                        })
+                        .unwrap_or(false);
+
+                    if is_stale_from_prev_track {
+                        // Browser SMTC updated title/artist before thumbnail finished loading;
+                        // leave artwork None and re-check on the next 250ms poll.
+                        (None, None)
+                    } else {
+                        let path = artwork_cache_dir.join(format!("{hash}.img"));
+                        if !saved_hashes.contains(&hash) {
+                            let _ = fs::create_dir_all(&artwork_cache_dir);
+                            if fs::write(&path, &bytes).is_ok() {
+                                saved_hashes.insert(hash.clone());
+                            }
                         }
+                        let path_str = path.to_string_lossy().into_owned();
+                        thumb_cache.insert(
+                            session_id.clone(),
+                            (
+                                title.clone(),
+                                artist.clone(),
+                                album.clone(),
+                                Some(hash.clone()),
+                                Some(path_str.clone()),
+                            ),
+                        );
+                        last_seen_thumb_by_session.insert(
+                            session_id.clone(),
+                            (title.clone(), artist.clone(), album.clone(), hash.clone()),
+                        );
+                        (Some(hash), Some(path_str))
                     }
-                    let path_str = path.to_string_lossy().into_owned();
-                    thumb_cache.insert(
-                        session_id.clone(),
-                        (
-                            title.clone(),
-                            artist.clone(),
-                            album.clone(),
-                            Some(hash.clone()),
-                            Some(path_str.clone()),
-                        ),
-                    );
-                    (Some(hash), Some(path_str))
                 } else {
                     (None, None)
                 };
@@ -399,6 +425,7 @@ fn run_smtc_loop(
         for (id, aumid) in removed {
             known_sessions.remove(&id);
             thumb_cache.remove(&id);
+            last_seen_thumb_by_session.remove(&id);
             if let Some((sess, mp_tok, pi_tok)) = session_tokens.remove(&id) {
                 if let Some(tok) = mp_tok {
                     let _ = sess.RemoveMediaPropertiesChanged(tok);
