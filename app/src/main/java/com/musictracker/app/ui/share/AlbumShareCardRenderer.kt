@@ -3,6 +3,8 @@ package com.musictracker.app.ui.share
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -41,7 +43,8 @@ data class AlbumShareCardData(
 
 /**
  * Pure Android [Canvas] + [Bitmap] renderer for the 9:16 (`1080x1920`) Crystal-Clear
- * CD Jewel Case Album Keepsake earned when a listener hears a full album in track order.
+ * CD Jewel Case Album Keepsake with a blurred album-art chromatic mesh backdrop,
+ * tactile film grain, and a unified frosted glass liner-note tray.
  */
 object AlbumShareCardRenderer {
 
@@ -66,17 +69,17 @@ object AlbumShareCardRenderer {
         val seed = "${data.album}|${data.artist}".ifBlank { "Collecto Album" }
         val palette = extractStudioPalette(data.artwork, seed)
 
-        drawStudioBackdrop(canvas, palette, isDark, seed.hashCode())
+        drawBlurredAuraBackdrop(canvas, data.artwork, palette, isDark, seed.hashCode())
 
         val caseW = 904f
         val caseH = 804f
         val caseX = (WIDTH_PX - caseW) / 2f
-        val caseY = 264f
+        val caseY = 290f
         val caseRect = RectF(caseX, caseY, caseX + caseW, caseY + caseH)
 
-        drawTopMasthead(canvas, caseX, caseW, data, isDark)
+        drawTopMasthead(canvas, caseX, caseW, palette, isDark)
         drawJewelCase(canvas, caseRect, data, isDark)
-        drawExhibitionTypography(canvas, caseRect, data, palette, isDark)
+        drawSwissSplitRail(canvas, caseRect, data, palette, isDark)
 
         return bitmap
     }
@@ -104,8 +107,8 @@ object AlbumShareCardRenderer {
         return StudioPalette(
             aura1 = vibrant,
             aura2 = secondary,
-            accentDark = clampHslLightness(vibrant, minL = 0.62f, maxL = 0.80f, minS = 0.36f, maxS = 0.88f),
-            accentLight = clampHslLightness(vibrant, minL = 0.28f, maxL = 0.42f, minS = 0.40f, maxS = 0.85f)
+            accentDark = clampHslLightness(vibrant, minL = 0.64f, maxL = 0.82f, minS = 0.38f, maxS = 0.90f),
+            accentLight = clampHslLightness(vibrant, minL = 0.28f, maxL = 0.42f, minS = 0.42f, maxS = 0.86f)
         )
     }
 
@@ -123,8 +126,9 @@ object AlbumShareCardRenderer {
         return ColorUtils.HSLToColor(hsl)
     }
 
-    private fun drawStudioBackdrop(
+    private fun drawBlurredAuraBackdrop(
         canvas: Canvas,
+        artwork: Bitmap?,
         palette: StudioPalette,
         isDark: Boolean,
         seedHash: Int
@@ -132,94 +136,171 @@ object AlbumShareCardRenderer {
         val w = WIDTH_PX.toFloat()
         val h = HEIGHT_PX.toFloat()
 
-        // 1. Matte studio surface
-        canvas.drawColor(if (isDark) Color.rgb(13, 14, 18) else Color.rgb(236, 233, 226))
+        // 1. Base studio fill
+        canvas.drawColor(if (isDark) Color.rgb(13, 14, 18) else Color.rgb(236, 234, 228))
 
-        // 2. Soft album-colored studio spotlight behind the floating jewel case
-        val spotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = RadialGradient(
-                w * 0.5f,
-                h * 0.36f,
-                w * 0.86f,
+        // 2. Deeply saturated, smoothly blurred album-art color mesh
+        if (artwork != null && !artwork.isRecycled) {
+            val tiny = createSoftBlurredMeshBitmap(artwork)
+            val meshPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                val cm = ColorMatrix()
+                cm.setSaturation(if (isDark) 1.85f else 1.45f)
+                val scale = if (isDark) 0.78f else 1.12f
+                val bright = ColorMatrix(
+                    floatArrayOf(
+                        scale, 0f, 0f, 0f, 0f,
+                        0f, scale, 0f, 0f, 0f,
+                        0f, 0f, scale, 0f, 0f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+                cm.postConcat(bright)
+                colorFilter = ColorMatrixColorFilter(cm)
+            }
+            val overscanDest = RectF(-220f, -140f, w + 220f, h + 140f)
+            canvas.drawBitmap(tiny, null, overscanDest, meshPaint)
+            tiny.recycle()
+        } else {
+            val orb1 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    w * 0.30f, h * 0.28f, w * 0.95f,
+                    intArrayOf(withAlpha(palette.aura1, if (isDark) 150 else 96), Color.TRANSPARENT),
+                    floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
+                )
+            }
+            val orb2 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    w * 0.78f, h * 0.72f, w * 0.90f,
+                    intArrayOf(withAlpha(palette.aura2, if (isDark) 140 else 86), Color.TRANSPARENT),
+                    floatArrayOf(0f, 1f), Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawRect(0f, 0f, w, h, orb1)
+            canvas.drawRect(0f, 0f, w, h, orb2)
+        }
+
+        // 3. Atmospheric depth veil so typography has crisp legibility while color glows through
+        val veilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, h,
+                if (isDark) {
+                    intArrayOf(
+                        Color.argb(87, 10, 11, 16),
+                        Color.argb(56, 10, 11, 16),
+                        Color.argb(143, 10, 11, 16),
+                        Color.argb(204, 8, 9, 13)
+                    )
+                } else {
+                    intArrayOf(
+                        Color.argb(138, 246, 244, 239),
+                        Color.argb(107, 246, 244, 239),
+                        Color.argb(184, 246, 244, 239),
+                        Color.argb(224, 244, 242, 237)
+                    )
+                },
+                floatArrayOf(0f, 0.42f, 0.72f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(0f, 0f, w, h, veilPaint)
+
+        // 4. Subtle diagonal studio key-light sweep from top-left
+        val keyLight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, 0f, w * 0.85f, h * 0.72f,
                 intArrayOf(
-                    withAlpha(palette.aura1, if (isDark) 64 else 48),
-                    withAlpha(palette.aura2, if (isDark) 28 else 15),
+                    Color.argb(if (isDark) 26 else 107, 255, 255, 255),
                     Color.TRANSPARENT
                 ),
-                floatArrayOf(0f, 0.50f, 1f),
+                floatArrayOf(0f, 0.45f),
                 Shader.TileMode.CLAMP
             )
         }
-        canvas.drawRect(0f, 0f, w, h, spotPaint)
+        canvas.drawRect(0f, 0f, w, h, keyLight)
 
-        // 3. Soft lower studio vignette for grounded depth
-        val vigPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                0f,
-                h * 0.65f,
-                0f,
-                h,
-                intArrayOf(
-                    Color.TRANSPARENT,
-                    if (isDark) Color.argb(107, 0, 0, 0) else Color.argb(16, 30, 24, 16)
-                ),
-                null,
-                Shader.TileMode.CLAMP
-            )
-        }
-        canvas.drawRect(0f, h * 0.65f, w, h, vigPaint)
-
-        // 4. Subtle deterministic studio micro-grain
+        // 5. Tactile analog film grain
         val lightDot = Paint().apply {
-            color = Color.argb(if (isDark) 6 else 5, 255, 255, 255)
+            color = Color.argb(if (isDark) 11 else 9, 255, 255, 255)
         }
         val darkDot = Paint().apply {
-            color = Color.argb(if (isDark) 7 else 5, 0, 0, 0)
+            color = Color.argb(if (isDark) 12 else 8, 0, 0, 0)
         }
         val salt = seedHash and 0x7FFF
-        for (i in 0 until 2000) {
+        for (i in 0 until 4200) {
             val gx = (((i * 7919 + salt * 31) % 10007).toFloat() / 10007f) * w
             val gy = (((i * 6271 + salt * 17) % 9973).toFloat() / 9973f) * h
-            canvas.drawRect(gx, gy, gx + 2f, gy + 2f, if (i % 2 == 0) lightDot else darkDot)
+            canvas.drawRect(gx, gy, gx + 2.2f, gy + 2.2f, if (i % 2 == 0) lightDot else darkDot)
         }
+    }
+
+    /**
+     * Downscales artwork to a tiny grid and applies a 2-pass 3x3 box blur so scaling it
+     * up with bilinear filtering produces an ultra-smooth, zero-banding chromatic aura mesh.
+     */
+    private fun createSoftBlurredMeshBitmap(source: Bitmap): Bitmap {
+        val size = 20
+        val scaled = Bitmap.createScaledBitmap(source, size, size, true)
+        val pixels = IntArray(size * size)
+        scaled.getPixels(pixels, 0, size, 0, 0, size, size)
+        val temp = IntArray(size * size)
+
+        repeat(2) {
+            for (y in 0 until size) {
+                for (x in 0 until size) {
+                    var r = 0
+                    var g = 0
+                    var b = 0
+                    var count = 0
+                    for (dy in -1..1) {
+                        val ny = (y + dy).coerceIn(0, size - 1)
+                        for (dx in -1..1) {
+                            val nx = (x + dx).coerceIn(0, size - 1)
+                            val c = pixels[ny * size + nx]
+                            r += Color.red(c)
+                            g += Color.green(c)
+                            b += Color.blue(c)
+                            count++
+                        }
+                    }
+                    temp[y * size + x] = Color.rgb(r / count, g / count, b / count)
+                }
+            }
+            System.arraycopy(temp, 0, pixels, 0, pixels.size)
+        }
+
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, size, 0, 0, size, size)
+        if (scaled != source) scaled.recycle()
+        return out
     }
 
     private fun drawTopMasthead(
         canvas: Canvas,
         caseX: Float,
         caseW: Float,
-        data: AlbumShareCardData,
+        palette: StudioPalette,
         isDark: Boolean
     ) {
-        val tertiary = if (isDark) Color.argb(107, 247, 247, 249) else Color.argb(112, 20, 21, 24)
-        val secondary = if (isDark) Color.argb(173, 247, 247, 249) else Color.argb(163, 20, 21, 24)
+        val secondary = if (isDark) Color.argb(184, 248, 248, 250) else Color.argb(168, 18, 19, 22)
+        val accent = if (isDark) palette.accentDark else palette.accentLight
 
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = tertiary
-            textSize = 22f
+            color = secondary
+            textSize = 23f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            letterSpacing = 0.20f
+            letterSpacing = 0.18f
             textAlign = Paint.Align.LEFT
         }
-        canvas.drawText("COLLECTO", caseX + 4f, 154f, brandPaint)
+        canvas.drawText("COLLECTO", caseX, 152f, brandPaint)
 
-        val catBase = data.catalogNumber?.let {
-            String.format(Locale.US, "NO. %03d", it)
-        } ?: "KEEPSAKE"
-        val catLabel = if (data.completionCount > 1) {
-            "$catBase  ·  ×${data.completionCount}"
-        } else {
-            catBase
-        }
-
-        val catPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = secondary
-            textSize = 22f
+        val keepsakePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accent
+            textSize = 23f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            letterSpacing = 0.14f
+            letterSpacing = 0.18f
             textAlign = Paint.Align.RIGHT
         }
-        canvas.drawText(catLabel, caseX + caseW - 4f, 154f, catPaint)
+        canvas.drawText("KEEPSAKE", caseX + caseW, 152f, keepsakePaint)
     }
 
     private fun drawJewelCase(
@@ -232,14 +313,14 @@ object AlbumShareCardRenderer {
         val trayW = 94f
         val lidPad = 15f
 
-        // 1. Two-stage grounded studio shadow beneath the floating jewel case
+        // 1. Grounded studio shadow beneath the floating jewel case
         val ambientShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.TRANSPARENT
             setShadowLayer(
                 74f,
                 0f,
                 40f,
-                if (isDark) Color.argb(190, 0, 0, 0) else Color.argb(64, 18, 16, 14)
+                if (isDark) Color.argb(178, 0, 0, 0) else Color.argb(66, 18, 16, 14)
             )
         }
         canvas.drawRoundRect(
@@ -255,7 +336,7 @@ object AlbumShareCardRenderer {
                 18f,
                 0f,
                 8f,
-                if (isDark) Color.argb(165, 0, 0, 0) else Color.argb(46, 0, 0, 0)
+                if (isDark) Color.argb(155, 0, 0, 0) else Color.argb(46, 0, 0, 0)
             )
         }
         canvas.drawRoundRect(
@@ -272,9 +353,8 @@ object AlbumShareCardRenderer {
         }
         canvas.clipPath(caseClip)
 
-        // Base smoked clear acrylic shell
         val shellBasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (isDark) Color.argb(22, 255, 255, 255) else Color.argb(163, 255, 255, 255)
+            color = if (isDark) Color.argb(23, 255, 255, 255) else Color.argb(173, 255, 255, 255)
         }
         canvas.drawRect(caseRect, shellBasePaint)
 
@@ -307,11 +387,11 @@ object AlbumShareCardRenderer {
         }
         canvas.drawRect(trayRect, trayBgPaint)
 
-        // Molded top & bottom hinge knuckle pins
+        // Top & bottom hinge knuckles
         drawHingeKnuckle(canvas, caseRect.left, trayW, caseRect.top + 14f)
         drawHingeKnuckle(canvas, caseRect.left, trayW, caseRect.bottom - 40f)
 
-        // Molded horizontal plastic grip ridges in the center of the tray
+        // Molded horizontal plastic grip ridges
         val ridgeLight = Paint().apply { color = Color.argb(22, 255, 255, 255) }
         val ridgeDark = Paint().apply { color = Color.argb(92, 0, 0, 0) }
         var ry = caseRect.top + 52f
@@ -321,9 +401,9 @@ object AlbumShareCardRenderer {
             ry += 10f
         }
 
-        // Crisp vertical spine print tucked inside the tray
+        // Vertical spine print tucked inside the tray
         val spinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(194, 255, 255, 255)
+            color = Color.argb(199, 255, 255, 255)
             textSize = 18f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             letterSpacing = 0.16f
@@ -338,7 +418,7 @@ object AlbumShareCardRenderer {
         canvas.drawText(spineLabel, 0f, spineBaseline, spinePaint)
         canvas.restore()
 
-        // Hinge channel divider seam
+        // Hinge channel seam
         val seamDark = Paint().apply { color = Color.argb(158, 0, 0, 0) }
         val seamLight = Paint().apply { color = Color.argb(107, 255, 255, 255) }
         canvas.drawRect(caseRect.left + trayW, caseRect.top, caseRect.left + trayW + 4f, caseRect.bottom, seamDark)
@@ -353,7 +433,6 @@ object AlbumShareCardRenderer {
         )
         drawBookletArtwork(canvas, artRect, data.artwork, "${data.album}|${data.artist}")
 
-        // Subtle paper booklet edge & left spine fold crease
         val paperEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 2.5f
@@ -380,7 +459,7 @@ object AlbumShareCardRenderer {
         drawBookletClip(canvas, artRect.left + artRect.width() * 0.25f, artRect.bottom + 1f, isTop = false)
         drawBookletClip(canvas, artRect.left + artRect.width() * 0.75f, artRect.bottom + 1f, isTop = false)
 
-        // Multi-plane crystal acrylic specular sheen across front lid
+        // Multi-plane crystal acrylic front specular sheen
         val glarePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 caseRect.left + 90f,
@@ -401,7 +480,6 @@ object AlbumShareCardRenderer {
         }
         canvas.drawRect(caseRect, glarePaint)
 
-        // Crisp inner top lid highlight
         val topRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f,
@@ -428,10 +506,10 @@ object AlbumShareCardRenderer {
                 caseRect.bottom,
                 if (isDark) {
                     intArrayOf(
-                        Color.argb(184, 255, 255, 255),
-                        Color.argb(41, 255, 255, 255),
-                        Color.argb(20, 255, 255, 255),
-                        Color.argb(107, 255, 255, 255)
+                        Color.argb(189, 255, 255, 255),
+                        Color.argb(46, 255, 255, 255),
+                        Color.argb(26, 255, 255, 255),
+                        Color.argb(112, 255, 255, 255)
                     )
                 } else {
                     intArrayOf(
@@ -451,6 +529,139 @@ object AlbumShareCardRenderer {
             cornerRadius,
             outerRimPaint
         )
+    }
+
+    /**
+     * Option C: Swiss Split-Rail Composition directly beneath the CD Jewel Case.
+     */
+    private fun drawSwissSplitRail(
+        canvas: Canvas,
+        caseRect: RectF,
+        data: AlbumShareCardData,
+        palette: StudioPalette,
+        isDark: Boolean
+    ) {
+        val caseX = caseRect.left
+        val caseW = caseRect.width()
+        val blockY = caseRect.bottom + 120f
+        val splitX = caseX + caseW * 0.62f
+
+        val ink = if (isDark) Color.rgb(248, 248, 250) else Color.rgb(18, 19, 22)
+        val secondary = if (isDark) Color.argb(184, 248, 248, 250) else Color.argb(168, 18, 19, 22)
+        val tertiary = if (isDark) Color.argb(122, 248, 248, 250) else Color.argb(122, 18, 19, 22)
+        val accent = if (isDark) palette.accentDark else palette.accentLight
+        val hairline = if (isDark) Color.argb(51, 255, 255, 255) else Color.argb(41, 18, 19, 22)
+
+        val leftMaxW = splitX - caseX - 36f
+
+        // Left Rail: Catalog eyebrow + Commanding Title (1-2 lines) + Artist
+        val catBase = data.catalogNumber?.let {
+            String.format(Locale.US, "NO. %03d", it)
+        } ?: "KEEPSAKE"
+        val catTag = if (data.completionCount > 1) {
+            "$catBase  ·  ×${data.completionCount} EDITION"
+        } else {
+            "$catBase  ·  HEARD IN FULL"
+        }
+        val eyebrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accent
+            textSize = 22f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            letterSpacing = 0.16f
+            textAlign = Paint.Align.LEFT
+        }
+        canvas.drawText(ellipsize(catTag, eyebrowPaint, leftMaxW), caseX, blockY, eyebrowPaint)
+
+        val albumTitle = data.album.ifBlank { "Untitled Album" }
+        val isLongTitle = albumTitle.length > 20
+        val titleSize = if (isLongTitle) 58f else 72f
+        val lineStep = if (isLongTitle) 66f else 78f
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink
+            textSize = titleSize
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            letterSpacing = -0.03f
+            textAlign = Paint.Align.LEFT
+        }
+        val titleLines = wrapTwoLines(albumTitle, titlePaint, leftMaxW)
+        var ty = blockY + 84f
+        titleLines.forEachIndexed { idx, line ->
+            canvas.drawText(line, caseX, ty, titlePaint)
+            if (idx < titleLines.lastIndex) {
+                ty += lineStep
+            }
+        }
+
+        val artistPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = secondary
+            textSize = 38f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            textAlign = Paint.Align.LEFT
+        }
+        canvas.drawText(
+            ellipsize(data.artist.ifBlank { "Unknown Artist" }, artistPaint, leftMaxW),
+            caseX,
+            ty + 54f,
+            artistPaint
+        )
+
+        // Vertical Swiss Rail Divider
+        val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = hairline }
+        canvas.drawRect(splitX, blockY - 18f, splitX + 2f, blockY + 214f, dividerPaint)
+
+        // Right Rail: Tightly stacked archival metadata
+        val rx = splitX + 36f
+        val rightMaxW = (caseX + caseW) - rx
+        val tracksVal = if (data.trackCount > 0) "${data.trackCount} in order" else "Full album"
+        val rows = listOf(
+            "EARNED" to formatCompletedDate(data.completedAtEpochMs),
+            "TRACKS" to tracksVal,
+            "RUNTIME" to formatSummaryDuration(data.totalListenedMs)
+        )
+        val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = tertiary
+            textSize = 18f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            letterSpacing = 0.14f
+            textAlign = Paint.Align.LEFT
+        }
+        val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink
+            textSize = 30f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            letterSpacing = -0.01f
+            textAlign = Paint.Align.LEFT
+        }
+        rows.forEachIndexed { idx, (k, v) ->
+            val ry = blockY + idx * 82f
+            canvas.drawText(k, rx, ry, lblPaint)
+            canvas.drawText(ellipsize(v, valPaint, rightMaxW), rx, ry + 36f, valPaint)
+        }
+    }
+
+    private fun wrapTwoLines(text: String, paint: Paint, maxWidth: Float): List<String> {
+        if (paint.measureText(text) <= maxWidth) return listOf(text)
+        val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.size <= 1) return listOf(ellipsize(text, paint, maxWidth))
+
+        val firstLine = StringBuilder()
+        var splitIndex = 0
+        for (i in words.indices) {
+            val candidate = if (firstLine.isEmpty()) words[i] else "$firstLine ${words[i]}"
+            if (paint.measureText(candidate) <= maxWidth) {
+                if (firstLine.isNotEmpty()) firstLine.append(' ')
+                firstLine.append(words[i])
+                splitIndex = i + 1
+            } else {
+                break
+            }
+        }
+        if (firstLine.isEmpty()) {
+            return listOf(ellipsize(text, paint, maxWidth))
+        }
+        val remaining = words.drop(splitIndex).joinToString(" ")
+        if (remaining.isEmpty()) return listOf(firstLine.toString())
+        return listOf(firstLine.toString(), ellipsize(remaining, paint, maxWidth))
     }
 
     private fun drawHingeKnuckle(canvas: Canvas, caseLeft: Float, trayW: Float, y: Float) {
@@ -526,119 +737,6 @@ object AlbumShareCardRenderer {
         }
     }
 
-    private fun drawExhibitionTypography(
-        canvas: Canvas,
-        caseRect: RectF,
-        data: AlbumShareCardData,
-        palette: StudioPalette,
-        isDark: Boolean
-    ) {
-        val centerX = WIDTH_PX / 2f
-        val textMaxW = caseRect.width() - 40f
-
-        val ink = if (isDark) Color.rgb(247, 247, 249) else Color.rgb(20, 21, 24)
-        val secondary = if (isDark) Color.argb(173, 247, 247, 249) else Color.argb(163, 20, 21, 24)
-        val tertiary = if (isDark) Color.argb(107, 247, 247, 249) else Color.argb(112, 20, 21, 24)
-        val accent = if (isDark) palette.accentDark else palette.accentLight
-        val hairline = if (isDark) Color.argb(36, 255, 255, 255) else Color.argb(33, 20, 21, 24)
-
-        // 1. Subtle eyebrow
-        var curY = caseRect.bottom + 146f
-        val eyebrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = accent
-            textSize = 22f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            letterSpacing = 0.25f
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText("COMPLETE LISTEN", centerX, curY, eyebrowPaint)
-
-        // 2. Dynamically sized tight-tracked display title
-        val albumTitle = data.album.ifBlank { "Untitled Album" }
-        val isLongTitle = albumTitle.length > 22
-        val titleSize = if (isLongTitle) 62f else 78f
-        val lineStep = if (isLongTitle) 72f else 86f
-        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = ink
-            textSize = titleSize
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            letterSpacing = if (isLongTitle) -0.025f else -0.032f
-            textAlign = Paint.Align.CENTER
-        }
-        val titleLines = wrapTwoLines(albumTitle, titlePaint, textMaxW)
-        curY += if (isLongTitle) 82f else 94f
-        titleLines.forEachIndexed { idx, line ->
-            canvas.drawText(line, centerX, curY, titlePaint)
-            if (idx < titleLines.lastIndex) {
-                curY += lineStep
-            }
-        }
-
-        // 3. Calm Artist subhead
-        curY += 56f
-        val artistPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = secondary
-            textSize = 37f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-            letterSpacing = 0.005f
-            textAlign = Paint.Align.CENTER
-        }
-        canvas.drawText(
-            ellipsize(data.artist.ifBlank { "Unknown Artist" }, artistPaint, textMaxW),
-            centerX,
-            curY,
-            artistPaint
-        )
-
-        // 4. Short quiet architectural hairline
-        val divY = max(curY + 84f, HEIGHT_PX - 348f)
-        val hairlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = hairline }
-        canvas.drawRect(centerX - 64f, divY, centerX + 64f, divY + 2f, hairlinePaint)
-
-        // 5. Borderless 3-column typographic provenance strip
-        val metaY = divY + 82f
-        val tracksText = if (data.trackCount > 0) {
-            if (data.trackCount == 1) "1 track" else "${data.trackCount} tracks"
-        } else {
-            "Full Album"
-        }
-        val columns = listOf(
-            formatCompletedDate(data.completedAtEpochMs) to "EARNED",
-            tracksText to "IN ORDER",
-            formatSummaryDuration(data.totalListenedMs) to "TIME SPENT"
-        )
-
-        val stripW = caseRect.width() - 24f
-        val stripLeft = centerX - stripW / 2f
-        val colW = stripW / columns.size
-
-        val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = ink
-            textSize = 33f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            letterSpacing = -0.012f
-            textAlign = Paint.Align.CENTER
-        }
-        val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = tertiary
-            textSize = 19f
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-            letterSpacing = 0.16f
-            textAlign = Paint.Align.CENTER
-        }
-
-        columns.forEachIndexed { idx, (value, label) ->
-            val colCenterX = stripLeft + colW * (idx + 0.5f)
-            val maxColW = colW - 24f
-            canvas.drawText(ellipsize(value, valPaint, maxColW), colCenterX, metaY, valPaint)
-            canvas.drawText(ellipsize(label, lblPaint, maxColW), colCenterX, metaY + 38f, lblPaint)
-            if (idx < columns.lastIndex) {
-                val tickX = stripLeft + colW * (idx + 1)
-                canvas.drawRect(tickX, metaY - 26f, tickX + 1.5f, metaY + 36f, hairlinePaint)
-            }
-        }
-    }
-
     private fun drawCenterCroppedBitmap(canvas: Canvas, bitmap: Bitmap, dest: RectF) {
         val bw = bitmap.width.toFloat().coerceAtLeast(1f)
         val bh = bitmap.height.toFloat().coerceAtLeast(1f)
@@ -654,31 +752,6 @@ object AlbumShareCardRenderer {
             (srcTop + srcH.toInt()).coerceAtMost(bitmap.height)
         )
         canvas.drawBitmap(bitmap, srcRect, dest, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-    }
-
-    private fun wrapTwoLines(text: String, paint: Paint, maxWidth: Float): List<String> {
-        if (paint.measureText(text) <= maxWidth) return listOf(text)
-        val words = text.split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (words.size <= 1) return listOf(ellipsize(text, paint, maxWidth))
-
-        val firstLine = StringBuilder()
-        var splitIndex = 0
-        for (i in words.indices) {
-            val candidate = if (firstLine.isEmpty()) words[i] else "$firstLine ${words[i]}"
-            if (paint.measureText(candidate) <= maxWidth) {
-                if (firstLine.isNotEmpty()) firstLine.append(' ')
-                firstLine.append(words[i])
-                splitIndex = i + 1
-            } else {
-                break
-            }
-        }
-        if (firstLine.isEmpty()) {
-            return listOf(ellipsize(text, paint, maxWidth))
-        }
-        val remaining = words.drop(splitIndex).joinToString(" ")
-        if (remaining.isEmpty()) return listOf(firstLine.toString())
-        return listOf(firstLine.toString(), ellipsize(remaining, paint, maxWidth))
     }
 
     private fun ellipsize(text: String, paint: Paint, maxWidth: Float): String {
