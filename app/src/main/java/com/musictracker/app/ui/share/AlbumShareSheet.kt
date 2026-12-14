@@ -136,6 +136,9 @@ private fun AlbumCompleteKeepsakeContent(
     val accessibility = LiquidGlassTheme.accessibility
     val coroutineScope = rememberCoroutineScope()
 
+    var selectedTone by remember(colors.isDark) {
+        mutableStateOf(if (colors.isDark) AlbumKeepsakeTone.DARK else AlbumKeepsakeTone.LIGHT)
+    }
     var renderedBitmap by remember(item) { mutableStateOf<Bitmap?>(null) }
     var isRendering by remember(item) { mutableStateOf(true) }
     var isExporting by remember { mutableStateOf(false) }
@@ -145,7 +148,7 @@ private fun AlbumCompleteKeepsakeContent(
         ShareCardExporter.isInstagramStoriesAvailable(context)
     }
 
-    LaunchedEffect(item) {
+    LaunchedEffect(item, selectedTone) {
         isRendering = true
         val bitmap = withContext(Dispatchers.Default) {
             val artworkBitmap = decodeAlbumArtwork(item)
@@ -160,6 +163,7 @@ private fun AlbumCompleteKeepsakeContent(
                     completedAtEpochMs = item.completedAtEpochMs ?: item.stat.lastPlayedEpochMs,
                     completionCount = item.completionCount.coerceAtLeast(1),
                     catalogNumber = item.catalogNumber,
+                    tone = selectedTone,
                     artwork = artworkBitmap
                 )
             )
@@ -266,6 +270,62 @@ private fun AlbumCompleteKeepsakeContent(
                         modifier = Modifier.size(28.dp),
                         strokeWidth = 2.5.dp,
                         color = colors.accentAmber
+                    )
+                }
+            }
+        }
+
+        // Compact Dark / Light studio tone switcher
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val haptic = rememberCollectoHaptic()
+            listOf(
+                AlbumKeepsakeTone.DARK to "Dark",
+                AlbumKeepsakeTone.LIGHT to "Light"
+            ).forEach { (tone, label) ->
+                val isSelected = selectedTone == tone
+                val pillInteraction = remember { MutableInteractionSource() }
+                val pillPressed by pillInteraction.collectIsPressedAsState()
+                val pillBg = if (isSelected) colors.accentBlue else colors.controlTrackFill
+                val pillFg = if (isSelected) colors.onProminent else colors.labelSecondary
+                val pillBorder = if (accessibility.highContrast) {
+                    colors.rimBorderHighContrast
+                } else if (isSelected) {
+                    colors.accentBlue
+                } else {
+                    colors.standardCardBorder
+                }
+                Box(
+                    modifier = Modifier
+                        .liquidBounce(pressed = pillPressed, shape = LiquidGlassShapes.Capsule)
+                        .clip(LiquidGlassShapes.Capsule)
+                        .background(pillBg)
+                        .border(
+                            width = if (accessibility.highContrast) LiquidGlassMetrics.RimWidthHighContrast else 0.75.dp,
+                            color = pillBorder,
+                            shape = LiquidGlassShapes.Capsule
+                        )
+                        .clickable(
+                            interactionSource = pillInteraction,
+                            indication = null
+                        ) {
+                            if (selectedTone != tone) {
+                                haptic(CollectoHapticKind.TICK)
+                                selectedTone = tone
+                            }
+                        }
+                        .padding(horizontal = 18.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                        ),
+                        color = pillFg
                     )
                 }
             }
