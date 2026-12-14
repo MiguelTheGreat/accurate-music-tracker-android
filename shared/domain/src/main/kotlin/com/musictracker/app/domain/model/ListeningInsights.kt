@@ -112,7 +112,7 @@ enum class MilestoneType(
     ),
     ALBUM_COMPLETION(
         title = "Album Purist",
-        description = "Listen to a full album front-to-back in track order",
+        description = "Listen to a full album in track order from start to finish",
         targetValue = 1L
     ),
     GENRE_EXPLORER(
@@ -251,6 +251,17 @@ enum class ArchetypeEmblemKind {
 /**
  * 18 grounded music-culture listening archetypes scored across 8 real behavioral dimensions.
  */
+/**
+ * Completion provenance for an album heard in full, in sequential track order.
+ */
+data class CompletedAlbumRecord(
+    val albumKey: String,
+    val firstCompletedAtEpochMs: Long,
+    val latestCompletedAtEpochMs: Long,
+    val completionCount: Int,
+    val catalogNumber: Int
+)
+
 enum class ListeningArchetype(
     val title: String,
     val tagline: String,
@@ -258,7 +269,7 @@ enum class ListeningArchetype(
 ) {
     ALBUM_PURIST(
         title = "Album Purist",
-        tagline = "Records heard front-to-back, the way they were sequenced.",
+        tagline = "Records heard in full, the way they were sequenced.",
         emblemKind = ArchetypeEmblemKind.CONCENTRIC_VINYL
     ),
     AFTER_HOURS_ARCHIVIST(

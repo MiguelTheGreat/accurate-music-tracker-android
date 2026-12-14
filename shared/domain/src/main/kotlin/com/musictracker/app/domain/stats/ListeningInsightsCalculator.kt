@@ -177,34 +177,29 @@ object ListeningInsightsCalculator {
     const val ALBUM_COMPLETION_WINDOW_MS: Long = 48L * 3_600_000L
 
     /**
-     * Detects full albums listened to front-to-back in sequential track order
-     * (`1 -> 2 -> ... -> N` where `N == albumTrackCount` and `N >= 2`) within
-     * [completionWindowMs] (default 48 hours from Track 1 to Track N).
-     *
-     * Rules:
-     * - Only non-skipped plays (`!wasSkipped`) are considered, ordered by `startedAtEpoch ASC`.
-     * - Requires non-blank `album`, `trackNumber >= 1`, and `albumTrackCount >= 2` (with
-     *   `trackNumber <= albumTrackCount`).
-     * - Groups tracks by `albumKey(effectiveArtist, album)` where `effectiveArtist` prefers
-     *   `albumArtist` when present, falling back to `artistKey` (so featured guests stay in
-     *   the same album).
-     * - Tracks each album's sequential progress independently so unrelated tracks from other
-     *   albums, replaying earlier tracks, or stray out-of-order radio plays do not reset an
-     *   active front-to-back run.
-     * - Shuffled, reversed, skipped, missing-track, or >48h-expired runs do not unlock.
+     * Detects full albums heard in sequential track order (`1 -> 2 -> ... -> N` where
+     * `N == albumTrackCount` and `N >= 2`) within [completionWindowMs] (default 48 hours
+     * from Track 1 to Track N), returning each album's true first completion timestamp,
+     * latest completion timestamp, repeat completion count, and chronological catalog number.
      */
-    fun findCompletedAlbumsInOrder(
+    fun findCompletedAlbumRecords(
         events: List<ListenEventInsightSample>,
         completionWindowMs: Long = ALBUM_COMPLETION_WINDOW_MS
-    ): Set<String> {
-        if (events.isEmpty()) return emptySet()
+    ): Map<String, com.musictracker.app.domain.model.CompletedAlbumRecord> {
+        if (events.isEmpty()) return emptyMap()
 
         val orderedNonSkipped = events
             .asSequence()
             .filter { !it.wasSkipped }
             .sortedBy { it.startedAtEpoch }
 
-        val completedAlbums = LinkedHashSet<String>()
+        data class MutableRecord(
+            val firstCompletedAtEpochMs: Long,
+            var latestCompletedAtEpochMs: Long,
+            var completionCount: Int
+        )
+
+        val recordsByKey = LinkedHashMap<String, MutableRecord>()
         val prefixStartByAlbum = HashMap<String, HashMap<Int, Long>>()
 
         for (event in orderedNonSkipped) {
@@ -223,7 +218,6 @@ object ListeningInsightsCalculator {
             val effectiveArtist = event.albumArtist?.trim()?.takeIf { it.isNotEmpty() }
                 ?: event.artistKey
             val key = albumKey(effectiveArtist, album)
-            if (key in completedAlbums) continue
 
             val prefixStarts = prefixStartByAlbum.getOrPut(key) { HashMap() }
             if (trackNumber == 1) {
@@ -238,7 +232,18 @@ object ListeningInsightsCalculator {
                             prefixStarts[trackNumber] = prevStart
                         }
                         if (trackNumber == albumTrackCount) {
-                            completedAlbums.add(key)
+                            val completedAt = event.startedAtEpoch + event.actualListenedMs.coerceAtLeast(0L)
+                            val existing = recordsByKey[key]
+                            if (existing == null) {
+                                recordsByKey[key] = MutableRecord(
+                                    firstCompletedAtEpochMs = completedAt,
+                                    latestCompletedAtEpochMs = completedAt,
+                                    completionCount = 1
+                                )
+                            } else {
+                                existing.latestCompletedAtEpochMs = maxOf(existing.latestCompletedAtEpochMs, completedAt)
+                                existing.completionCount += 1
+                            }
                             prefixStartByAlbum.remove(key)
                         }
                     }
@@ -246,8 +251,35 @@ object ListeningInsightsCalculator {
             }
         }
 
-        return completedAlbums
+        if (recordsByKey.isEmpty()) return emptyMap()
+
+        val sortedEntries = recordsByKey.entries.sortedWith(
+            compareBy<Map.Entry<String, MutableRecord>> { it.value.firstCompletedAtEpochMs }
+                .thenBy { it.key }
+        )
+
+        val result = LinkedHashMap<String, com.musictracker.app.domain.model.CompletedAlbumRecord>(sortedEntries.size)
+        sortedEntries.forEachIndexed { index, (key, rec) ->
+            result[key] = com.musictracker.app.domain.model.CompletedAlbumRecord(
+                albumKey = key,
+                firstCompletedAtEpochMs = rec.firstCompletedAtEpochMs,
+                latestCompletedAtEpochMs = rec.latestCompletedAtEpochMs,
+                completionCount = rec.completionCount,
+                catalogNumber = index + 1
+            )
+        }
+        return result
     }
+
+    /**
+     * Detects full albums heard in sequential track order (`1 -> 2 -> ... -> N` where
+     * `N == albumTrackCount` and `N >= 2`) within [completionWindowMs] (default 48 hours
+     * from Track 1 to Track N).
+     */
+    fun findCompletedAlbumsInOrder(
+        events: List<ListenEventInsightSample>,
+        completionWindowMs: Long = ALBUM_COMPLETION_WINDOW_MS
+    ): Set<String> = findCompletedAlbumRecords(events, completionWindowMs).keys
 
     /**
      * Evaluates all unlockable collector milestones across all-time listening history.

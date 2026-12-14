@@ -80,7 +80,7 @@ jobs:
         shell: pwsh
         run: |
           $commitCount = [int](git rev-list --count HEAD)
-          $msiVersion = "5.5.$commitCount"
+          $msiVersion = "6.0.$commitCount"
           Write-Host "Building Collecto PC Tauri v2 MSI with in-place upgrade version: $msiVersion"
 
           $tauriConfPath = "desktop-tauri/src-tauri/tauri.conf.json"

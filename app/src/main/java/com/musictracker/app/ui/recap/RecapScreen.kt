@@ -917,7 +917,7 @@ private fun LiveArchiveSpread(
                 "Longest Streak" to "${data.longestStreakDays} days",
                 "New Discoveries" to "${data.newTracksDiscovered} tracks",
                 "Attention Score" to "${data.attentionScorePercent}% full plays",
-                "Albums Completed" to "${data.completedAlbumsCount} front-to-back"
+                "Albums Completed" to "${data.completedAlbumsCount} in full"
             ).forEachIndexed { idx, (label, value) ->
                 val rowP = ((progress - 0.25f - idx * 0.08f) / 0.35f).coerceIn(0f, 1f)
                 Row(

@@ -76,7 +76,6 @@ object RecapSlideRenderer {
             strokeWidth = 2f
             color = ruleColor
         }
-        canvas.drawRect(frame, rulePaint)
 
         val left = frame.left + 44f
         val right = frame.right - 44f
@@ -459,7 +458,7 @@ object RecapSlideRenderer {
             "LONGEST STREAK" to "${data.longestStreakDays} days",
             "NEW DISCOVERIES" to "${data.newTracksDiscovered} tracks",
             "ATTENTION SCORE" to "${data.attentionScorePercent}% full plays",
-            "ALBUMS COMPLETED" to "${data.completedAlbumsCount} front-to-back"
+            "ALBUMS COMPLETED" to "${data.completedAlbumsCount} in full"
         )
         metrics.forEach { (label, value) ->
             if (y + 68f <= bounds.bottom) {

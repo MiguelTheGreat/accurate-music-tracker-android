@@ -118,6 +118,7 @@ fn run_smtc_loop(
             GlobalSystemMediaTransportControlsSession,
             Option<EventRegistrationToken>,
             Option<EventRegistrationToken>,
+            Option<EventRegistrationToken>,
         ),
     > = HashMap::new();
     let mut saved_hashes: HashSet<String> = HashSet::new();
@@ -208,10 +209,23 @@ fn run_smtc_loop(
             }
         }
 
-        // Poll active sessions
+        // Poll active sessions, deduplicating multiple sessions sharing the same session_id
+        // within a single poll pass (prefer Playing, then non-empty title).
         let mut seen_ids = HashSet::new();
         if let Ok(sessions) = manager.GetSessions() {
             let count = sessions.Size().unwrap_or(0);
+            let mut best_by_id: HashMap<
+                String,
+                (
+                    GlobalSystemMediaTransportControlsSession,
+                    String,
+                    windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties,
+                    PlaybackStatus,
+                    f32,
+                    String,
+                ),
+            > = HashMap::new();
+
             for i in 0..count {
                 let Ok(session) = sessions.GetAt(i) else {
                     continue;
@@ -227,8 +241,67 @@ fn run_smtc_loop(
                 seen_ids.insert(session_id.clone());
                 known_sessions.insert(session_id.clone(), aumid.clone());
 
-                // Subscribe to per-session MediaPropertiesChanged & PlaybackInfoChanged once per session_id
-                if !session_tokens.contains_key(&session_id) {
+                let (status, speed) = session
+                    .GetPlaybackInfo()
+                    .map(|info| {
+                        let st = info
+                            .PlaybackStatus()
+                            .map(map_status)
+                            .unwrap_or(PlaybackStatus::None);
+                        let sp = info
+                            .PlaybackRate()
+                            .and_then(|r| r.Value())
+                            .map(|v| v as f32)
+                            .unwrap_or(1.0);
+                        (st, sp)
+                    })
+                    .unwrap_or((PlaybackStatus::None, 1.0));
+
+                let Ok(props) = session
+                    .TryGetMediaPropertiesAsync()
+                    .and_then(|op| op.get())
+                else {
+                    continue;
+                };
+                let title = props.Title().map(|h| h.to_string()).unwrap_or_default();
+
+                let rank = |st: PlaybackStatus, t: &str| -> (u8, u8) {
+                    let playing_score = if st == PlaybackStatus::Playing { 1 } else { 0 };
+                    let title_score = if !t.trim().is_empty() { 1 } else { 0 };
+                    (playing_score, title_score)
+                };
+
+                let should_replace = match best_by_id.get(&session_id) {
+                    None => true,
+                    Some((_, _, _, existing_status, _, existing_title)) => {
+                        rank(status, &title) > rank(*existing_status, existing_title)
+                    }
+                };
+                if should_replace {
+                    best_by_id.insert(session_id, (session, aumid, props, status, speed, title));
+                }
+            }
+
+            for (session_id, (session, aumid, props, status, speed, title)) in best_by_id {
+                // Subscribe to per-session events, re-subscribing if WinRT recycled the COM session instance.
+                let needs_subscribe = match session_tokens.get(&session_id) {
+                    None => true,
+                    Some((stored_sess, _, _, _)) => stored_sess != &session,
+                };
+                if needs_subscribe {
+                    if let Some((old_sess, mp_tok, pi_tok, tl_tok)) =
+                        session_tokens.remove(&session_id)
+                    {
+                        if let Some(tok) = mp_tok {
+                            let _ = old_sess.RemoveMediaPropertiesChanged(tok);
+                        }
+                        if let Some(tok) = pi_tok {
+                            let _ = old_sess.RemovePlaybackInfoChanged(tok);
+                        }
+                        if let Some(tok) = tl_tok {
+                            let _ = old_sess.RemoveTimelinePropertiesChanged(tok);
+                        }
+                    }
                     let wake_mp = wake_tx.clone();
                     let mp_token = session
                         .MediaPropertiesChanged(&TypedEventHandler::new(move |_s, _a| {
@@ -243,16 +316,19 @@ fn run_smtc_loop(
                             Ok(())
                         }))
                         .ok();
-                    session_tokens.insert(session_id.clone(), (session.clone(), mp_token, pi_token));
+                    let wake_tl = wake_tx.clone();
+                    let tl_token = session
+                        .TimelinePropertiesChanged(&TypedEventHandler::new(move |_s, _a| {
+                            let _ = wake_tl.send(());
+                            Ok(())
+                        }))
+                        .ok();
+                    session_tokens.insert(
+                        session_id.clone(),
+                        (session.clone(), mp_token, pi_token, tl_token),
+                    );
                 }
 
-                let Ok(props) = session
-                    .TryGetMediaPropertiesAsync()
-                    .and_then(|op| op.get())
-                else {
-                    continue;
-                };
-                let title = props.Title().map(|h| h.to_string()).unwrap_or_default();
                 let artist = props.Artist().map(|h| h.to_string()).unwrap_or_default();
                 let album = props
                     .AlbumTitle()
@@ -284,7 +360,7 @@ fn run_smtc_loop(
                         }
                         let should_lookup = match site_cache.get(&cache_key) {
                             Some((Some(_), _)) => false,
-                            Some((None, ts)) => ts.elapsed() >= Duration::from_millis(1500),
+                            Some((None, ts)) => ts.elapsed() >= Duration::from_millis(500),
                             None => true,
                         };
                         let resolved = if should_lookup {
@@ -302,30 +378,33 @@ fn run_smtc_loop(
                         (None, None)
                     };
 
-                let (status, speed) = session
-                    .GetPlaybackInfo()
-                    .map(|info| {
-                        let st = info
-                            .PlaybackStatus()
-                            .map(map_status)
-                            .unwrap_or(PlaybackStatus::None);
-                        let sp = info
-                            .PlaybackRate()
-                            .and_then(|r| r.Value())
-                            .map(|v| v as f32)
-                            .unwrap_or(1.0);
-                        (st, sp)
-                    })
-                    .unwrap_or((PlaybackStatus::None, 1.0));
+                let now_ms = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0);
 
-                let (pos_ms, dur_ms) = session
+                // WinRT DateTime is 100ns ticks since 1601-01-01 UTC.
+                const WINRT_TO_UNIX_EPOCH_TICKS: i64 = 116_444_736_000_000_000;
+                let (pos_ms, dur_ms, last_pos_update_ms) = session
                     .GetTimelineProperties()
                     .map(|tl| {
                         let pos = tl.Position().map(|d| d.Duration / 10_000).unwrap_or(0);
                         let end = tl.EndTime().map(|d| d.Duration / 10_000).unwrap_or(0);
-                        (pos.max(0), end.max(0))
+                        let upd = tl
+                            .LastUpdatedTime()
+                            .ok()
+                            .map(|dt| {
+                                if dt.UniversalTime <= WINRT_TO_UNIX_EPOCH_TICKS {
+                                    0
+                                } else {
+                                    ((dt.UniversalTime - WINRT_TO_UNIX_EPOCH_TICKS) / 10_000)
+                                        .clamp(0, now_ms)
+                                }
+                            })
+                            .unwrap_or(0);
+                        (pos.max(0), end.max(0), upd)
                     })
-                    .unwrap_or((0, 0));
+                    .unwrap_or((0, 0, 0));
 
                 let cached_thumb = thumb_cache.get(&session_id).and_then(
                     |(ct, ca, calb, chash, cpath)| {
@@ -384,11 +463,6 @@ fn run_smtc_loop(
                     (None, None)
                 };
 
-                let now_ms = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_millis() as i64)
-                    .unwrap_or(0);
-
                 let snap = SessionSnapshot {
                     session_id: session_id.clone(),
                     aumid,
@@ -404,7 +478,7 @@ fn run_smtc_loop(
                     playback_speed: speed,
                     thumbnail_hash,
                     artwork_path,
-                    last_position_update_ms: now_ms,
+                    last_position_update_ms: last_pos_update_ms,
                     playback_type,
                     browser_site_domain,
                     browser_site_name,
@@ -426,12 +500,15 @@ fn run_smtc_loop(
             known_sessions.remove(&id);
             thumb_cache.remove(&id);
             last_seen_thumb_by_session.remove(&id);
-            if let Some((sess, mp_tok, pi_tok)) = session_tokens.remove(&id) {
+            if let Some((sess, mp_tok, pi_tok, tl_tok)) = session_tokens.remove(&id) {
                 if let Some(tok) = mp_tok {
                     let _ = sess.RemoveMediaPropertiesChanged(tok);
                 }
                 if let Some(tok) = pi_tok {
                     let _ = sess.RemovePlaybackInfoChanged(tok);
+                }
+                if let Some(tok) = tl_tok {
+                    let _ = sess.RemoveTimelinePropertiesChanged(tok);
                 }
             }
             dedup.remove_session(&id);

@@ -62,7 +62,10 @@ import java.io.File
 data class RecentAlbumItem(
     val stat: RecentAlbumStat,
     val completedInOrder: Boolean,
-    val artworkFile: File? = null
+    val artworkFile: File? = null,
+    val completedAtEpochMs: Long? = null,
+    val completionCount: Int = 0,
+    val catalogNumber: Int? = null
 )
 
 @Composable
@@ -356,12 +359,12 @@ private fun EarnedFrontToBackSeal(
     ) {
         Icon(
             imageVector = Icons.Rounded.Verified,
-            contentDescription = "Front-to-Back complete",
+            contentDescription = "Heard in full",
             tint = colors.accentAmber,
             modifier = Modifier.size(12.dp)
         )
         Text(
-            text = "Front-to-Back",
+            text = "In Full",
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
             color = Color.White,
             maxLines = 1

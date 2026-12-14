@@ -170,7 +170,7 @@ object ListeningPersonalityEngine {
                 .coerceAtMost(1.25f)
             val proof = if (completedAlbumsCount >= 1) {
                 val label = if (completedAlbumsCount == 1) "1 album" else "$completedAlbumsCount albums"
-                "Completed $label front-to-back in track order"
+                "Heard $label in full, in track order"
             } else {
                 "Explored 4+ tracks across $multiTrackAlbumsCount different albums"
             }

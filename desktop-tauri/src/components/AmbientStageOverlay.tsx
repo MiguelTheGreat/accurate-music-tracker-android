@@ -34,18 +34,42 @@ export const AmbientStageOverlay: React.FC<AmbientStageOverlayProps> = ({
 }) => {
   const [controlsVisible, setControlsVisible] = useState(true);
   const idleTimerRef = useRef<number | null>(null);
+  const enteredFullscreenRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
+  // Effect 1: Enter/exit native fullscreen strictly once per open/close transition
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    if (open) {
+      if (!enteredFullscreenRef.current) {
+        enteredFullscreenRef.current = true;
+        getCurrentWindow().setFullscreen(true).catch(() => {});
+      }
+    } else if (enteredFullscreenRef.current) {
+      enteredFullscreenRef.current = false;
+      getCurrentWindow().setFullscreen(false).catch(() => {});
+    }
+  }, [open]);
+
+  // Ensure fullscreen is exited if the component unmounts while open
+  useEffect(() => {
+    return () => {
+      if (enteredFullscreenRef.current && isTauriRuntime()) {
+        enteredFullscreenRef.current = false;
+        getCurrentWindow().setFullscreen(false).catch(() => {});
+      }
+    };
+  }, []);
+
+  // Effect 2: Stage keyboard shortcuts (Escape & Space; F11 is handled globally in App.tsx)
   useEffect(() => {
     if (!open) return;
 
-    if (isTauriRuntime()) {
-      getCurrentWindow().setFullscreen(true).catch(() => {});
-    }
-
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" || e.key === "F11") {
+      if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
       } else if (e.key === " ") {
         e.preventDefault();
         togglePlayPause().catch(() => {});
@@ -55,11 +79,8 @@ export const AmbientStageOverlay: React.FC<AmbientStageOverlayProps> = ({
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
-      if (isTauriRuntime()) {
-        getCurrentWindow().setFullscreen(false).catch(() => {});
-      }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   const bumpControls = () => {
     setControlsVisible(true);

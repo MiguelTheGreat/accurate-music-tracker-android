@@ -109,6 +109,8 @@ fun StatsRoute(
     var showShareActionSheet by remember { mutableStateOf(false) }
     var showBlendSheet by remember { mutableStateOf(false) }
     var showTrophyCabinet by remember { mutableStateOf(false) }
+    var showKeepsakesVault by remember { mutableStateOf(false) }
+    var selectedKeepsake by remember { mutableStateOf<com.musictracker.app.ui.screens.home.RecentAlbumItem?>(null) }
     var showRecap by remember { mutableStateOf(false) }
     var showActivityCalendar by remember { mutableStateOf(false) }
     var pendingBlendCode by remember { mutableStateOf<String?>(null) }
@@ -174,6 +176,8 @@ fun StatsRoute(
         onArtistClick = viewModel::openArtistDetail,
         onShareClick = { showShareActionSheet = true },
         onOpenListeningLab = onOpenListeningLab,
+        onOpenKeepsakes = { showKeepsakesVault = true },
+        onOpenKeepsakeItem = { selectedKeepsake = it },
         albumArtworkResolver = viewModel::getCachedAlbumArtworkFile,
         onViewAllBadges = { showTrophyCabinet = true },
         onOpenCalendar = { showActivityCalendar = true },
@@ -223,6 +227,26 @@ fun StatsRoute(
             milestones = uiState.insights.milestones,
             secretTrophies = mergedSecretTrophies,
             onDismiss = { showTrophyCabinet = false }
+        )
+    }
+
+    if (showKeepsakesVault) {
+        KeepsakesVaultSheet(
+            completedAlbums = uiState.completedAlbums,
+            onSelectAlbum = { item ->
+                showKeepsakesVault = false
+                selectedKeepsake = item
+            },
+            onDismiss = { showKeepsakesVault = false }
+        )
+    }
+
+    val activeKeepsake = selectedKeepsake
+    if (activeKeepsake != null) {
+        com.musictracker.app.ui.share.AlbumShareSheet(
+            item = activeKeepsake,
+            onDismiss = { selectedKeepsake = null },
+            onRefreshAlbumMetadata = viewModel::refreshAlbumMetadata
         )
     }
 
@@ -432,6 +456,8 @@ fun StatsScreenContent(
     onArtistClick: (TopArtistStat) -> Unit = {},
     onShareClick: () -> Unit = {},
     onOpenListeningLab: () -> Unit = {},
+    onOpenKeepsakes: () -> Unit = {},
+    onOpenKeepsakeItem: (com.musictracker.app.ui.screens.home.RecentAlbumItem) -> Unit = {},
     albumArtworkResolver: (artist: String, album: String) -> File? = { _, _ -> null },
     onViewAllBadges: () -> Unit = {},
     onOpenCalendar: () -> Unit = {}
@@ -625,44 +651,98 @@ fun StatsScreenContent(
                         val resolvedFile = remember(activeStatsAlbum.artist, activeStatsAlbum.album, albumArtworkResolver) {
                             runCatching { albumArtworkResolver(activeStatsAlbum.artist, activeStatsAlbum.album) }.getOrNull()
                         }
+                        val matchedKeepsake = remember(albumKey, uiState.completedAlbums) {
+                            uiState.completedAlbums.firstOrNull {
+                                com.musictracker.app.domain.stats.ListeningInsightsCalculator.albumKey(
+                                    it.stat.artist,
+                                    it.stat.album
+                                ) == albumKey
+                            }
+                        }
                         StatsAlbumDetailSheet(
                             album = activeStatsAlbum,
                             completedInOrder = isCompletedInOrder,
                             artworkFile = resolvedFile,
-                            onDismiss = { selectedStatsAlbum = null }
+                            onDismiss = { selectedStatsAlbum = null },
+                            onOpenKeepsake = matchedKeepsake?.let { item ->
+                                {
+                                    selectedStatsAlbum = null
+                                    onOpenKeepsakeItem(item)
+                                }
+                            }
                         )
                     }
                 }
             }
 
             item(key = "stats_listening_lab_entry") {
-                val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                val pressed by interactionSource.collectIsPressedAsState()
-                com.musictracker.app.ui.components.glass.LiquidGlassSurface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .liquidBounce(pressed = pressed, shape = LiquidGlassShapes.Capsule)
-                        .touchPointIllumination(shape = LiquidGlassShapes.Capsule)
-                        .clip(LiquidGlassShapes.Capsule)
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            onClick = onOpenListeningLab
-                        ),
-                    variant = LiquidGlassVariant.Regular,
-                    shape = LiquidGlassShapes.Capsule,
-                    interactive = true,
-                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp)
+                val labInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val labPressed by labInteraction.collectIsPressedAsState()
+                val keepsakesInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val keepsakesPressed by keepsakesInteraction.collectIsPressedAsState()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
+                    com.musictracker.app.ui.components.glass.LiquidGlassSurface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .liquidBounce(pressed = labPressed, shape = LiquidGlassShapes.Capsule)
+                            .touchPointIllumination(shape = LiquidGlassShapes.Capsule)
+                            .clip(LiquidGlassShapes.Capsule)
+                            .clickable(
+                                interactionSource = labInteraction,
+                                indication = null,
+                                onClick = onOpenListeningLab
+                            ),
+                        variant = LiquidGlassVariant.Regular,
+                        shape = LiquidGlassShapes.Capsule,
+                        interactive = true,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
                     ) {
-                        Text(
-                            text = "Listening Lab",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.labelPrimary
-                        )
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Listening Lab",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.labelPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    com.musictracker.app.ui.components.glass.LiquidGlassSurface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .liquidBounce(pressed = keepsakesPressed, shape = LiquidGlassShapes.Capsule)
+                            .touchPointIllumination(shape = LiquidGlassShapes.Capsule)
+                            .clip(LiquidGlassShapes.Capsule)
+                            .clickable(
+                                interactionSource = keepsakesInteraction,
+                                indication = null,
+                                onClick = onOpenKeepsakes
+                            ),
+                        variant = LiquidGlassVariant.Regular,
+                        shape = LiquidGlassShapes.Capsule,
+                        interactive = true,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Keepsakes",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.labelPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

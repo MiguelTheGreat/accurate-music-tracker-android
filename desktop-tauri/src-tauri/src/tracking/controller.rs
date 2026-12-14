@@ -63,6 +63,7 @@ pub struct TrackingController {
     dismissed_aumids: Vec<String>,
     latest_raw_session_by_aumid: HashMap<String, SessionSnapshot>,
     last_site_name_by_aumid: HashMap<String, String>,
+    last_allowed_site_by_aumid: HashMap<String, (String, String)>,
     active_session_id: Option<String>,
 }
 
@@ -83,6 +84,7 @@ impl TrackingController {
             dismissed_aumids: Vec::new(),
             latest_raw_session_by_aumid: HashMap::new(),
             last_site_name_by_aumid: HashMap::new(),
+            last_allowed_site_by_aumid: HashMap::new(),
             active_session_id: None,
         }
     }
@@ -117,8 +119,35 @@ impl TrackingController {
         }
     }
 
-    pub fn on_session_updated(&mut self, event: SessionSnapshot) -> Vec<CompletedListenSession> {
+    pub fn on_session_updated(&mut self, mut event: SessionSnapshot) -> Vec<CompletedListenSession> {
         let aumid_key = event.aumid.trim().to_lowercase();
+        let explicit_site_resolved = event.browser_site_domain.is_some();
+
+        let matches_active_source = self
+            .state_machine
+            .now_tracking()
+            .map(|nt| nt.source_package.eq_ignore_ascii_case(&event.aumid))
+            .unwrap_or(false);
+
+        if BrowserMediaGuard::classify_source(&event.aumid).0 == MediaSourceCategory::Browser
+            && event.browser_site_domain.is_none()
+            && matches_active_source
+            && event.playback_status == PlaybackStatus::Playing
+        {
+            if let Some((saved_domain, saved_name)) =
+                self.last_allowed_site_by_aumid.get(&aumid_key).cloned()
+            {
+                if BrowserMediaGuard::passes_strict_browser_music_filter(
+                    &event.title,
+                    &event.artist,
+                    &event.album,
+                ) {
+                    event.browser_site_domain = Some(saved_domain);
+                    event.browser_site_name = Some(saved_name);
+                }
+            }
+        }
+
         if let Some(ref site_name) = event.browser_site_name {
             let trimmed = site_name.trim();
             if !trimmed.is_empty() {
@@ -127,7 +156,7 @@ impl TrackingController {
             }
         }
         self.latest_raw_session_by_aumid
-            .insert(aumid_key, event.clone());
+            .insert(aumid_key.clone(), event.clone());
 
         if self.is_paused {
             return Vec::new();
@@ -150,16 +179,14 @@ impl TrackingController {
         );
 
         if !decision.allowed {
+            if explicit_site_resolved {
+                self.last_allowed_site_by_aumid.remove(&aumid_key);
+            }
             if decision.suggest_allowlist {
                 self.record_suggestion(&event, decision.category, decision.friendly_name);
             }
             // Fix ghost playtime bug: if this source was previously being tracked,
             // immediately pause it so the previous song stops ticking.
-            let matches_active_source = self
-                .state_machine
-                .now_tracking()
-                .map(|nt| nt.source_package.eq_ignore_ascii_case(&event.aumid))
-                .unwrap_or(false);
             if matches_active_source {
                 let state = PlaybackStateSnapshot {
                     status: PlaybackStatus::Paused,
@@ -179,6 +206,17 @@ impl TrackingController {
                 return completed;
             }
             return Vec::new();
+        }
+
+        if decision.category == MediaSourceCategory::Browser {
+            if let Some(ref domain) = event.browser_site_domain {
+                let name = event
+                    .browser_site_name
+                    .clone()
+                    .unwrap_or_else(|| domain.clone());
+                self.last_allowed_site_by_aumid
+                    .insert(aumid_key, (domain.clone(), name));
+            }
         }
 
         // Multi-session priority guard: never let a paused/stopped/idle update from a
@@ -1051,5 +1089,74 @@ mod tests {
             assert!(!nt_later.is_playing);
             assert_eq!(nt_later.accumulated_ms, 10_000);
         }
+    }
+
+    #[test]
+    fn browser_auto_advance_preserves_allowed_site_while_non_music_blocks() {
+        let dir = TempDir::new().unwrap();
+        let db = Arc::new(
+            Database::open(dir.path().join("collecto.db"), dir.path().join("artwork")).unwrap(),
+        );
+        let prefs = Arc::new(PreferencesStore::load_or_create(dir.path().join("prefs.json")).unwrap());
+        let clock = Arc::new(FakeClock::new(10_000, 1_700_000_000_000));
+        let mut ctrl = TrackingController::new(clock.clone(), db, prefs);
+
+        ctrl.allow_browser_site("music.youtube.com");
+
+        // Song 1 starts on YouTube Music in Chrome
+        ctrl.on_session_updated(snap_site(
+            "chrome.exe",
+            "Bohemian Rhapsody",
+            "Queen",
+            PlaybackStatus::Playing,
+            0,
+            240_000,
+            clock.current_time_millis(),
+            Some("music.youtube.com"),
+            Some("YouTube Music"),
+        ));
+        assert_eq!(
+            ctrl.snapshot().now_tracking.unwrap().normalized_title,
+            "Bohemian Rhapsody"
+        );
+
+        clock.advance(180_000);
+
+        // Song 2 auto-advances in background tab -> browser_site_domain is None
+        let completed = ctrl.on_session_updated(snap_site(
+            "chrome.exe",
+            "Don't Stop Me Now",
+            "Queen",
+            PlaybackStatus::Playing,
+            0,
+            210_000,
+            clock.current_time_millis(),
+            None,
+            None,
+        ));
+        assert_eq!(completed.len(), 1, "Song 1 should be finalized on auto-advance");
+        let snap2 = ctrl.snapshot();
+        let nt2 = snap2.now_tracking.expect("Song 2 must be tracked");
+        assert!(nt2.is_playing);
+        assert_eq!(nt2.normalized_title, "Don't Stop Me Now");
+        assert_eq!(snap2.active_site_domain.as_deref(), Some("music.youtube.com"));
+
+        clock.advance(15_000);
+
+        // Now user switches to an explicit non-music site (youtube.com) -> must block and clear continuity
+        ctrl.on_session_updated(snap_site(
+            "chrome.exe",
+            "Tech Review Video",
+            "Tech Channel",
+            PlaybackStatus::Playing,
+            0,
+            600_000,
+            clock.current_time_millis(),
+            Some("youtube.com"),
+            Some("YouTube"),
+        ));
+        let nt3 = ctrl.snapshot().now_tracking.unwrap();
+        assert!(!nt3.is_playing, "explicit non-music site must pause active track");
+        assert_eq!(nt3.normalized_title, "Don't Stop Me Now");
     }
 }

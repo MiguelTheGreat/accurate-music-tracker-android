@@ -23,6 +23,7 @@ data class StatsUiState(
     val topArtists: List<TopArtistStat> = emptyList(),
     val topAlbums: List<TopAlbumStat> = emptyList(),
     val completedAlbumKeys: Set<String> = emptySet(),
+    val completedAlbums: List<com.musictracker.app.ui.screens.home.RecentAlbumItem> = emptyList(),
     val genres: List<GenreStat> = emptyList(),
     val blendTopTracks: List<TopTrackStat> = emptyList(),
     val blendTopArtists: List<TopArtistStat> = emptyList(),

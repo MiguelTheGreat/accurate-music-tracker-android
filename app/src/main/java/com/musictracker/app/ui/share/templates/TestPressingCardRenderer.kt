@@ -69,32 +69,143 @@ internal object TestPressingCardRenderer {
         canvas.restore()
 
         var y = box.top + 260f
-        val headline = when (data.mode) {
-            ShareCardMode.LISTENING_DNA -> data.dna?.personality?.title ?: "SOUND COLLECTOR"
-            ShareCardMode.TOP_ARTIST -> data.topArtists.firstOrNull()?.artist ?: "TOP ARTISTS"
-            else -> if (data.hideExactCounts) "ARCHIVAL COPY" else formatSummaryDuration(data.summary.totalListenedMs)
-        }
-        canvas.drawText(
-            ShareCardCanvasUtils.ellipsize(headline.uppercase(Locale.US), ShareCardCanvasUtils.textPaint(64f, ink, monoBold), right - left),
-            left,
-            y,
-            ShareCardCanvasUtils.textPaint(64f, ink, monoBold)
-        )
-        y += 52f
-        val rows = data.topTracks.take(5)
-        rows.forEachIndexed { idx, t ->
-            if (y + 52f < box.bottom - 120f) {
-                canvas.drawLine(left, y, right, y, Paint().apply { color = Color.argb(65, 22, 22, 24); strokeWidth = 1.5f })
+        val contentWidth = right - left
+        val featuredTrack = data.featuredTrack
+        val featuredArtist = data.featuredArtist
+
+        if (featuredTrack != null) {
+            canvas.drawText(
+                "SIDE A  ·  SINGLE CUT",
+                left,
+                y - 26f,
+                ShareCardCanvasUtils.textPaint(21f, muted, monoBold, letterSpacing = 0.1f)
+            )
+            val titlePaint = ShareCardCanvasUtils.fitTextPaint(
+                text = featuredTrack.title.uppercase(Locale.US),
+                baseSize = 58f,
+                minSize = 34f,
+                maxWidth = contentWidth,
+                color = ink,
+                typeface = monoBold
+            )
+            y += 32f
+            canvas.drawText(
+                ShareCardCanvasUtils.ellipsize(featuredTrack.title.uppercase(Locale.US), titlePaint, contentWidth),
+                left,
+                y,
+                titlePaint
+            )
+            y += 54f
+            canvas.drawText(
+                ShareCardCanvasUtils.ellipsize(featuredTrack.artist.uppercase(Locale.US), ShareCardCanvasUtils.textPaint(30f, muted, monoBold), contentWidth),
+                left,
+                y,
+                ShareCardCanvasUtils.textPaint(30f, muted, monoBold)
+            )
+            if (featuredTrack.album.isNotBlank()) {
+                y += 44f
                 canvas.drawText(
-                    ShareCardCanvasUtils.ellipsize("0${idx + 1}  ${t.title} / ${t.artist}", ShareCardCanvasUtils.textPaint(25f, ink, monoReg), right - left - 130f),
+                    ShareCardCanvasUtils.ellipsize("ALBUM: ${featuredTrack.album.uppercase(Locale.US)}", ShareCardCanvasUtils.textPaint(23f, muted, monoReg), contentWidth),
                     left,
-                    y + 42f,
-                    ShareCardCanvasUtils.textPaint(25f, ink, monoReg)
+                    y,
+                    ShareCardCanvasUtils.textPaint(23f, muted, monoReg)
                 )
-                if (!data.hideExactCounts) {
-                    canvas.drawText(formatSummaryDuration(t.totalListenedMs), right, y + 42f, ShareCardCanvasUtils.textPaint(23f, muted, monoBold, Paint.Align.RIGHT))
+            }
+            y += 56f
+            canvas.drawLine(left, y, right, y, Paint().apply { color = Color.argb(65, 22, 22, 24); strokeWidth = 1.5f })
+            if (!data.hideExactCounts && y + 60f < box.bottom - 120f) {
+                y += 52f
+                val playsLabel = if (featuredTrack.playCount == 1) "1 PLAY" else "${featuredTrack.playCount} PLAYS"
+                canvas.drawText(
+                    "RUNTIME: ${formatSummaryDuration(featuredTrack.totalListenedMs).uppercase(Locale.US)}",
+                    left,
+                    y,
+                    ShareCardCanvasUtils.textPaint(26f, ink, monoBold)
+                )
+                canvas.drawText(
+                    playsLabel,
+                    right,
+                    y,
+                    ShareCardCanvasUtils.textPaint(26f, stampRed, monoBold, Paint.Align.RIGHT)
+                )
+            }
+        } else if (featuredArtist != null) {
+            canvas.drawText(
+                "ARTIST PRESSING SHEET",
+                left,
+                y - 26f,
+                ShareCardCanvasUtils.textPaint(21f, muted, monoBold, letterSpacing = 0.1f)
+            )
+            val artistPaint = ShareCardCanvasUtils.fitTextPaint(
+                text = featuredArtist.artist.uppercase(Locale.US),
+                baseSize = 60f,
+                minSize = 34f,
+                maxWidth = contentWidth,
+                color = ink,
+                typeface = monoBold
+            )
+            y += 32f
+            canvas.drawText(
+                ShareCardCanvasUtils.ellipsize(featuredArtist.artist.uppercase(Locale.US), artistPaint, contentWidth),
+                left,
+                y,
+                artistPaint
+            )
+            if (!data.hideExactCounts) {
+                y += 48f
+                val playsLabel = if (featuredArtist.playCount == 1) "1 PLAY" else "${featuredArtist.playCount} PLAYS"
+                canvas.drawText(
+                    "${formatSummaryDuration(featuredArtist.totalListenedMs).uppercase(Locale.US)}  ·  $playsLabel",
+                    left,
+                    y,
+                    ShareCardCanvasUtils.textPaint(24f, stampRed, monoBold)
+                )
+            }
+            y += 48f
+            val artistTracks = data.topTracks.take(5)
+            artistTracks.forEachIndexed { idx, t ->
+                if (y + 52f < box.bottom - 120f) {
+                    canvas.drawLine(left, y, right, y, Paint().apply { color = Color.argb(65, 22, 22, 24); strokeWidth = 1.5f })
+                    canvas.drawText(
+                        ShareCardCanvasUtils.ellipsize("0${idx + 1}  ${t.title}", ShareCardCanvasUtils.textPaint(25f, ink, monoReg), contentWidth - 130f),
+                        left,
+                        y + 42f,
+                        ShareCardCanvasUtils.textPaint(25f, ink, monoReg)
+                    )
+                    if (!data.hideExactCounts) {
+                        canvas.drawText(formatSummaryDuration(t.totalListenedMs), right, y + 42f, ShareCardCanvasUtils.textPaint(23f, muted, monoBold, Paint.Align.RIGHT))
+                    }
+                    y += 66f
                 }
-                y += 66f
+            }
+        } else {
+            val headline = when (data.mode) {
+                ShareCardMode.LISTENING_DNA -> data.dna?.personality?.title ?: "SOUND COLLECTOR"
+                ShareCardMode.TOP_ARTIST -> data.topArtists.firstOrNull()?.artist ?: "TOP ARTISTS"
+                else -> if (data.hideExactCounts) "ARCHIVAL COPY" else formatSummaryDuration(data.summary.totalListenedMs)
+            }
+            canvas.drawText(
+                ShareCardCanvasUtils.ellipsize(headline.uppercase(Locale.US), ShareCardCanvasUtils.textPaint(64f, ink, monoBold), contentWidth),
+                left,
+                y,
+                ShareCardCanvasUtils.textPaint(64f, ink, monoBold)
+            )
+            y += 52f
+            val rows = data.topTracks.take(5)
+            rows.forEachIndexed { idx, t ->
+                if (y + 52f < box.bottom - 120f) {
+                    canvas.drawLine(left, y, right, y, Paint().apply { color = Color.argb(65, 22, 22, 24); strokeWidth = 1.5f })
+                    canvas.drawText(
+                        ShareCardCanvasUtils.ellipsize("0${idx + 1}  ${t.title} / ${t.artist}", ShareCardCanvasUtils.textPaint(25f, ink, monoReg), contentWidth - 130f),
+                        left,
+                        y + 42f,
+                        ShareCardCanvasUtils.textPaint(25f, ink, monoReg)
+                    )
+                    if (!data.hideExactCounts) {
+                        canvas.drawText(formatSummaryDuration(t.totalListenedMs), right, y + 42f, ShareCardCanvasUtils.textPaint(23f, muted, monoBold, Paint.Align.RIGHT))
+                    }
+                    y += 66f
+                }
             }
         }
 

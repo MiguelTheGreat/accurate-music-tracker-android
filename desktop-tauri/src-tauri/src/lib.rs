@@ -238,6 +238,7 @@ pub fn run() {
             let handle_tracker = handle.clone();
             std::thread::spawn(move || {
                 let mut next_tick = std::time::Instant::now() + Duration::from_secs(1);
+                let mut playing_sync_ticks: u8 = 0;
                 loop {
                     let wait = next_tick.saturating_duration_since(std::time::Instant::now());
                     match event_rx.recv_timeout(wait) {
@@ -286,7 +287,7 @@ pub fn run() {
                     let now = std::time::Instant::now();
                     if now >= next_tick {
                         next_tick = now + Duration::from_secs(1);
-                        let (state_changed, completed) = {
+                        let (state_changed, is_playing, completed) = {
                             let mut guard = core_tracker.tracking.lock().unwrap();
                             let before = guard.snapshot().now_tracking.map(|n| {
                                 (
@@ -297,7 +298,10 @@ pub fn run() {
                                 )
                             });
                             let completed = guard.on_tick();
-                            let after = guard.snapshot().now_tracking.map(|n| {
+                            let after_nt = guard.snapshot().now_tracking;
+                            let is_playing =
+                                after_nt.as_ref().map(|n| n.is_playing).unwrap_or(false);
+                            let after = after_nt.map(|n| {
                                 (
                                     n.is_debouncing,
                                     n.is_playing,
@@ -305,12 +309,21 @@ pub fn run() {
                                     n.normalized_artist,
                                 )
                             });
-                            (before != after, completed)
+                            (before != after, is_playing, completed)
                         };
+                        if is_playing {
+                            playing_sync_ticks = playing_sync_ticks.saturating_add(1);
+                        } else {
+                            playing_sync_ticks = 0;
+                        }
                         if state_changed || !completed.is_empty() {
+                            playing_sync_ticks = 0;
                             refresh_tray_tooltip(&handle_tracker, &core_tracker);
                             emit_tracking_state(&handle_tracker, &core_tracker);
                             publish_live_presence(&core_tracker);
+                        } else if is_playing && playing_sync_ticks >= 5 {
+                            playing_sync_ticks = 0;
+                            emit_tracking_state(&handle_tracker, &core_tracker);
                         }
                         if !completed.is_empty() {
                             emit_library_updated(&handle_tracker);

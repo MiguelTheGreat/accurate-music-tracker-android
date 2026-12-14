@@ -236,7 +236,8 @@ class MediaSessionCoordinator(
     private data class AttachedEntry(
         val controller: TrackedMediaController,
         var cachedMetadata: MediaMetadataSnapshot?,
-        var cachedState: PlaybackStateSnapshot?
+        var cachedState: PlaybackStateSnapshot?,
+        var pausedSinceElapsedMs: Long? = null
     )
 
     private data class WidgetTrackingSignature(
@@ -432,13 +433,36 @@ class MediaSessionCoordinator(
         )
     }
 
+    private fun PlaybackStatus.isPausedWidgetStatus(): Boolean =
+        this == PlaybackStatus.PAUSED ||
+            this == PlaybackStatus.BUFFERING ||
+            this == PlaybackStatus.CONNECTING
+
+    private fun AttachedEntry.updateCachedState(newState: PlaybackStateSnapshot?) {
+        cachedState = newState
+        val status = newState?.status
+        pausedSinceElapsedMs = when {
+            status == PlaybackStatus.PLAYING -> null
+            status != null && status.isPausedWidgetStatus() -> pausedSinceElapsedMs ?: clock.elapsedRealtimeMs()
+            else -> null
+        }
+    }
+
     private fun AttachedEntry.isPausedWidgetCandidate(): Boolean {
+        val liveState = runCatching { controller.currentPlaybackState }.getOrNull()
+        if (liveState != cachedState) {
+            updateCachedState(liveState)
+        }
         val status = cachedState?.status ?: return false
-        if (status != PlaybackStatus.PAUSED &&
-            status != PlaybackStatus.BUFFERING &&
-            status != PlaybackStatus.CONNECTING
-        ) {
+        if (!status.isPausedWidgetStatus()) {
             return false
+        }
+        val pausedSince = pausedSinceElapsedMs
+        if (pausedSince != null) {
+            val elapsedPausedMs = (clock.elapsedRealtimeMs() - pausedSince).coerceAtLeast(0L)
+            if (elapsedPausedMs >= PAUSED_WIDGET_STALENESS_MS) {
+                return false
+            }
         }
         val meta = cachedMetadata ?: return false
         return meta.title.isNotBlank() && !AdAndPlaceholderFilter.isAdOrPlaceholder(meta)
@@ -493,7 +517,7 @@ class MediaSessionCoordinator(
                 val liveState = focusedEntry.controller.currentPlaybackState
                 val liveMetadata = focusedEntry.controller.currentMetadata
                 if (liveState == null) {
-                    focusedEntry.cachedState = null
+                    focusedEntry.updateCachedState(null)
                     focusedTokenId = null
                     emitted += playSessionEngine.onSessionEnded(focusedEntry.controller.packageName)
                     selectFallbackFocusLocked(emitted)
@@ -512,7 +536,7 @@ class MediaSessionCoordinator(
                     changed = true
                 }
                 if (liveState != focusedEntry.cachedState) {
-                    focusedEntry.cachedState = liveState
+                    focusedEntry.updateCachedState(liveState)
                     emitted += playSessionEngine.onPlaybackEvent(
                         PlaybackEvent.StateChanged(
                             sourcePackage = focusedEntry.controller.packageName,
@@ -541,7 +565,7 @@ class MediaSessionCoordinator(
                 if (stateDiverged || metadataDiverged) {
                     // Binder callback was likely throttled/dropped while idle (e.g. Samsung Cached App Freezer);
                     // refresh cached snapshots and re-register the callback so future updates arrive live.
-                    entry.cachedState = liveState
+                    entry.updateCachedState(liveState)
                     if (liveMetadata != null) {
                         entry.cachedMetadata = liveMetadata
                     }
@@ -592,7 +616,7 @@ class MediaSessionCoordinator(
                         }
                     }
                     if (liveState != existing.cachedState) {
-                        existing.cachedState = liveState
+                        existing.updateCachedState(liveState)
                         if (focusedTokenId == tokenId) {
                             if (liveState == null) {
                                 focusedTokenId = null
@@ -612,10 +636,16 @@ class MediaSessionCoordinator(
                     }
                     reordered[tokenId] = existing
                 } else {
+                    val initialState = controller.currentPlaybackState
                     val entry = AttachedEntry(
                         controller = controller,
                         cachedMetadata = controller.currentMetadata,
-                        cachedState = controller.currentPlaybackState
+                        cachedState = initialState,
+                        pausedSinceElapsedMs = if (initialState?.status?.isPausedWidgetStatus() == true) {
+                            clock.elapsedRealtimeMs()
+                        } else {
+                            null
+                        }
                     )
                     if (runCatching { controller.registerCallback(createListener(tokenId)) }.isSuccess) {
                         reordered[tokenId] = entry
@@ -724,7 +754,7 @@ class MediaSessionCoordinator(
             if (entry.cachedState == state && state.status != PlaybackStatus.PLAYING) {
                 return
             }
-            entry.cachedState = state
+            entry.updateCachedState(state)
             val results = mutableListOf<CompletedListenSession>()
             var engineTouched = false
 
@@ -912,7 +942,7 @@ class MediaSessionCoordinator(
                 val liveState = focusedEntry.controller.currentPlaybackState
                 val liveMetadata = focusedEntry.controller.currentMetadata
                 if (liveState == null) {
-                    focusedEntry.cachedState = null
+                    focusedEntry.updateCachedState(null)
                     focusedTokenId = null
                     results += playSessionEngine.onSessionEnded(focusedEntry.controller.packageName)
                     selectFallbackFocusLocked(results)
@@ -926,7 +956,7 @@ class MediaSessionCoordinator(
                             )
                         )
                     }
-                    focusedEntry.cachedState = liveState
+                    focusedEntry.updateCachedState(liveState)
                     results += playSessionEngine.onPlaybackEvent(
                         PlaybackEvent.StateChanged(
                             sourcePackage = focusedEntry.controller.packageName,
@@ -1006,6 +1036,7 @@ class MediaSessionCoordinator(
         private const val TAG = "MediaSessionCoordinator"
         const val DEFAULT_LIVENESS_CHECK_INTERVAL_MS = 60_000L
         const val MIN_LIVENESS_CHECK_INTERVAL_MS = 15_000L
+        const val PAUSED_WIDGET_STALENESS_MS = 2L * 3_600_000L
         private const val LIVENESS_TRACK_END_BUFFER_MS = 5_000L
     }
 }

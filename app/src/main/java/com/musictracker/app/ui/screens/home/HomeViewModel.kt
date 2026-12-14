@@ -82,13 +82,17 @@ class HomeViewModel(
         listeningRepository.observeRecentAlbums(limit = RECENT_ALBUMS_LIMIT),
         listeningRepository.observeAllListenEventTimestamps()
     ) { recentAlbums, allEvents ->
-        val completedAlbumKeys = ListeningInsightsCalculator.findCompletedAlbumsInOrder(allEvents)
+        val completedRecords = ListeningInsightsCalculator.findCompletedAlbumRecords(allEvents)
         recentAlbums.map { stat ->
             val albumKey = ListeningInsightsCalculator.albumKey(stat.artist, stat.album)
+            val record = completedRecords[albumKey]
             RecentAlbumItem(
                 stat = stat,
-                completedInOrder = albumKey in completedAlbumKeys,
-                artworkFile = null
+                completedInOrder = record != null,
+                artworkFile = null,
+                completedAtEpochMs = record?.firstCompletedAtEpochMs,
+                completionCount = record?.completionCount ?: 0,
+                catalogNumber = record?.catalogNumber
             )
         }
     }.onEach { albums ->

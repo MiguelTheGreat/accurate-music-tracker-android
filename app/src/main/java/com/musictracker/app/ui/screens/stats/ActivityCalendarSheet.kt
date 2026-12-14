@@ -544,7 +544,7 @@ fun ActivityCalendarSheet(
                                         color = colors.labelPrimary
                                     )
                                     Text(
-                                        text = if (hasDayActivity && dayTotal != null) {
+                                        text = if (dayTotal != null && dayTotal.playCount > 0) {
                                             "${formatSummaryDuration(dayTotal.totalListenedMs)} · ${dayTotal.playCount} plays"
                                         } else {
                                             "No listening logged on this day"

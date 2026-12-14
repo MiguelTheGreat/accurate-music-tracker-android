@@ -186,14 +186,15 @@ class StatsViewModel(
             )
         }
 
-        val albumsAndGenresFlow: Flow<Pair<List<TopAlbumStat>, List<GenreStat>>> = combine(
+        val albumsAndGenresFlow: Flow<Triple<List<TopAlbumStat>, List<GenreStat>, List<com.musictracker.app.domain.model.RecentAlbumStat>>> = combine(
             listeningRepository.observeTopAlbums(window.sinceEpochMs, limit = TOP_ALBUMS_LIMIT),
-            listeningRepository.observeGenreBreakdown(window.sinceEpochMs, limit = TOP_GENRES_LIMIT)
-        ) { albums, genres ->
-            albums to genres
+            listeningRepository.observeGenreBreakdown(window.sinceEpochMs, limit = TOP_GENRES_LIMIT),
+            listeningRepository.observeRecentAlbums(limit = 500)
+        ) { albums, genres, allRecentAlbums ->
+            Triple(albums, genres, allRecentAlbums)
         }
 
-        combine(currentCoreFlow, previousPeriodFlow, albumsAndGenresFlow) { core, prev, (topAlbums, genres) ->
+        combine(currentCoreFlow, previousPeriodFlow, albumsAndGenresFlow) { core, prev, (topAlbums, genres, allRecentAlbums) ->
             val topTracks = core.blendTopTracks.take(TOP_LIST_LIMIT)
             val topArtists = core.blendTopArtists.take(TOP_LIST_LIMIT)
             val insights = ListeningInsightsCalculator.computeAll(
@@ -250,8 +251,22 @@ class StatsViewModel(
                 }
             }
 
-            val completedAlbumKeys = ListeningInsightsCalculator
-                .findCompletedAlbumsInOrder(core.allEvents)
+            val completedRecords = ListeningInsightsCalculator
+                .findCompletedAlbumRecords(core.allEvents)
+            val completedAlbums = allRecentAlbums
+                .mapNotNull { stat ->
+                    val key = ListeningInsightsCalculator.albumKey(stat.artist, stat.album)
+                    val record = completedRecords[key] ?: return@mapNotNull null
+                    com.musictracker.app.ui.screens.home.RecentAlbumItem(
+                        stat = stat,
+                        completedInOrder = true,
+                        artworkFile = null,
+                        completedAtEpochMs = record.firstCompletedAtEpochMs,
+                        completionCount = record.completionCount,
+                        catalogNumber = record.catalogNumber
+                    )
+                }
+                .sortedByDescending { it.completedAtEpochMs ?: it.stat.lastPlayedEpochMs }
 
             StatsUiState(
                 selectedTimeframe = window.timeframe,
@@ -260,7 +275,8 @@ class StatsViewModel(
                 topTracks = topTracks,
                 topArtists = topArtists,
                 topAlbums = topAlbums,
-                completedAlbumKeys = completedAlbumKeys,
+                completedAlbumKeys = completedRecords.keys,
+                completedAlbums = completedAlbums,
                 genres = genres,
                 blendTopTracks = core.blendTopTracks,
                 blendTopArtists = core.blendTopArtists,
@@ -331,7 +347,12 @@ class StatsViewModel(
                     }
                 }
             }
+            val resolvedCompletedAlbums = state.completedAlbums.map { item ->
+                val albumDedupKey = MusicMetadataNormalizer.buildDedupKey(item.stat.artist, item.stat.album)
+                item.copy(artworkFile = repo.getCachedTrackArtworkFile(albumDedupKey))
+            }
             state.copy(
+                completedAlbums = resolvedCompletedAlbums,
                 artistArtworkPaths = artistPaths,
                 trackArtworkPaths = trackPaths
             )
@@ -343,6 +364,17 @@ class StatsViewModel(
             started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = StatsUiState(isLoading = true)
         )
+
+    suspend fun refreshAlbumMetadata(
+        artist: String,
+        album: String
+    ): com.musictracker.app.data.artwork.AlbumSyncResult? {
+        return artworkRepository?.syncAlbumTracklist(
+            artist = artist,
+            album = album,
+            forceRefresh = true
+        )
+    }
 
     private fun prefetchArtwork(
         topTracks: List<TopTrackStat>,

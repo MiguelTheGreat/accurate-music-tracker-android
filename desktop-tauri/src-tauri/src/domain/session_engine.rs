@@ -145,6 +145,7 @@ pub struct NowTrackingState {
     pub is_playing: bool,
     pub accumulated_ms: i64,
     pub effective_listened_ms: i64,
+    pub playback_position_ms: i64,
     pub segment_start_elapsed_ms: Option<i64>,
     pub is_debouncing: bool,
 }
@@ -226,6 +227,30 @@ impl ActiveSession {
     }
 
     fn to_now_tracking(&self, now_elapsed_ms: i64) -> NowTrackingState {
+        let effective_listened_ms = self.effective_listened_ms(now_elapsed_ms);
+        let playback_position_ms = if self.last_playing_position_ms > 0 {
+            let speed = if self.last_playback_speed.is_finite() && self.last_playback_speed > 0.0 {
+                self.last_playback_speed as f64
+            } else {
+                1.0
+            };
+            let delta = if self.segment_start_elapsed_ms.is_some() {
+                ((now_elapsed_ms - self.last_position_update_elapsed_ms).max(0) as f64 * speed)
+                    as i64
+            } else {
+                0
+            };
+            let projected = self.last_playing_position_ms + delta;
+            if self.duration_ms > 0 {
+                projected.clamp(0, self.duration_ms)
+            } else {
+                projected.max(0)
+            }
+        } else if self.duration_ms > 0 {
+            effective_listened_ms.clamp(0, self.duration_ms)
+        } else {
+            effective_listened_ms.max(0)
+        };
         NowTrackingState {
             source_package: self.source_package.clone(),
             raw_title: self.raw_title.clone(),
@@ -237,7 +262,8 @@ impl ActiveSession {
             artwork_uri: self.artwork_uri.clone(),
             is_playing: self.segment_start_elapsed_ms.is_some(),
             accumulated_ms: self.accumulated_ms,
-            effective_listened_ms: self.effective_listened_ms(now_elapsed_ms),
+            effective_listened_ms,
+            playback_position_ms,
             segment_start_elapsed_ms: self.segment_start_elapsed_ms,
             is_debouncing: self.phase == SessionPhase::Pending,
         }
@@ -311,8 +337,9 @@ impl PlaySessionStateMachine {
                 metadata,
                 state,
             } => {
+                let mut skip_state_changed = false;
                 if let Some(meta) = metadata {
-                    self.handle_metadata(
+                    skip_state_changed = self.handle_metadata(
                         &source_package,
                         &meta,
                         state.as_ref(),
@@ -321,8 +348,10 @@ impl PlaySessionStateMachine {
                         &mut completed,
                     );
                 }
-                if let Some(st) = state {
-                    self.handle_state_changed(&source_package, &st, now_elapsed, now_epoch, &mut completed);
+                if !skip_state_changed {
+                    if let Some(st) = state {
+                        self.handle_state_changed(&source_package, &st, now_elapsed, now_epoch, &mut completed);
+                    }
                 }
             }
         }
@@ -366,7 +395,7 @@ impl PlaySessionStateMachine {
         now_elapsed: i64,
         now_epoch: i64,
         completed: &mut Vec<CompletedListenSession>,
-    ) {
+    ) -> bool {
         if AdAndPlaceholderFilter::is_ad_or_placeholder(
             &metadata.title,
             &metadata.artist,
@@ -380,7 +409,7 @@ impl PlaySessionStateMachine {
             if let Some(done) = self.finalize_current(now_elapsed, now_epoch, false) {
                 completed.push(done);
             }
-            return;
+            return false;
         }
 
         let norm = MusicMetadataNormalizer::normalize(&metadata.title, &metadata.artist);
@@ -412,25 +441,43 @@ impl PlaySessionStateMachine {
                 if metadata.artwork_uri.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false) {
                     cur.artwork_uri = metadata.artwork_uri.clone();
                 }
-                return;
+                return false;
             }
         }
 
         // Different track -> finalize current and start new Pending session
+        let was_switching_track = self.current.is_some();
         if let Some(done) = self.finalize_current(now_elapsed, now_epoch, false) {
             completed.push(done);
         }
 
-        let is_valid_playing = initial_state
+        let mut is_valid_playing = initial_state
             .map(|st| self.is_valid_attach_playing(st, metadata.duration_ms, now_elapsed))
             .unwrap_or(false);
 
-        let pos = initial_state.map(|s| s.position_ms).unwrap_or(0);
+        let mut pos = initial_state.map(|s| s.position_ms).unwrap_or(0);
         let speed = initial_state.map(|s| s.playback_speed).unwrap_or(1.0);
-        let upd = initial_state
+        let mut upd = initial_state
             .map(|s| s.last_position_update_time_ms)
             .filter(|&t| t != 0)
             .unwrap_or(now_elapsed);
+        let mut clamped_stale_pos = false;
+
+        if was_switching_track {
+            if let Some(st) = initial_state {
+                let speed_ok = st.playback_speed.is_finite() && st.playback_speed > 0.0;
+                if st.status == PlaybackStatus::Playing && speed_ok {
+                    let stale_carried_pos = !is_valid_playing
+                        || (metadata.duration_ms > 0 && pos >= metadata.duration_ms);
+                    if stale_carried_pos {
+                        is_valid_playing = true;
+                        pos = 0;
+                        upd = now_elapsed;
+                        clamped_stale_pos = true;
+                    }
+                }
+            }
+        }
 
         self.current = Some(ActiveSession {
             source_package: source_package.to_string(),
@@ -456,6 +503,7 @@ impl PlaySessionStateMachine {
             last_real_progress_elapsed_ms: now_elapsed,
             last_playback_speed: if speed.is_finite() && speed > 0.0 { speed } else { 1.0 },
         });
+        clamped_stale_pos
     }
 
     fn is_valid_attach_playing(
@@ -539,10 +587,10 @@ impl PlaySessionStateMachine {
             // Check stall guard
             if let Some(cur) = self.current.as_mut() {
                 if cur.segment_start_elapsed_ms.is_some()
-                    && state.last_position_update_time_ms != 0
+                    && state.position_ms > 0
+                    && cur.last_position_update_elapsed_ms > 0
                     && state.last_position_update_time_ms > cur.last_position_update_elapsed_ms
                     && state.position_ms == cur.last_playing_position_ms
-                    && cur.last_playing_position_ms >= 0
                     && (state.last_position_update_time_ms - cur.last_real_progress_elapsed_ms)
                         >= STALL_THRESHOLD_MS
                 {
@@ -1014,5 +1062,72 @@ mod tests {
         let nt = sm.now_tracking().expect("session must stay active while paused");
         assert!(!nt.is_playing);
         assert_eq!(nt.accumulated_ms, 120_000);
+    }
+
+    #[test]
+    fn track_switch_with_stale_high_position_clamps_to_zero_and_avoids_overrun() {
+        let clock = Arc::new(FakeClock::new(10_000, 1_700_000_000_000));
+        let mut sm = PlaySessionStateMachine::new(clock.clone());
+
+        // Track 1 plays for 200s
+        sm.on_playback_event(PlaybackEvent::SessionSnapshot {
+            source_package: "spotify".into(),
+            metadata: Some(meta("Long Song", "Artist A", 240_000)),
+            state: Some(playing(0, 10_000)),
+        });
+        clock.advance(200_000);
+
+        // Switch to Track 2 (120s) while SMTC still reports stale carried-over pos=240_000
+        let done = sm.on_playback_event(PlaybackEvent::SessionSnapshot {
+            source_package: "spotify".into(),
+            metadata: Some(meta("Short Song", "Artist B", 120_000)),
+            state: Some(playing(240_000, clock.elapsed_realtime_ms())),
+        });
+        assert_eq!(done.len(), 1);
+        let nt = sm.now_tracking().expect("new track must be active");
+        assert!(nt.is_playing, "new track with stale carried-over position must attach as playing");
+        assert_eq!(nt.playback_position_ms, 0);
+
+        // Advancing 30s and ticking must NOT trip overrun guard
+        clock.advance(30_000);
+        sm.on_playback_event(PlaybackEvent::Tick);
+        let nt_later = sm.now_tracking().unwrap();
+        assert!(nt_later.is_playing, "clamped new track must not trip overrun guard");
+        assert_eq!(nt_later.playback_position_ms, 30_000);
+    }
+
+    #[test]
+    fn static_zero_position_or_zero_update_time_never_trips_stall_guard() {
+        let clock = Arc::new(FakeClock::new(10_000, 1_700_000_000_000));
+        let mut sm = PlaySessionStateMachine::new(clock.clone());
+
+        // Player reports position_ms == 0 and last_position_update_time_ms == 0
+        sm.on_playback_event(PlaybackEvent::SessionSnapshot {
+            source_package: "browser".into(),
+            metadata: Some(meta("Stream Track", "Artist", 180_000)),
+            state: Some(playing(0, 0)),
+        });
+
+        // Advance 30s (> STALL_THRESHOLD_MS) with position still 0
+        clock.advance(30_000);
+        sm.on_playback_event(PlaybackEvent::StateChanged {
+            source_package: "browser".into(),
+            state: playing(0, clock.elapsed_realtime_ms()),
+        });
+        assert!(
+            sm.now_tracking().unwrap().is_playing,
+            "position_ms == 0 must not falsely trip stall guard"
+        );
+
+        // Advance another 30s with last_position_update_time_ms == 0
+        clock.advance(30_000);
+        sm.on_playback_event(PlaybackEvent::StateChanged {
+            source_package: "browser".into(),
+            state: playing(0, 0),
+        });
+        assert!(
+            sm.now_tracking().unwrap().is_playing,
+            "last_position_update_time_ms == 0 must not falsely trip stall guard"
+        );
     }
 }

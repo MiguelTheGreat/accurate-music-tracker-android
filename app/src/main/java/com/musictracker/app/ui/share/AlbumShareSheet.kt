@@ -157,7 +157,9 @@ private fun AlbumCompleteKeepsakeContent(
                     artist = item.stat.artist,
                     trackCount = trackCount,
                     totalListenedMs = item.stat.totalListenedMs,
-                    completedAtEpochMs = item.stat.lastPlayedEpochMs,
+                    completedAtEpochMs = item.completedAtEpochMs ?: item.stat.lastPlayedEpochMs,
+                    completionCount = item.completionCount.coerceAtLeast(1),
+                    catalogNumber = item.catalogNumber,
                     artwork = artworkBitmap
                 )
             )
@@ -195,15 +197,16 @@ private fun AlbumCompleteKeepsakeContent(
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "Front-to-Back Complete",
+                        text = "Album Keepsake",
                         style = MaterialTheme.typography.titleLarge,
                         color = colors.labelPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                val repeatSuffix = if (item.completionCount > 1) " · ×${item.completionCount}" else ""
                 Text(
-                    text = "${item.stat.album} · ${item.stat.artist}",
+                    text = "${item.stat.album} · ${item.stat.artist}$repeatSuffix",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.labelSecondary,
                     maxLines = 1,
@@ -615,7 +618,7 @@ private fun AlbumListeningJourneyContent(
                     color = colors.labelPrimary
                 )
                 Text(
-                    text = "Listen front-to-back to unlock the Album Complete keepsake.",
+                    text = "Listen to every track in order to unlock this album's Keepsake.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.labelSecondary
                 )

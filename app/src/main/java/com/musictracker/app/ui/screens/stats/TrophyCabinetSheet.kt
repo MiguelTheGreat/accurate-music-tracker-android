@@ -529,7 +529,7 @@ private fun TrophyBadgeRow(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 val detailCopy = if (milestone.type == MilestoneType.ALBUM_COMPLETION && !milestone.unlocked) {
-                    "Listen to a full album front-to-back in track order — a quiet reward for patience."
+                    "Listen to a full album in track order from start to finish — a quiet reward for patience."
                 } else {
                     milestone.type.description
                 }

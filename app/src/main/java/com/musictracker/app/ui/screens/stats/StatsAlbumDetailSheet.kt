@@ -76,7 +76,8 @@ fun StatsAlbumDetailSheet(
     album: TopAlbumStat,
     completedInOrder: Boolean,
     artworkFile: File?,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenKeepsake: (() -> Unit)? = null
 ) {
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
@@ -98,7 +99,7 @@ fun StatsAlbumDetailSheet(
     val completionPercent = (progressFraction * 100f).roundToInt()
 
     val statusText = when {
-        completedInOrder -> "Completed Front-to-Back"
+        completedInOrder -> "Complete Listen · Heard in Full"
         totalTracks != null && heardTracks >= totalTracks -> "All Tracks Heard (Shuffled)"
         else -> "Shuffled / In Progress"
     }
@@ -252,6 +253,41 @@ fun StatsAlbumDetailSheet(
                             text = statusText,
                             style = MaterialTheme.typography.labelMedium,
                             color = statusColor
+                        )
+                    }
+                }
+
+                if (completedInOrder && onOpenKeepsake != null) {
+                    val keepsakeInteraction = remember { MutableInteractionSource() }
+                    val keepsakePressed by keepsakeInteraction.collectIsPressedAsState()
+                    val keepsakeFg = if (colors.isDark) colors.accentAmber else colors.accentAmber
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .liquidBounce(pressed = keepsakePressed, shape = LiquidGlassShapes.Capsule)
+                            .colorTintedGlass(colors.accentAmber, LiquidGlassShapes.Capsule)
+                            .clickable(
+                                interactionSource = keepsakeInteraction,
+                                indication = null,
+                                onClick = {
+                                    haptic(CollectoHapticKind.POP)
+                                    onOpenKeepsake()
+                                }
+                            )
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = null,
+                            tint = keepsakeFg,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "View Keepsake",
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = keepsakeFg
                         )
                     }
                 }

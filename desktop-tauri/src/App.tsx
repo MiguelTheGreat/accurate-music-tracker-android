@@ -141,19 +141,22 @@ export const App: React.FC = () => {
   const [livePositionMs, setLivePositionMs] = useState<number>(0);
 
   useEffect(() => {
-    setLivePositionMs(snapshot.positionMs);
-  }, [snapshot.positionMs, snapshot.title, snapshot.artist, snapshot.status]);
+    const basePos = Math.max(0, snapshot.positionMs);
+    const durMs = Math.max(0, snapshot.durationMs);
+    setLivePositionMs(durMs > 0 ? Math.min(basePos, durMs) : basePos);
 
-  useEffect(() => {
-    if (snapshot.status !== "PLAYING") return;
+    if (snapshot.status !== "PLAYING" && snapshot.status !== "DETECTING") {
+      return;
+    }
+
+    const anchorWallMs = Date.now();
     const id = window.setInterval(() => {
-      setLivePositionMs((prev) => {
-        const next = prev + 1000;
-        return snapshot.durationMs > 0 ? Math.min(next, snapshot.durationMs) : next;
-      });
-    }, 1000);
+      const elapsed = Math.max(0, Date.now() - anchorWallMs);
+      const next = basePos + elapsed;
+      setLivePositionMs(durMs > 0 ? Math.min(next, durMs) : next);
+    }, 250);
     return () => window.clearInterval(id);
-  }, [snapshot.status, snapshot.durationMs]);
+  }, [snapshot.positionMs, snapshot.durationMs, snapshot.title, snapshot.artist, snapshot.status]);
 
   // Overlays & Modals
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -354,6 +357,10 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const handleCloseAmbientStage = useCallback(() => {
+    setAmbientStageOpen(false);
+  }, []);
+
   const motionLevel = prefs.motionLevel ?? "EXPRESSIVE";
 
   return (
@@ -483,7 +490,7 @@ export const App: React.FC = () => {
         livePositionMs={livePositionMs}
         stageStyle={prefs.stageStyle ?? "GALLERY"}
         motionLevel={motionLevel}
-        onClose={() => setAmbientStageOpen(false)}
+        onClose={handleCloseAmbientStage}
       />
 
       <BrowserSitePickerModal

@@ -485,6 +485,48 @@ class ListeningInsightsCalculatorTest {
     }
 
     @Test
+    fun findCompletedAlbumRecords_preservesFirstCompletionDate_countsRepeats_andAssignsCatalogNumbers() {
+        val day1 = epochAt(LocalDate.of(2026, 6, 10), 10, utc)
+        val day2 = epochAt(LocalDate.of(2026, 6, 12), 14, utc)
+        val day3 = epochAt(LocalDate.of(2026, 6, 15), 20, utc)
+
+        val events = listOf(
+            // Album A completed on day1 (tracks 1 -> 2 -> 3)
+            albumEvent(day1 + 0L, trackId = 1L, album = "Album A", trackNumber = 1, trackCount = 3),
+            albumEvent(day1 + 200_000L, trackId = 2L, album = "Album A", trackNumber = 2, trackCount = 3),
+            albumEvent(day1 + 400_000L, trackId = 3L, album = "Album A", trackNumber = 3, trackCount = 3),
+            // Immediate replay of track 3 must NOT double-count completionCount
+            albumEvent(day1 + 600_000L, trackId = 3L, album = "Album A", trackNumber = 3, trackCount = 3),
+
+            // Album B completed on day2 (tracks 1 -> 2)
+            albumEvent(day2 + 0L, trackId = 10L, album = "Album B", trackNumber = 1, trackCount = 2),
+            albumEvent(day2 + 200_000L, trackId = 11L, album = "Album B", trackNumber = 2, trackCount = 2),
+
+            // Random single track from Album A on day3 must NOT change firstCompletedAtEpochMs
+            albumEvent(day3 + 0L, trackId = 2L, album = "Album A", trackNumber = 2, trackCount = 3),
+
+            // Full second listen of Album A later on day3 -> completionCount becomes 2, first date stays day1!
+            albumEvent(day3 + 3_600_000L, trackId = 1L, album = "Album A", trackNumber = 1, trackCount = 3),
+            albumEvent(day3 + 3_800_000L, trackId = 2L, album = "Album A", trackNumber = 2, trackCount = 3),
+            albumEvent(day3 + 4_000_000L, trackId = 3L, album = "Album A", trackNumber = 3, trackCount = 3)
+        )
+
+        val records = ListeningInsightsCalculator.findCompletedAlbumRecords(events)
+        assertEquals(2, records.size)
+
+        val recA = records.getValue("daft punk::album a")
+        assertEquals(day1 + 400_000L + 180_000L, recA.firstCompletedAtEpochMs)
+        assertEquals(day3 + 4_000_000L + 180_000L, recA.latestCompletedAtEpochMs)
+        assertEquals(2, recA.completionCount)
+        assertEquals(1, recA.catalogNumber)
+
+        val recB = records.getValue("daft punk::album b")
+        assertEquals(day2 + 200_000L + 180_000L, recB.firstCompletedAtEpochMs)
+        assertEquals(1, recB.completionCount)
+        assertEquals(2, recB.catalogNumber)
+    }
+
+    @Test
     fun computeMilestones_genreExplorer_countsDistinctCaseInsensitiveNonBlankGenres() {
         val day = LocalDate.of(2026, 6, 15)
         val genres = listOf("Electronic", "electronic ", "Indie Rock", "Jazz", "Hip-Hop", "  ", null, "Ambient")

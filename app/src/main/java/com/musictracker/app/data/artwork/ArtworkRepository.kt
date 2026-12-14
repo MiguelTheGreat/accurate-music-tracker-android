@@ -346,7 +346,9 @@ class ArtworkRepository(
                             }
                         if (matched == null || matched.sequentialTrackNumber in matchedTrackNumbers) continue
 
-                        val canRescue = forceRefresh || isSingleOrBlankAlbum(candidate)
+                        val isSameAlbumVariant = candidate.album.trim().startsWith(cleanAlbum, ignoreCase = true)
+                        val isUnclassifiedOrSingle = isSingleOrBlankAlbum(candidate) || (candidate.albumTrackCount ?: 0) <= 1
+                        val canRescue = isUnclassifiedOrSingle || (forceRefresh && isSameAlbumVariant)
                         if (!canRescue) continue
 
                         matchedCount++

@@ -621,9 +621,9 @@ impl AppCore {
                     Some(self.paths.artwork_cache_dir.as_path()),
                 );
                 let live_pos_ms = if nt.duration_ms > 0 {
-                    nt.effective_listened_ms.clamp(0, nt.duration_ms)
+                    nt.playback_position_ms.clamp(0, nt.duration_ms)
                 } else {
-                    nt.effective_listened_ms.max(0)
+                    nt.playback_position_ms.max(0)
                 };
                 (
                     Some(nt.normalized_title),
