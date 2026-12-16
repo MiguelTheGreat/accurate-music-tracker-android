@@ -202,3 +202,11 @@ Collecto must stay **ultra-lightweight, snappy, and 60fps** on all Android devic
 - **Blend v2:** `app/src/main/java/com/musictracker/app/ui/blend/` (`BlendSheet.kt`, `BlendCardRenderer.kt`, `BlendCalculator.kt`, `BlendModels.kt`)
 - **Widget Pause Fix:** `MediaSessionCoordinator.kt`, `CollectoWidgetState.kt`, `CollectoGlanceWidget.kt`
 - **Album Keepsake Rescue:** `TrackDao.kt`, `ArtworkRepository.kt`, `AlbumShareSheet.kt`
+
+---
+
+## 8. Future Roadmap Reference (Post-`v6.0.0`)
+See [`COLLECTO_ROADMAP_BLUEPRINT.md`](COLLECTO_ROADMAP_BLUEPRINT.md) for the full approved **Two-Track Roadmap**:
+- **Track 1 (`v6.1`–`v6.4`, Schema `v4` Locked — Zero DB Migrations):** Low-effort, independently shippable evergreen drops covering **Housekeeping & Repo Hygiene** (`v6.1`: retire legacy `:desktop` & `native/win-smtc`, align PC/Android versions, clean stale root docs/`README.md`, Android 16 readiness), **Safety & Updates** (`v6.2`: scheduled local/SAF auto-backups, GitHub Releases update checker, Obtainium/`winget`, Tailscale/LAN resilience), **Library Control & Importers** (`v6.3`: edit/merge/delete plays with lightweight preference tombstones, Apple Music & YouTube Music Takeout importers), and **Selective PC Catch-Up** (`v6.4`: PC Listening Lab + DNA, Keepsakes Vault, Last.fm/Spotify/Apple/YT importers).
+- **Track 2 (`v7.0+`, Parked Vision — Unified Schema `v5`):** Parked north-star blueprint for the next major wave (`MIGRATION_4_5` + Sync Protocol `v2`): **Music Journal & Collector's Shelves**, **MusicBrainz/Discogs Deep Metadata**, **Collecto Everywhere & Sync Evolution** (Linux MPRIS2 + macOS, bidirectional theme/keepsake sync, optional user-owned encrypted Drive/WebDAV snapshot & Last.fm/ListenBrainz bridge), and **Expanded Offline Social** (Group Blends, shareable shelves, End-of-Year Collectozine).
+
