@@ -1,12 +1,31 @@
-# Collecto (v5.5.0) — Less Companion. More Stage.
+# Collecto (v6.0.0) — Your Friends and You
 
-**Collecto** is a **local-first**, cross-platform music tracker for **Android** (**Kotlin**, **Jetpack Compose + AGSL**, **Room**) and **Windows PC** (**Pure Rust + Tauri v2**, **React + TypeScript**, **WinRT SMTC**, **SQLite**) that accurately tracks your true music listening time across YouTube Music, Spotify, Apple Music, browsers, and local players — **without root, Accessibility Services, cloud accounts, or modifying other apps**.
+**Collecto** is a **local-first**, cross-platform music tracker for **Android** (**Kotlin**, **Jetpack Compose**, **Room**) and **Windows PC** (**Pure Rust + Tauri v2**, **React + TypeScript**, **WinRT SMTC**, **SQLite**) that accurately tracks your true music listening time across YouTube Music, Spotify, Apple Music, browsers, and local players — **without root, Accessibility Services, cloud accounts, or modifying other apps**.
 
-> **Seamless Upgrade Continuity:** Collecto `v5.5.0` retains `applicationId = "com.musictracker.app"`, Room database `music_tracker.db` (schema version `4` with verified `MIGRATION_1_2`, `MIGRATION_2_3`, and `MIGRATION_3_4`), DataStore preferences, and the `MusicNotificationListenerService` component name on Android — and the same `%LOCALAPPDATA%\Collecto\collecto.db` + MSI `upgradeCode` on Windows — so existing installs update in place without losing history, permissions, or paired devices.
+> **Seamless Upgrade Continuity:** Collecto `v6.0.0` retains `applicationId = "com.musictracker.app"`, Room database `music_tracker.db` (schema version `4` with verified `MIGRATION_1_2`, `MIGRATION_2_3`, and `MIGRATION_3_4`), DataStore preferences, and the `MusicNotificationListenerService` component name on Android — and the same `%LOCALAPPDATA%\Collecto\collecto.db` + MSI `upgradeCode` on Windows — so existing installs update in place without losing history, permissions, or paired devices.
 
 ---
 
-## What's New in Collecto 5.5.0 — Less Companion. More Stage.
+## What's New in Collecto 6.0.0 — Your Friends and You
+
+### Android — Social, Listening Lab, Collectozine & CD Jewel Case Keepsakes
+- **Share Card Studio Overhaul & Focused Spotlights:** 4 tactile print/object templates (**Risograph**, **Receipt**, **Vinyl**, **Gallery**) across 5 modes (`Summary`, `Top Artist`, `Top Music`, `Album Collage 2×2/3×3`, `Listening DNA`) and 3 aspect ratios (`9:16`, `4:5`, `1:1`). Sharing directly from any Track or Artist detail sheet launches a focused Spotlight Share Card.
+- **Native Kinetic `Collectozine` (7-Slide Recap):** Edge-to-edge 7-slide animated zine recap with tap-left/right navigation, swipe gestures, persona reveal spread, and frameless high-resolution PNG export.
+- **Blend v2 (`COLLECTO1:`):** Enriched offline friend-compatibility cards comparing top artists, tracks, genres, peak listening rhythm, and listening archetypes — zero cloud required.
+- **Listening Lab & 18-Archetype Listening Personality Engine:** Decluttered Stats screen with a dedicated full-screen **Listening Lab** housing your 5-axis **Listening DNA**, 18 scored behavioral archetypes, **14-Day Activity Sparkline**, and **Weekly Cadence**.
+- **Crystal-Clear CD Jewel Case Album Keepsakes & Stats Keepsakes Vault:**
+  - Completing a full album in track order unlocks a bespoke **CD Jewel Case Keepsake** — featuring a blurred album-art chromatic backdrop, tactile film grain, ribbed clear plastic spine tray, hinge knuckles, 4 molded booklet clips, Dark/Light studio tone toggle, true first-completion date, chronological catalog number (`NO. 001`), and `×N` edition count for repeat complete listens.
+  - Access every completed album anytime via the new **Keepsakes** button beside **Listening Lab** on Stats — opening a 2-column vitrine vault of sculpted embossed album tiles (and a direct **View Keepsake** action inside Stats → Albums).
+- **Phone Widget Pause & Resume Reliability:** Pausing playback keeps the track visible on the Home Screen widget with a `PAUSED` badge and instant Play resume button, protected by a 2-hour staleness guard and live playback-state verification on Samsung & HyperOS.
+- **Album Tracklist Rescue:** Automatic single/EP promotion and safe tracklist rescue when refreshing album info, without ever pulling tracks from unrelated multi-track albums.
+
+### Collecto PC (Windows x64) — Big Screen & SMTC Tracking Accuracy
+- **Big Screen Mode (`Ambient Stage`) Glitch Fixed:** Eliminated the 1-second fullscreen resize loop during live playback.
+- **Accurate Play-Time & Stuck-Track Fixes:** Replaced fabricated SMTC timeline timestamps with real WinRT `LastUpdatedTime`, added `TimelinePropertiesChanged` + recycled COM session detection, deduplicated multi-session AUMIDs, clamped stale carry-over positions on track switches, and preserved active allowed browser site continuity across background tab auto-advances.
+
+---
+
+## Previous Releases (v5.5.0 — Less Companion. More Stage.)
 
 ### Collecto PC — Chromatic Gatefold Redesign, Accuracy & Artwork Backfill (Windows x64)
 - **Chromatic Gatefold UI & Appearance Studio:** Open editorial canvas with sticky Now Playing stage (**Gallery / Vinyl / Sleeve**), **Floating Mini-Deck**, fullscreen **Ambient Stage (`F11`)**, **Command Palette (`Ctrl+K`)**, **Contextual Inspector** drawer, **Archive** ledger, **52-Week Listening Heatmap**, **Share Card Studio**, and 3 surface skins (**Silk / Gouache / Soft Glass**) with 6 curated palettes, custom hue, and living Artwork Aura.
@@ -16,7 +35,7 @@
 - **Reliability & Performance:** Multi-session priority guard (paused background apps never hijack an active playing track), immediate re-attach on **Resume Tracking**, active session flush on **Tray → Quit** / exit, cached SMTC thumbnails cutting ~95% of background COM/hashing churn, server-side Archive `PC / Phone` filtering, and local-timezone heatmap alignment.
 
 ### Collecto Android — Album Artwork Accuracy & Offline LAN Thumbnails
-- **Strict Album Artwork Matching & Cover Refresh:** Enforced strict artist matching when resolving album artwork, added cover art refreshing inside **"Refresh cover & track info"** (now also available on completed albums in `AlbumCompleteKeepsakeContent`), and ensured `forceRefresh` overwrites stale cached album covers.
+- **Strict Album Artwork Matching & Cover Refresh:** Enforced strict artist matching when resolving album artwork, added cover art refreshing inside **"Refresh cover & track info"**, and ensured `forceRefresh` overwrites stale cached album covers.
 - **Offline Phone → PC Thumbnail Sync:** Outbound LAN delta sync (`AndroidDesktopSyncManager`) now attaches cached `<= 32 KB` JPEG thumbnails (deduplicated per track and capped per batch) so newly synced phone tracks display cover art on PC even without internet access.
 
 ---

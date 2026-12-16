@@ -1,10 +1,10 @@
 # Collecto — Conversation Handoff
 
-> **Last updated:** 2026-12-14  
-> **Repository:** `MiguelTheGreat/accurate-music-tracker-android` (`main` at `8ca5748` + this handoff commit)  
-> **Android App:** `v6.0.0-pre.4` ("Your Friends and You"), Room Schema `4` (`MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`), signed APK live on [`v6.0.0-pre.4`](https://github.com/MiguelTheGreat/accurate-music-tracker-android/releases/tag/v6.0.0-pre.4) (CI run `49118465443` succeeded `2026-12-13T14:03Z`)  
-> **PC App (`desktop-tauri`):** Pure Rust + Tauri v2 + React (`v5.5.0` shipped + `08525df` stale browser SMTC thumbnail & iTunes artist matching fix on `main`; out of scope for the current Android `v6.0.0` push unless requested)  
-> **Next Milestone:** On-device verification of `v6.0.0-pre.4` (especially the Album Keepsake rescue fix on *The New Sound*), resolving the open bugs/hardening items in Section 7, running Challenger + performance audits, updating `README.md`, and publishing **Collecto `v6.0.0` stable — "Your Friends and You"**
+> **Last updated:** 2026-12-16  
+> **Repository:** `MiguelTheGreat/accurate-music-tracker-android` (`main`, **Collecto `v6.0.0` stable — "Your Friends and You"**)  
+> **Android App:** `v6.0.0` ("Your Friends and You"), Room Schema `4` (`MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`), signed APK attached via `.github/workflows/release-apk.yml`  
+> **PC App (`desktop-tauri`):** Pure Rust + Tauri v2 + React (`v6.0.0` MSI `6.0.<commit_count>` + portable ZIP attached via `.github/workflows/release-desktop.yml`)  
+> **Status:** `v6.0.0` stable shipped across Android & Windows PC after Wave 1 (`v6.0.0-pre.5`) + Wave 2 verification (targeted Android & PC Rust test sweeps, Challenger + Pre-Push Performance audit, `README.md` update).
 
 ---
 
