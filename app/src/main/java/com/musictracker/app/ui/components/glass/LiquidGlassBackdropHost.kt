@@ -10,19 +10,21 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.musictracker.app.ui.theme.LiquidGlassMetrics
 import com.musictracker.app.ui.theme.LiquidGlassTheme
@@ -48,11 +50,41 @@ class LiquidGlassBackdropState(
     var lastRecordedBgKey: Any? = null
 }
 
+/**
+ * Coordinates water-morph origin modals with the floating bottom navigation capsule:
+ * - Stores the live screen-coordinate [navBarBoundsInScreen] updated via layout callbacks (zero
+ *   recomposition during scroll/drag).
+ * - Reference-counts active Navbar-origin water modals so the floating [LiquidGlassNavBar]
+ *   seamlessly hands off its capsule visual when expanding upward like water and restores it when
+ *   the modal flows back into the capsule.
+ */
+@Stable
+class LiquidMorphCoordinator {
+    var navBarBoundsInScreen: Rect? = null
+    var navBarCornerRadius: Dp = 32.dp
+
+    private var activeNavbarMorphCount by mutableIntStateOf(0)
+
+    /** True while a Navbar-origin water modal owns the floating capsule silhouette. */
+    val isNavBarMorphed: Boolean get() = activeNavbarMorphCount > 0
+
+    fun onNavbarModalAcquire() {
+        activeNavbarMorphCount += 1
+    }
+
+    fun onNavbarModalRelease() {
+        activeNavbarMorphCount = (activeNavbarMorphCount - 1).coerceAtLeast(0)
+    }
+
+    fun currentNavbarOrigin(): LiquidMorphOrigin? =
+        navBarBoundsInScreen?.let { LiquidMorphOrigin(boundsInScreen = it, cornerRadius = navBarCornerRadius) }
+}
+
 val LocalLiquidGlassBackdrop = compositionLocalOf<LiquidGlassBackdropState?> { null }
 
 /**
  * Provides the recorded content [LiquidGlassBackdropState] specifically to separate-window
- * overlays (like [LiquidGlassSheet] inside `ModalBottomSheet`) so they can run the exact same
+ * overlays (like [LiquidWaterModal] / [LiquidGlassSheet]) so they can run the exact same
  * real AGSL blur + refraction pipeline as the bottom dock without self-blur recursion.
  */
 internal val LocalLiquidGlassSheetBackdrop = compositionLocalOf<LiquidGlassBackdropState?> { null }
@@ -65,25 +97,10 @@ internal val LocalLiquidGlassSheetBackdrop = compositionLocalOf<LiquidGlassBackd
 val LocalContentMaterialBackdrop = compositionLocalOf<LiquidGlassBackdropState?> { null }
 
 /**
- * Tracks active floating [LiquidGlassSheet] count so [LiquidGlassBackdropHost] can smoothly
- * scale the parent screen back (`1f -> 0.958f`) with concentric rounded corners while a sheet
- * is presented, creating Apple iOS-style spatial depth without touching individual sheet callers.
+ * Provides the shared [LiquidMorphCoordinator] so floating modals can expand directly from the
+ * bottom Navbar capsule (with seamless capsule handoff) or from tapped cards.
  */
-@Stable
-class SheetDepthController {
-    private var activeCount by androidx.compose.runtime.mutableIntStateOf(0)
-    val isSheetOpen: Boolean get() = activeCount > 0
-
-    fun onSheetAppear() {
-        activeCount += 1
-    }
-
-    fun onSheetDisappear() {
-        activeCount = (activeCount - 1).coerceAtLeast(0)
-    }
-}
-
-internal val LocalSheetDepthController = compositionLocalOf<SheetDepthController?> { null }
+val LocalLiquidMorphCoordinator = compositionLocalOf<LiquidMorphCoordinator?> { null }
 
 /**
  * Three-layer backdrop host for Apple HIG-faithful Liquid Glass in Jetpack Compose:
@@ -91,7 +108,8 @@ internal val LocalSheetDepthController = compositionLocalOf<SheetDepthController
  *   pre-blurred [GraphicsLayer] on API 31+ (when Reduced Transparency is off) for cheap sampling
  *   by [ContentMaterialSurface].
  * - [content] is the scrollable content layer recorded (together with [background]) into a
- *   [GraphicsLayer] on API 31+ so floating chrome can refract it.
+ *   [GraphicsLayer] on API 31+ so floating chrome can refract it. Always remains 100% full-size
+ *   and stationary (never shrinks behind sheets).
  * - [overlay] hosts floating chrome (navigation bar, scroll edge effects, banners) as a sibling
  *   above [content], guaranteeing zero self-blur recursion.
  */
@@ -104,7 +122,6 @@ fun LiquidGlassBackdropHost(
     content: @Composable BoxScope.() -> Unit
 ) {
     val accessibility = LiquidGlassTheme.accessibility
-    val feel = com.musictracker.app.ui.theme.rememberEffectiveMotionFeel()
     val density = LocalDensity.current
     val graphicsLayer = rememberGraphicsLayer()
     val backgroundLayer = rememberGraphicsLayer()
@@ -114,12 +131,7 @@ fun LiquidGlassBackdropHost(
             backgroundLayer = backgroundLayer
         )
     }
-    val sheetDepthController = remember { SheetDepthController() }
-    val sheetDepthProgress by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (sheetDepthController.isSheetOpen && !accessibility.reduceMotion) 1f else 0f,
-        animationSpec = com.musictracker.app.ui.theme.sheetBloomSpring(feel),
-        label = "sheet_backdrop_depth"
-    )
+    val morphCoordinator = remember { LiquidMorphCoordinator() }
     val shouldRecord = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !accessibility.reduceTransparency
     val materialBlurPx = with(density) { LiquidGlassMetrics.BlurRadiusMaterial.toPx() }
     val backgroundBlurEffect = remember(shouldRecord, materialBlurPx) {
@@ -144,17 +156,6 @@ fun LiquidGlassBackdropHost(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    if (sheetDepthProgress > 0.002f) {
-                        val s = 1f - (0.042f * sheetDepthProgress)
-                        scaleX = s
-                        scaleY = s
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(
-                            (24f * sheetDepthProgress).dp
-                        )
-                        clip = true
-                    }
-                }
                 .drawWithContent {
                     if (shouldRecord && size.width >= 1f && size.height >= 1f) {
                         backdropState.hasRecordedContent = false
@@ -200,7 +201,7 @@ fun LiquidGlassBackdropHost(
                 LocalLiquidGlassBackdrop provides null,
                 LocalLiquidGlassSheetBackdrop provides backdropState,
                 LocalContentMaterialBackdrop provides backdropState,
-                LocalSheetDepthController provides sheetDepthController
+                LocalLiquidMorphCoordinator provides morphCoordinator
             ) {
                 content()
             }
@@ -210,7 +211,7 @@ fun LiquidGlassBackdropHost(
             LocalLiquidGlassBackdrop provides backdropState,
             LocalLiquidGlassSheetBackdrop provides backdropState,
             LocalContentMaterialBackdrop provides backdropState,
-            LocalSheetDepthController provides sheetDepthController
+            LocalLiquidMorphCoordinator provides morphCoordinator
         ) {
             overlay()
         }

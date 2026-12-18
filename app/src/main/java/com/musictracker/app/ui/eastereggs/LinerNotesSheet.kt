@@ -42,72 +42,61 @@ fun LinerNotesSheet(
     onDismiss: () -> Unit
 ) {
     val colors = LiquidGlassTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // At 33 1/3 RPM on a 12-inch LP (~23cm avg diameter -> ~0.72m/rev -> ~0.40 m/s)
     val totalSeconds = (totalListenedMs / 1_000.0).coerceAtLeast(0.0)
     val vinylGrooveKm = (totalSeconds * 0.40) / 1_000.0
     val cdsFilled = totalSeconds / (74.0 * 60.0)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
-    ) {
-        LiquidGlassSheet(
-            isExpanded = sheetState.currentValue == SheetValue.Expanded,
+    com.musictracker.app.ui.components.glass.LiquidWaterModal(
+        onDismiss = onDismiss,
+        originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.NAVBAR
+    ) { requestDismiss ->
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "LINER NOTES // PRESSING SHEET",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = colors.accentBlue
-                        )
-                        Text(
-                            text = "Collecto 6.0.0 — Your Friends and You",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = colors.labelPrimary
-                        )
-                    }
-                    SheetCircleIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = "Close liner notes",
-                        onClick = onDismiss
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "LINER NOTES // PRESSING SHEET",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.accentBlue
+                    )
+                    Text(
+                        text = "Collecto 6.1.0",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = colors.labelPrimary
                     )
                 }
-
-                HorizontalDivider(color = colors.standardCardBorder)
-
-                LinerStatRow("Vinyl groove traced (33⅓ RPM)", String.format(Locale.US, "%.2f km", vinylGrooveKm))
-                LinerStatRow("74-min audio CDs filled", String.format(Locale.US, "%.1f discs", cdsFilled))
-                LinerStatRow("Lifetime tracked spins", "$totalPlays plays")
-
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Secret unlocked: Test Pressing card style is now available in Share Studio.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.labelSecondary
+                SheetCircleIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Close liner notes",
+                    onClick = requestDismiss
                 )
             }
+
+            HorizontalDivider(color = colors.standardCardBorder)
+
+            LinerStatRow("Vinyl groove traced (33⅓ RPM)", String.format(Locale.US, "%.2f km", vinylGrooveKm))
+            LinerStatRow("74-min audio CDs filled", String.format(Locale.US, "%.1f discs", cdsFilled))
+            LinerStatRow("Lifetime tracked spins", "$totalPlays plays")
+
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Secret unlocked: Test Pressing card style is now available in Share Studio.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.labelSecondary
+            )
         }
     }
 }

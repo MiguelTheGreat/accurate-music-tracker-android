@@ -67,6 +67,7 @@ import com.musictracker.app.domain.model.TopTrackStat
 import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.glass.LiquidGlassButton
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
+import com.musictracker.app.ui.components.glass.captureLiquidOrigin
 import com.musictracker.app.ui.components.glass.LiquidGlassSwitch
 import com.musictracker.app.ui.components.glass.LiquidGlassVariant
 import com.musictracker.app.ui.theme.LiquidGlassShapes
@@ -222,64 +223,63 @@ fun ShareCardSheet(
         isRendering = false
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0) }
-    ) {
-        LiquidGlassSheet(isExpanded = sheetState.currentValue == SheetValue.Expanded) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                val isSpotlightMode = initialConfig.featuredArtist != null || initialConfig.featuredTrack != null
-                val headerSubtitle = when {
-                    initialConfig.featuredArtist != null -> "Artist Spotlight · ${initialConfig.featuredArtist.artist}"
-                    initialConfig.featuredTrack != null -> "Track Spotlight · ${initialConfig.featuredTrack.title}"
-                    else -> "Choose a print style, layout & format"
-                }
+    val customizeAnchor = com.musictracker.app.ui.components.glass.rememberLiquidOriginAnchor()
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+    com.musictracker.app.ui.components.glass.LiquidWaterModal(
+        onDismiss = onDismiss,
+        originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.NAVBAR
+    ) { requestDismiss ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            val isSpotlightMode = initialConfig.featuredArtist != null || initialConfig.featuredTrack != null
+            val headerSubtitle = when {
+                initialConfig.featuredArtist != null -> "Artist Spotlight · ${initialConfig.featuredArtist.artist}"
+                initialConfig.featuredTrack != null -> "Track Spotlight · ${initialConfig.featuredTrack.title}"
+                else -> "Choose a print style, layout & format"
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Share Studio",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = colors.labelPrimary
-                        )
-                        Text(
-                            text = headerSubtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.labelSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Share Studio",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.labelPrimary
+                    )
+                    Text(
+                        text = headerSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.labelSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(modifier = Modifier.captureLiquidOrigin(customizeAnchor)) {
                         SheetCircleIconButton(
                             icon = Icons.Rounded.Tune,
                             contentDescription = "Customize share card",
                             onClick = { showCustomize = !showCustomize }
                         )
-                        SheetCircleIconButton(
-                            icon = Icons.Rounded.Close,
-                            contentDescription = "Close share studio",
-                            onClick = onDismiss
-                        )
                     }
+                    SheetCircleIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Close share studio",
+                        onClick = requestDismiss
+                    )
                 }
+            }
 
                 // Live Preview
                 Box(
@@ -450,44 +450,38 @@ fun ShareCardSheet(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
-            }
+            Spacer(modifier = Modifier.height(4.dp))
         }
     }
 
     if (showCustomize) {
-        val customizeSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showCustomize = false },
-            sheetState = customizeSheetState,
-            containerColor = Color.Transparent,
-            dragHandle = null,
-            contentWindowInsets = { WindowInsets(0) }
-        ) {
-            LiquidGlassSheet(isExpanded = false) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+        com.musictracker.app.ui.components.glass.LiquidWaterModal(
+            onDismiss = { showCustomize = false },
+            originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.SOURCE_CARD,
+            origin = customizeAnchor.toOrigin(18.dp)
+        ) { closeCustomize ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Card Options",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.labelPrimary
-                        )
-                        SheetCircleIconButton(
-                            icon = Icons.Rounded.Close,
-                            contentDescription = "Close options",
-                            onClick = { showCustomize = false }
-                        )
-                    }
+                    Text(
+                        text = "Card Options",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.labelPrimary
+                    )
+                    SheetCircleIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Close options",
+                        onClick = closeCustomize
+                    )
+                }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -599,7 +593,6 @@ fun ShareCardSheet(
             }
         }
     }
-}
 
 @Composable
 private fun ShareOptionPill(

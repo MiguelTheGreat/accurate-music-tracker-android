@@ -170,48 +170,41 @@ fun BlendSheet(
         isRenderingCard = false
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0) }
-    ) {
-        LiquidGlassSheet(
-            isExpanded = sheetState.currentValue == SheetValue.Expanded
+    com.musictracker.app.ui.components.glass.LiquidWaterModal(
+        onDismiss = onDismiss,
+        originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.NAVBAR
+    ) { requestDismiss ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Collecto Blend",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = colors.labelPrimary
-                        )
-                        Text(
-                            text = "Compare music taste offline via QR or share code",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.labelSecondary
-                        )
-                    }
-                    SheetCircleIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = "Close blend sheet",
-                        onClick = onDismiss
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Collecto Blend",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.labelPrimary
+                    )
+                    Text(
+                        text = "Compare music taste offline via QR or share code",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.labelSecondary
                     )
                 }
+                SheetCircleIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Close blend sheet",
+                    onClick = requestDismiss
+                )
+            }
 
                 // Tab selector
                 Row(
@@ -539,7 +532,6 @@ fun BlendSheet(
             }
         }
     }
-}
 
 @Composable
 private fun BlendOptionPill(

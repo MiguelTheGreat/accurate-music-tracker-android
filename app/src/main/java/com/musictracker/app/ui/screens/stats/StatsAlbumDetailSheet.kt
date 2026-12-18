@@ -77,13 +77,13 @@ fun StatsAlbumDetailSheet(
     completedInOrder: Boolean,
     artworkFile: File?,
     onDismiss: () -> Unit,
-    onOpenKeepsake: (() -> Unit)? = null
+    onOpenKeepsake: (() -> Unit)? = null,
+    origin: com.musictracker.app.ui.components.glass.LiquidMorphOrigin? = null
 ) {
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
     val haptic = rememberCollectoHaptic()
     val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val totalTracks = album.albumTrackCount?.takeIf { it > 0 }
     val heardTracks = if (totalTracks != null) {
@@ -105,63 +105,55 @@ fun StatsAlbumDetailSheet(
     }
     val statusColor = if (completedInOrder) colors.accentAmber else colors.labelSecondary
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
-    ) {
-        LiquidGlassSheet(
-            isExpanded = sheetState.currentValue == SheetValue.Expanded,
-            contentPadding = PaddingValues(
-                horizontal = ALBUM_DETAIL_SHEET_PADDING,
-                vertical = ALBUM_DETAIL_SHEET_PADDING
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
+    com.musictracker.app.ui.components.glass.LiquidWaterModal(
+        onDismiss = onDismiss,
+        originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.SOURCE_CARD,
+        origin = origin,
+        contentPadding = PaddingValues(
+            horizontal = ALBUM_DETAIL_SHEET_PADDING,
+            vertical = ALBUM_DETAIL_SHEET_PADDING
+        )
+    ) { requestDismiss ->
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ArtworkThumbnail(
+                    artworkUri = artworkFile?.absolutePath ?: album.artworkUri,
+                    fallbackSeed = "${album.album}|${album.artist}",
+                    contentDescription = album.album,
+                    size = 64.dp,
+                    cornerRadius = ALBUM_DETAIL_TILE_RADIUS
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    ArtworkThumbnail(
-                        artworkUri = artworkFile?.absolutePath ?: album.artworkUri,
-                        fallbackSeed = "${album.album}|${album.artist}",
-                        contentDescription = album.album,
-                        size = 64.dp,
-                        cornerRadius = ALBUM_DETAIL_TILE_RADIUS
+                    Text(
+                        text = album.album,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.labelPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Text(
-                            text = album.album,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.labelPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = album.artist,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.labelSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    SheetCircleIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = "Close album details",
-                        onClick = onDismiss
+                    Text(
+                        text = album.artist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.labelSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                }
+                SheetCircleIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Close album details",
+                    onClick = requestDismiss
+                )
                 }
 
                 // Playtime & completion metrics (Lifted Nested Glass with concentric inner radii)
@@ -340,4 +332,3 @@ fun StatsAlbumDetailSheet(
             }
         }
     }
-}

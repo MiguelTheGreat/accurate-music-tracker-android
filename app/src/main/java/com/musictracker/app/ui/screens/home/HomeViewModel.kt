@@ -121,7 +121,7 @@ class HomeViewModel(
             }
             .stateIn(
                 scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000L),
+                started = SharingStarted.Lazily,
                 initialValue = emptyList()
             )
 
@@ -223,7 +223,7 @@ class HomeViewModel(
         .flowOn(Dispatchers.IO)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
+            started = SharingStarted.Lazily,
             initialValue = HomeUiState(
                 isNotificationAccessGranted = isNotificationAccessGrantedFlow.value,
                 nowTracking = playSessionEngine.nowTracking.value,

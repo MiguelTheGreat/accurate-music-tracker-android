@@ -173,74 +173,66 @@ fun RecommendationsSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = {
+    com.musictracker.app.ui.components.glass.LiquidWaterModal(
+        onDismiss = {
             stopAndReleasePlayer()
             onDismiss()
         },
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
-    ) {
-        LiquidGlassSheet(
-            isExpanded = sheetState.currentValue == SheetValue.Expanded,
-            contentPadding = PaddingValues(
-                horizontal = RECOMMENDATION_SHEET_PADDING,
-                vertical = RECOMMENDATION_SHEET_PADDING
-            ),
+        originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.NAVBAR,
+        contentPadding = PaddingValues(
+            horizontal = RECOMMENDATION_SHEET_PADDING,
+            vertical = RECOMMENDATION_SHEET_PADDING
+        )
+    ) { requestDismiss ->
+        Column(
             modifier = modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.88f)
-                .navigationBarsPadding()
+                .fillMaxHeight(0.86f),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Recommendations",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.labelPrimary
-                        )
-                        Text(
-                            text = "Local rediscoveries & taste-matched picks",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.labelSecondary
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SheetCircleIconButton(
-                            icon = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh recommendations",
-                            enabled = !isLoading,
-                            onClick = {
-                                stopAndReleasePlayer()
-                                onRefresh()
-                            }
-                        )
-
-                        SheetCircleIconButton(
-                            icon = Icons.Rounded.Close,
-                            contentDescription = "Close recommendations",
-                            onClick = {
-                                stopAndReleasePlayer()
-                                onDismiss()
-                            }
-                        )
-                    }
+                    Text(
+                        text = "Recommendations",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.labelPrimary
+                    )
+                    Text(
+                        text = "Local rediscoveries & taste-matched picks",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.labelSecondary
+                    )
                 }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SheetCircleIconButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh recommendations",
+                        enabled = !isLoading,
+                        onClick = {
+                            stopAndReleasePlayer()
+                            onRefresh()
+                        }
+                    )
+
+                    SheetCircleIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Close recommendations",
+                        onClick = {
+                            stopAndReleasePlayer()
+                            requestDismiss()
+                        }
+                    )
+                }
+            }
 
                 if (isLoading && bundle == null) {
                     Box(
@@ -368,7 +360,6 @@ fun RecommendationsSheet(
             }
         }
     }
-}
 
 @Composable
 private fun SectionHeader(

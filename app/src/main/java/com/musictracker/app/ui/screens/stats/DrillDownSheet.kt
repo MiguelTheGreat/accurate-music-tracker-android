@@ -82,54 +82,46 @@ fun DrillDownSheet(
     artistArtworkPaths: Map<String, String> = emptyMap(),
     trackArtworkPaths: Map<Long, String> = emptyMap(),
     firstListenEpoch: Long? = null,
-    discoveryTag: DiscoveryTag? = null
+    discoveryTag: DiscoveryTag? = null,
+    origin: com.musictracker.app.ui.components.glass.LiquidMorphOrigin? = null
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0) }
-    ) {
-        LiquidGlassSheet(
-            isExpanded = sheetState.currentValue == SheetValue.Expanded
+    com.musictracker.app.ui.components.glass.LiquidWaterModal(
+        onDismiss = onDismiss,
+        originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.SOURCE_CARD,
+        origin = origin
+    ) { requestDismiss ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                when (target) {
-                    is DrillDownTarget.Track -> TrackDrillDownBody(
-                        fallbackTrack = target.track,
-                        detail = trackDetail,
-                        resolvedArtworkPath = trackArtworkPaths[target.track.trackId],
-                        timeframe = timeframe,
-                        firstListenEpoch = firstListenEpoch,
-                        discoveryTag = discoveryTag,
-                        onShare = { onShareTrack(target.track) },
-                        onDismiss = onDismiss
-                    )
+            when (target) {
+                is DrillDownTarget.Track -> TrackDrillDownBody(
+                    fallbackTrack = target.track,
+                    detail = trackDetail,
+                    resolvedArtworkPath = trackArtworkPaths[target.track.trackId],
+                    timeframe = timeframe,
+                    firstListenEpoch = firstListenEpoch,
+                    discoveryTag = discoveryTag,
+                    onShare = { onShareTrack(target.track) },
+                    onDismiss = requestDismiss
+                )
 
-                    is DrillDownTarget.Artist -> ArtistDrillDownBody(
-                        fallbackArtist = target.artist,
-                        detail = artistDetail,
-                        topTracks = artistTopTracks,
-                        resolvedArtistArtworkPath = artistArtworkPaths[artistDetail?.artist]
-                            ?: artistArtworkPaths[target.artist.artist],
-                        trackArtworkPaths = trackArtworkPaths,
-                        timeframe = timeframe,
-                        firstListenEpoch = firstListenEpoch,
-                        discoveryTag = discoveryTag,
-                        onShare = { onShareArtist(target.artist, artistTopTracks) },
-                        onDismiss = onDismiss
-                    )
-                }
+                is DrillDownTarget.Artist -> ArtistDrillDownBody(
+                    fallbackArtist = target.artist,
+                    detail = artistDetail,
+                    topTracks = artistTopTracks,
+                    resolvedArtistArtworkPath = artistArtworkPaths[artistDetail?.artist]
+                        ?: artistArtworkPaths[target.artist.artist],
+                    trackArtworkPaths = trackArtworkPaths,
+                    timeframe = timeframe,
+                    firstListenEpoch = firstListenEpoch,
+                    discoveryTag = discoveryTag,
+                    onShare = { onShareArtist(target.artist, artistTopTracks) },
+                    onDismiss = requestDismiss
+                )
             }
         }
     }

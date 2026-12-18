@@ -362,7 +362,7 @@ class StatsViewModel(
         .flowOn(Dispatchers.IO)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000L),
+            started = SharingStarted.Lazily,
             initialValue = StatsUiState(isLoading = true)
         )
 

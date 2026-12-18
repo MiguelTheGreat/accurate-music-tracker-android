@@ -114,10 +114,10 @@ fun TrophyCabinetSheet(
     milestones: List<CollectorMilestone>,
     onDismiss: () -> Unit,
     secretTrophies: List<com.musictracker.app.domain.model.UnlockedSecretTrophy> = emptyList(),
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    origin: com.musictracker.app.ui.components.glass.LiquidMorphOrigin? = null
 ) {
     val colors = LiquidGlassTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedCategory by remember { mutableStateOf(TrophyCategory.ALL) }
     var expandedType by remember { mutableStateOf<MilestoneType?>(null) }
 
@@ -134,54 +134,46 @@ fun TrophyCabinetSheet(
         subset.sortedByDescending { it.unlocked }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
-    ) {
-        LiquidGlassSheet(
-            isExpanded = sheetState.currentValue == SheetValue.Expanded,
-            contentPadding = PaddingValues(
-                horizontal = TROPHY_SHEET_PADDING,
-                vertical = TROPHY_SHEET_PADDING
-            ),
-            modifier = modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
+    com.musictracker.app.ui.components.glass.LiquidWaterModal(
+        onDismiss = onDismiss,
+        originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.SOURCE_CARD,
+        origin = origin,
+        contentPadding = PaddingValues(
+            horizontal = TROPHY_SHEET_PADDING,
+            vertical = TROPHY_SHEET_PADDING
+        )
+    ) { requestDismiss ->
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
+            // Header row
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Header row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Trophy Cabinet",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = colors.labelPrimary
-                        )
-                        Text(
-                            text = "$unlockedCount of ${milestones.size} unlocked · $completionPercent% complete",
-                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                            color = colors.labelSecondary
-                        )
-                    }
-
-                    SheetCircleIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = "Close trophy cabinet",
-                        onClick = onDismiss
+                    Text(
+                        text = "Trophy Cabinet",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = colors.labelPrimary
                     )
+                    Text(
+                        text = "$unlockedCount of ${milestones.size} unlocked · $completionPercent% complete",
+                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                        color = colors.labelSecondary
+                    )
+                }
+
+                SheetCircleIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Close trophy cabinet",
+                    onClick = requestDismiss
+                )
                 }
 
                 // Category filter pills (accent-filled active pill, calm vibrancy idle pill)
@@ -278,7 +270,6 @@ fun TrophyCabinetSheet(
             }
         }
     }
-}
 
 @Composable
 private fun TrophyCategoryPill(

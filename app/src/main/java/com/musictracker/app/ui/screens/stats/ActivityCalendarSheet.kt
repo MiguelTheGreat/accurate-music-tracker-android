@@ -119,13 +119,13 @@ fun ActivityCalendarSheet(
     isLoadingDayEvents: Boolean = false,
     onSelectDay: (dayStartMs: Long, dayEndMs: Long) -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    origin: com.musictracker.app.ui.components.glass.LiquidMorphOrigin? = null
 ) {
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
     val feel = rememberEffectiveMotionFeel()
     val haptic = rememberCollectoHaptic()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val zoneId = remember { ZoneId.systemDefault() }
     val today = remember(zoneId) { LocalDate.now(zoneId) }
 
@@ -196,50 +196,42 @@ fun ActivityCalendarSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
-    ) {
-        LiquidGlassSheet(
-            isExpanded = sheetState.currentValue == SheetValue.Expanded,
-            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 16.dp),
+    com.musictracker.app.ui.components.glass.LiquidWaterModal(
+        onDismiss = onDismiss,
+        originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.SOURCE_CARD,
+        origin = origin,
+        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 16.dp)
+    ) { requestDismiss ->
+        Column(
             modifier = modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.88f)
+                .fillMaxHeight(0.86f)
         ) {
-            Column(
+            // Header
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
+                    .padding(horizontal = SHEET_HORIZONTAL_PADDING),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Header
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = SHEET_HORIZONTAL_PADDING),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Listening Calendar",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = colors.labelPrimary
-                        )
-                        Text(
-                            text = "$activeDaysCount active days · ${formatSummaryDuration(totalYearMs)} in the last year",
-                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                            color = colors.labelSecondary
-                        )
-                    }
-                    SheetCircleIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = "Close Listening Calendar",
-                        onClick = onDismiss
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Listening Calendar",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.labelPrimary
                     )
+                    Text(
+                        text = "$activeDaysCount active days · ${formatSummaryDuration(totalYearMs)} in the last year",
+                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                        color = colors.labelSecondary
+                    )
+                }
+                SheetCircleIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Close Listening Calendar",
+                    onClick = requestDismiss
+                )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -637,4 +629,3 @@ fun ActivityCalendarSheet(
             }
         }
     }
-}

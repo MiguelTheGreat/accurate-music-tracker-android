@@ -51,8 +51,11 @@ import com.musictracker.app.domain.model.RecentAlbumStat
 import com.musictracker.app.ui.common.formatSummaryDuration
 import com.musictracker.app.ui.components.content.ArtworkThumbnail
 import com.musictracker.app.ui.components.content.StandardMaterialCard
+import com.musictracker.app.ui.components.glass.LiquidMorphOrigin
+import com.musictracker.app.ui.components.glass.captureLiquidOrigin
 import com.musictracker.app.ui.components.glass.liquidBounce
 import com.musictracker.app.ui.components.glass.liquidMaterialize
+import com.musictracker.app.ui.components.glass.rememberLiquidOriginAnchor
 import com.musictracker.app.ui.theme.LiquidGlassMotion
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
@@ -72,6 +75,7 @@ data class RecentAlbumItem(
 fun RecentAlbumsSection(
     albums: List<RecentAlbumItem>,
     onAlbumClick: (RecentAlbumItem) -> Unit,
+    onAlbumClickWithOrigin: ((RecentAlbumItem, com.musictracker.app.ui.components.glass.LiquidMorphOrigin?) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (albums.isEmpty()) return
@@ -108,9 +112,17 @@ fun RecentAlbumsSection(
                 items = albums,
                 key = { "${it.stat.artist}::${it.stat.album}" }
             ) { item ->
+                val cardAnchor = rememberLiquidOriginAnchor()
                 RecentAlbumCard(
                     item = item,
-                    onClick = { onAlbumClick(item) }
+                    onClick = {
+                        if (onAlbumClickWithOrigin != null) {
+                            onAlbumClickWithOrigin(item, cardAnchor.toOrigin(18.dp))
+                        } else {
+                            onAlbumClick(item)
+                        }
+                    },
+                    modifier = Modifier.captureLiquidOrigin(cardAnchor)
                 )
             }
         }

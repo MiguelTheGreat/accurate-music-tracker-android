@@ -76,6 +76,11 @@ import com.musictracker.app.ui.components.content.StandardMaterialCard
 import com.musictracker.app.ui.components.glass.LiquidGlassButton
 import com.musictracker.app.ui.components.glass.LiquidGlassSegmentedControl
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
+import com.musictracker.app.ui.components.glass.LiquidMorphOrigin
+import com.musictracker.app.ui.components.glass.LiquidWaterModal
+import com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy
+import com.musictracker.app.ui.components.glass.captureLiquidOrigin
+import com.musictracker.app.ui.components.glass.rememberLiquidOriginAnchor
 import com.musictracker.app.ui.components.glass.LiquidGlassVariant
 import com.musictracker.app.ui.components.motion.RollingNumberText
 import com.musictracker.app.ui.navigation.TestTags
@@ -109,8 +114,11 @@ fun StatsRoute(
     var showShareActionSheet by remember { mutableStateOf(false) }
     var showBlendSheet by remember { mutableStateOf(false) }
     var showTrophyCabinet by remember { mutableStateOf(false) }
+    var trophyCabinetOrigin by remember { mutableStateOf<LiquidMorphOrigin?>(null) }
     var showKeepsakesVault by remember { mutableStateOf(false) }
+    var keepsakesVaultOrigin by remember { mutableStateOf<LiquidMorphOrigin?>(null) }
     var selectedKeepsake by remember { mutableStateOf<com.musictracker.app.ui.screens.home.RecentAlbumItem?>(null) }
+    var selectedKeepsakeOrigin by remember { mutableStateOf<LiquidMorphOrigin?>(null) }
     var showRecap by remember { mutableStateOf(false) }
     var showActivityCalendar by remember { mutableStateOf(false) }
     var pendingBlendCode by remember { mutableStateOf<String?>(null) }
@@ -176,10 +184,27 @@ fun StatsRoute(
         onArtistClick = viewModel::openArtistDetail,
         onShareClick = { showShareActionSheet = true },
         onOpenListeningLab = onOpenListeningLab,
-        onOpenKeepsakes = { showKeepsakesVault = true },
-        onOpenKeepsakeItem = { selectedKeepsake = it },
+        onOpenKeepsakes = {
+            keepsakesVaultOrigin = null
+            showKeepsakesVault = true
+        },
+        onOpenKeepsakesWithOrigin = { origin ->
+            keepsakesVaultOrigin = origin
+            showKeepsakesVault = true
+        },
+        onOpenKeepsakeItem = {
+            selectedKeepsakeOrigin = null
+            selectedKeepsake = it
+        },
         albumArtworkResolver = viewModel::getCachedAlbumArtworkFile,
-        onViewAllBadges = { showTrophyCabinet = true },
+        onViewAllBadges = {
+            trophyCabinetOrigin = null
+            showTrophyCabinet = true
+        },
+        onViewAllBadgesWithOrigin = { origin ->
+            trophyCabinetOrigin = origin
+            showTrophyCabinet = true
+        },
         onOpenCalendar = { showActivityCalendar = true },
         modifier = modifier
     )
@@ -226,7 +251,11 @@ fun StatsRoute(
         TrophyCabinetSheet(
             milestones = uiState.insights.milestones,
             secretTrophies = mergedSecretTrophies,
-            onDismiss = { showTrophyCabinet = false }
+            onDismiss = {
+                showTrophyCabinet = false
+                trophyCabinetOrigin = null
+            },
+            origin = trophyCabinetOrigin
         )
     }
 
@@ -235,9 +264,19 @@ fun StatsRoute(
             completedAlbums = uiState.completedAlbums,
             onSelectAlbum = { item ->
                 showKeepsakesVault = false
+                selectedKeepsakeOrigin = null
                 selectedKeepsake = item
             },
-            onDismiss = { showKeepsakesVault = false }
+            onSelectAlbumWithOrigin = { item, origin ->
+                showKeepsakesVault = false
+                selectedKeepsakeOrigin = origin
+                selectedKeepsake = item
+            },
+            onDismiss = {
+                showKeepsakesVault = false
+                keepsakesVaultOrigin = null
+            },
+            origin = keepsakesVaultOrigin
         )
     }
 
@@ -245,8 +284,12 @@ fun StatsRoute(
     if (activeKeepsake != null) {
         com.musictracker.app.ui.share.AlbumShareSheet(
             item = activeKeepsake,
-            onDismiss = { selectedKeepsake = null },
-            onRefreshAlbumMetadata = viewModel::refreshAlbumMetadata
+            onDismiss = {
+                selectedKeepsake = null
+                selectedKeepsakeOrigin = null
+            },
+            onRefreshAlbumMetadata = viewModel::refreshAlbumMetadata,
+            origin = selectedKeepsakeOrigin
         )
     }
 
@@ -362,84 +405,72 @@ private fun ShareActionSheet(
     onDismiss: () -> Unit
 ) {
     val colors = LiquidGlassTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
-    ) {
-        LiquidGlassSheet(
-            isExpanded = sheetState.currentValue == SheetValue.Expanded,
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
+    LiquidWaterModal(
+        onDismiss = onDismiss,
+        originPolicy = LiquidWaterOriginPolicy.NAVBAR,
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp)
+    ) { _ ->
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            Text(
+                text = "Share & Social",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.labelPrimary
+            )
+            LiquidGlassButton(
+                onClick = onOpenRecap,
+                variant = LiquidGlassVariant.Prominent,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                Text(
-                    text = "Share & Social",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.labelPrimary
+                Icon(
+                    imageVector = Icons.Rounded.Slideshow,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
                 )
-                LiquidGlassButton(
-                    onClick = onOpenRecap,
-                    variant = LiquidGlassVariant.Prominent,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Slideshow,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Collectozine",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-                LiquidGlassButton(
-                    onClick = onShareStatsCard,
-                    variant = LiquidGlassVariant.Regular,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Share,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Share Stats Card",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-                LiquidGlassButton(
-                    onClick = onBlendWithFriend,
-                    variant = LiquidGlassVariant.Regular,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Blend with a Friend",
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Collectozine",
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+            LiquidGlassButton(
+                onClick = onShareStatsCard,
+                variant = LiquidGlassVariant.Regular,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Share,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Share Stats Card",
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+            LiquidGlassButton(
+                onClick = onBlendWithFriend,
+                variant = LiquidGlassVariant.Regular,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Blend with a Friend",
+                    style = MaterialTheme.typography.labelLarge
+                )
             }
         }
     }
@@ -457,9 +488,11 @@ fun StatsScreenContent(
     onShareClick: () -> Unit = {},
     onOpenListeningLab: () -> Unit = {},
     onOpenKeepsakes: () -> Unit = {},
+    onOpenKeepsakesWithOrigin: ((LiquidMorphOrigin?) -> Unit)? = null,
     onOpenKeepsakeItem: (com.musictracker.app.ui.screens.home.RecentAlbumItem) -> Unit = {},
     albumArtworkResolver: (artist: String, album: String) -> File? = { _, _ -> null },
     onViewAllBadges: () -> Unit = {},
+    onViewAllBadgesWithOrigin: ((LiquidMorphOrigin?) -> Unit)? = null,
     onOpenCalendar: () -> Unit = {}
 ) {
     val colors = LiquidGlassTheme.colors
@@ -715,16 +748,24 @@ fun StatsScreenContent(
                         }
                     }
 
+                    val keepsakesAnchor = rememberLiquidOriginAnchor()
                     com.musictracker.app.ui.components.glass.LiquidGlassSurface(
                         modifier = Modifier
                             .weight(1f)
+                            .captureLiquidOrigin(keepsakesAnchor)
                             .liquidBounce(pressed = keepsakesPressed, shape = LiquidGlassShapes.Capsule)
                             .touchPointIllumination(shape = LiquidGlassShapes.Capsule)
                             .clip(LiquidGlassShapes.Capsule)
                             .clickable(
                                 interactionSource = keepsakesInteraction,
                                 indication = null,
-                                onClick = onOpenKeepsakes
+                                onClick = {
+                                    if (onOpenKeepsakesWithOrigin != null) {
+                                        onOpenKeepsakesWithOrigin(keepsakesAnchor.toOrigin(28.dp))
+                                    } else {
+                                        onOpenKeepsakes()
+                                    }
+                                }
                             ),
                         variant = LiquidGlassVariant.Regular,
                         shape = LiquidGlassShapes.Capsule,
@@ -750,10 +791,18 @@ fun StatsScreenContent(
 
         if (uiState.insights.milestones.isNotEmpty() || uiState.insights.streak.activeDaysCount > 0) {
             item(key = "stats_streaks_milestones") {
+                val trophiesAnchor = rememberLiquidOriginAnchor()
                 StreaksAndMilestonesSection(
                     streak = uiState.insights.streak,
                     milestones = uiState.insights.milestones,
-                    onViewAllBadges = onViewAllBadges
+                    onViewAllBadges = {
+                        if (onViewAllBadgesWithOrigin != null) {
+                            onViewAllBadgesWithOrigin(trophiesAnchor.toOrigin(22.dp))
+                        } else {
+                            onViewAllBadges()
+                        }
+                    },
+                    modifier = Modifier.captureLiquidOrigin(trophiesAnchor)
                 )
             }
         }

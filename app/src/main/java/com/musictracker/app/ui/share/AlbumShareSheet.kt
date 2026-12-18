@@ -90,37 +90,30 @@ private val ALBUM_SHARE_CARD_SHAPE = concentricRoundedShape(28.dp, ALBUM_SHARE_S
 fun AlbumShareSheet(
     item: RecentAlbumItem,
     onDismiss: () -> Unit,
-    onRefreshAlbumMetadata: (suspend (artist: String, album: String) -> com.musictracker.app.data.artwork.AlbumSyncResult?)? = null
+    onRefreshAlbumMetadata: (suspend (artist: String, album: String) -> com.musictracker.app.data.artwork.AlbumSyncResult?)? = null,
+    origin: com.musictracker.app.ui.components.glass.LiquidMorphOrigin? = null
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
-    ) {
-        LiquidGlassSheet(
-            isExpanded = sheetState.currentValue == SheetValue.Expanded,
-            contentPadding = PaddingValues(
-                horizontal = ALBUM_SHARE_SHEET_PADDING,
-                vertical = ALBUM_SHARE_SHEET_PADDING
+    com.musictracker.app.ui.components.glass.LiquidWaterModal(
+        onDismiss = onDismiss,
+        originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.SOURCE_CARD,
+        origin = origin,
+        contentPadding = PaddingValues(
+            horizontal = ALBUM_SHARE_SHEET_PADDING,
+            vertical = ALBUM_SHARE_SHEET_PADDING
+        )
+    ) { requestDismiss ->
+        if (item.completedInOrder) {
+            AlbumCompleteKeepsakeContent(
+                item = item,
+                onDismiss = requestDismiss,
+                onRefreshAlbumMetadata = onRefreshAlbumMetadata
             )
-        ) {
-            if (item.completedInOrder) {
-                AlbumCompleteKeepsakeContent(
-                    item = item,
-                    onDismiss = onDismiss,
-                    onRefreshAlbumMetadata = onRefreshAlbumMetadata
-                )
-            } else {
-                AlbumListeningJourneyContent(
-                    item = item,
-                    onDismiss = onDismiss,
-                    onRefreshAlbumMetadata = onRefreshAlbumMetadata
-                )
-            }
+        } else {
+            AlbumListeningJourneyContent(
+                item = item,
+                onDismiss = requestDismiss,
+                onRefreshAlbumMetadata = onRefreshAlbumMetadata
+            )
         }
     }
 }

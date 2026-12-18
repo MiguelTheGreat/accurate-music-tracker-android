@@ -60,7 +60,12 @@ import com.musictracker.app.ui.components.content.ArtworkThumbnail
 import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.content.deterministicArtworkColors
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
+import com.musictracker.app.ui.components.glass.LiquidMorphOrigin
+import com.musictracker.app.ui.components.glass.LiquidWaterModal
+import com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy
+import com.musictracker.app.ui.components.glass.captureLiquidOrigin
 import com.musictracker.app.ui.components.glass.liquidBounce
+import com.musictracker.app.ui.components.glass.rememberLiquidOriginAnchor
 import com.musictracker.app.ui.components.glass.touchPointIllumination
 import com.musictracker.app.ui.screens.home.RecentAlbumItem
 import com.musictracker.app.ui.theme.CollectoHapticKind
@@ -96,104 +101,87 @@ fun KeepsakesVaultSheet(
     completedAlbums: List<RecentAlbumItem>,
     onSelectAlbum: (RecentAlbumItem) -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    origin: LiquidMorphOrigin? = null,
+    onSelectAlbumWithOrigin: ((RecentAlbumItem, LiquidMorphOrigin?) -> Unit)? = null
 ) {
     val colors = LiquidGlassTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    // Prevent upward scroll inside the grid from accidentally dismissing the tall bottom sheet.
-    val antiDismissScroll = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset = if (available.y > 0f) Offset(0f, available.y) else Offset.Zero
-
-            override suspend fun onPostFling(
-                consumed: Velocity,
-                available: Velocity
-            ): Velocity = if (available.y > 0f) Velocity(0f, available.y) else Velocity.Zero
-        }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        dragHandle = null,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
-    ) {
-        LiquidGlassSheet(
-            isExpanded = sheetState.currentValue == SheetValue.Expanded,
-            contentPadding = PaddingValues(
-                horizontal = KEEPSAKES_SHEET_PADDING,
-                vertical = KEEPSAKES_SHEET_PADDING
-            ),
-            modifier = modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
+    LiquidWaterModal(
+        onDismiss = onDismiss,
+        originPolicy = LiquidWaterOriginPolicy.SOURCE_CARD,
+        origin = origin,
+        contentPadding = PaddingValues(
+            horizontal = KEEPSAKES_SHEET_PADDING,
+            vertical = KEEPSAKES_SHEET_PADDING
+        )
+    ) { requestDismiss ->
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
+            // Header
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Header
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Keepsakes",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = colors.labelPrimary
-                        )
-                        val subtitle = when (completedAlbums.size) {
-                            0 -> "Albums heard in full, in track order"
-                            1 -> "1 album preserved in full"
-                            else -> "${completedAlbums.size} albums preserved in full"
-                        }
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                            color = colors.labelSecondary
-                        )
+                    Text(
+                        text = "Keepsakes",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        color = colors.labelPrimary
+                    )
+                    val subtitle = when (completedAlbums.size) {
+                        0 -> "Albums heard in full, in track order"
+                        1 -> "1 album preserved in full"
+                        else -> "${completedAlbums.size} albums preserved in full"
                     }
-
-                    SheetCircleIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = "Close keepsakes vault",
-                        onClick = onDismiss
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                        color = colors.labelSecondary
                     )
                 }
 
-                if (completedAlbums.isEmpty()) {
-                    EmptyKeepsakesVitrine()
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 520.dp)
-                            .nestedScroll(antiDismissScroll),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(bottom = 10.dp)
-                    ) {
-                        items(
-                            items = completedAlbums,
-                            key = { "${it.stat.artist}::${it.stat.album}" }
-                        ) { item ->
-                            EmbossedKeepsakeGlassTile(
-                                item = item,
-                                onClick = { onSelectAlbum(item) }
-                            )
-                        }
+                SheetCircleIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Close keepsakes vault",
+                    onClick = requestDismiss
+                )
+            }
+
+            if (completedAlbums.isEmpty()) {
+                EmptyKeepsakesVitrine()
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 520.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    contentPadding = PaddingValues(bottom = 10.dp)
+                ) {
+                    items(
+                        items = completedAlbums,
+                        key = { "${it.stat.artist}::${it.stat.album}" }
+                    ) { item ->
+                        val tileAnchor = rememberLiquidOriginAnchor()
+                        EmbossedKeepsakeGlassTile(
+                            item = item,
+                            onClick = {
+                                if (onSelectAlbumWithOrigin != null) {
+                                    onSelectAlbumWithOrigin(item, tileAnchor.toOrigin(20.dp))
+                                } else {
+                                    onSelectAlbum(item)
+                                }
+                            },
+                            modifier = Modifier.captureLiquidOrigin(tileAnchor)
+                        )
                     }
                 }
             }

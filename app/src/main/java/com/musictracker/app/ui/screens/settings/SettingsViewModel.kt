@@ -244,7 +244,7 @@ class SettingsViewModel(
         )
     }.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.Lazily,
         initialValue = SettingsUiState(
             isNotificationAccessGranted = isNotificationAccessGrantedFlow.value,
             isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizationsFlow.value,

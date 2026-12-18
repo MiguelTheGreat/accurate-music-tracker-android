@@ -157,10 +157,13 @@ fun HomeRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
+    val resumeScope = androidx.compose.runtime.rememberCoroutineScope()
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        viewModel.refreshPermissionAndDay()
-        if (systemPermissionHelper.isNotificationAccessGranted()) {
-            com.musictracker.app.tracking.MusicNotificationListenerService.ensureConnectedOrSync(context)
+        resumeScope.launch(Dispatchers.IO) {
+            viewModel.refreshPermissionAndDay()
+            if (systemPermissionHelper.isNotificationAccessGranted()) {
+                com.musictracker.app.tracking.MusicNotificationListenerService.ensureConnectedOrSync(context)
+            }
         }
     }
 
@@ -280,6 +283,7 @@ fun HomeScreenContent(
     val unlockThresholdPx = remember(density) { with(density) { 420.dp.toPx() } }
     var unlockDragPx by remember { mutableFloatStateOf(0f) }
     var selectedAlbumKey by remember { mutableStateOf<String?>(null) }
+    var selectedAlbumOrigin by remember { mutableStateOf<com.musictracker.app.ui.components.glass.LiquidMorphOrigin?>(null) }
 
     val canUnlockMore = !uiState.isFullHistoryUnlocked && uiState.hasMoreHistory
     val unlockProgress = if (canUnlockMore && unlockThresholdPx > 0f) {
@@ -419,27 +423,18 @@ fun HomeScreenContent(
             when (sectionId) {
                 com.musictracker.app.data.preferences.HomeSectionId.NOW_TRACKING -> {
                     item(key = "home_now_tracking") {
-                        val motionFeel = com.musictracker.app.ui.theme.rememberEffectiveMotionFeel()
                         Spacer(modifier = Modifier.height(8.dp))
                         SectionTitle(text = "Now Tracking")
                         Spacer(modifier = Modifier.height(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .animateContentSize(
-                                    animationSpec = com.musictracker.app.ui.theme.fluidContainerSpring(motionFeel)
-                                )
-                        ) {
-                            NowTrackingGlassCard(
-                                nowTracking = uiState.nowTracking,
-                                resolvedArtworkPath = uiState.nowTrackingArtworkPath,
-                                clock = clock,
-                                quickLaunchApps = uiState.quickLaunchApps,
-                                onTogglePlayPause = onTogglePlayPause,
-                                onLaunchMusicApp = onLaunchMusicApp,
-                                modifier = Modifier.testTag(TestTags.HOME_NOW_TRACKING_CARD)
-                            )
-                        }
+                        NowTrackingGlassCard(
+                            nowTracking = uiState.nowTracking,
+                            resolvedArtworkPath = uiState.nowTrackingArtworkPath,
+                            clock = clock,
+                            quickLaunchApps = uiState.quickLaunchApps,
+                            onTogglePlayPause = onTogglePlayPause,
+                            onLaunchMusicApp = onLaunchMusicApp,
+                            modifier = Modifier.testTag(TestTags.HOME_NOW_TRACKING_CARD)
+                        )
                     }
                 }
 
@@ -459,6 +454,12 @@ fun HomeScreenContent(
                             RecentAlbumsSection(
                                 albums = uiState.recentAlbums,
                                 onAlbumClick = { clicked ->
+                                    selectedAlbumOrigin = null
+                                    selectedAlbumKey = com.musictracker.app.domain.stats.ListeningInsightsCalculator
+                                        .albumKey(clicked.stat.artist, clicked.stat.album)
+                                },
+                                onAlbumClickWithOrigin = { clicked, origin ->
+                                    selectedAlbumOrigin = origin
                                     selectedAlbumKey = com.musictracker.app.domain.stats.ListeningInsightsCalculator
                                         .albumKey(clicked.stat.artist, clicked.stat.album)
                                 }
@@ -537,8 +538,12 @@ fun HomeScreenContent(
     if (activeAlbum != null) {
         AlbumShareSheet(
             item = activeAlbum,
-            onDismiss = { selectedAlbumKey = null },
-            onRefreshAlbumMetadata = onRefreshAlbumMetadata
+            onDismiss = {
+                selectedAlbumKey = null
+                selectedAlbumOrigin = null
+            },
+            onRefreshAlbumMetadata = onRefreshAlbumMetadata,
+            origin = selectedAlbumOrigin
         )
     }
 }

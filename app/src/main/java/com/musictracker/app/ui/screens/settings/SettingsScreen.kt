@@ -1156,58 +1156,53 @@ private fun ImportFormatSheet(
     onSelectFormat: (ImportFormat) -> Unit
 ) {
     val colors = LiquidGlassTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        dragHandle = null
-    ) {
-        LiquidGlassSheet(isExpanded = false) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Import & Restore History",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.labelPrimary
-                )
-                Text(
-                    text = "Choose a format to merge into your local Collecto library. Duplicate listens within 5 seconds are automatically skipped.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.labelSecondary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
+    com.musictracker.app.ui.components.glass.LiquidWaterModal(
+        onDismiss = onDismiss,
+        originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.NAVBAR
+    ) { _ ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Import & Restore History",
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.labelPrimary
+            )
+            Text(
+                text = "Choose a format to merge into your local Collecto library. Duplicate listens within 5 seconds are automatically skipped.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.labelSecondary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
 
-                ImportFormatOption(
-                    title = "Collecto JSON Backup",
-                    subtitle = "Restore tracks & listens exported from Collecto",
-                    variant = LiquidGlassVariant.Prominent,
-                    onClick = { onSelectFormat(ImportFormat.COLLECTO_JSON) }
-                )
-                ImportFormatOption(
-                    title = "Spotify Extended History (JSON)",
-                    subtitle = "Streaming_History_Audio_*.json / endsong_*.json",
-                    variant = LiquidGlassVariant.Regular,
-                    onClick = { onSelectFormat(ImportFormat.SPOTIFY_EXTENDED_JSON) }
-                )
-                ImportFormatOption(
-                    title = "Last.fm Scrobbles (CSV)",
-                    subtitle = "Standard Last.fm CSV export (artist, album, track, date)",
-                    variant = LiquidGlassVariant.Regular,
-                    onClick = { onSelectFormat(ImportFormat.LASTFM_CSV) }
-                )
-                ImportFormatOption(
-                    title = "Last.fm Scrobbles (JSON)",
-                    subtitle = "Last.fm API recenttracks or JSON array export",
-                    variant = LiquidGlassVariant.Regular,
-                    onClick = { onSelectFormat(ImportFormat.LASTFM_JSON) }
-                )
-            }
+            ImportFormatOption(
+                title = "Collecto JSON Backup",
+                subtitle = "Restore tracks & listens exported from Collecto",
+                variant = LiquidGlassVariant.Prominent,
+                onClick = { onSelectFormat(ImportFormat.COLLECTO_JSON) }
+            )
+            ImportFormatOption(
+                title = "Spotify Extended History (JSON)",
+                subtitle = "Streaming_History_Audio_*.json / endsong_*.json",
+                variant = LiquidGlassVariant.Regular,
+                onClick = { onSelectFormat(ImportFormat.SPOTIFY_EXTENDED_JSON) }
+            )
+            ImportFormatOption(
+                title = "Last.fm Scrobbles (CSV)",
+                subtitle = "Standard Last.fm CSV export (artist, album, track, date)",
+                variant = LiquidGlassVariant.Regular,
+                onClick = { onSelectFormat(ImportFormat.LASTFM_CSV) }
+            )
+            ImportFormatOption(
+                title = "Last.fm Scrobbles (JSON)",
+                subtitle = "Last.fm API recenttracks or JSON array export",
+                variant = LiquidGlassVariant.Regular,
+                onClick = { onSelectFormat(ImportFormat.LASTFM_JSON) }
+            )
         }
     }
 }

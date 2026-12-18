@@ -22,8 +22,11 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -49,6 +52,9 @@ import com.musictracker.app.ui.screens.stats.StatsViewModel
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 import com.musictracker.app.worker.WeeklyDigestWorker
 
+private val TabSlideEasing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private const val TAB_SLIDE_DURATION_MS = 220
+
 private fun directionalEnterTransition(
     fromRoute: String?,
     toRoute: String?,
@@ -58,10 +64,8 @@ private fun directionalEnterTransition(
     val direction = tabTransitionDirection(fromRoute, toRoute)
     if (direction == 0) return EnterTransition.None
     return slideInHorizontally(
-        animationSpec = com.musictracker.app.ui.theme.tabMomentumSpring(feel),
+        animationSpec = tween(durationMillis = TAB_SLIDE_DURATION_MS, easing = TabSlideEasing),
         initialOffsetX = { fullWidth -> if (direction > 0) fullWidth else -fullWidth }
-    ) + androidx.compose.animation.fadeIn(
-        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
     )
 }
 
@@ -74,10 +78,8 @@ private fun directionalExitTransition(
     val direction = tabTransitionDirection(fromRoute, toRoute)
     if (direction == 0) return ExitTransition.None
     return slideOutHorizontally(
-        animationSpec = com.musictracker.app.ui.theme.tabMomentumSpring(feel),
+        animationSpec = tween(durationMillis = TAB_SLIDE_DURATION_MS, easing = TabSlideEasing),
         targetOffsetX = { fullWidth -> if (direction > 0) -fullWidth else fullWidth }
-    ) + androidx.compose.animation.fadeOut(
-        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
     )
 }
 
@@ -363,6 +365,13 @@ fun MusicTrackerNavHost(
                 }
             ) {
                 ScrollEdgeContainer(modifier = Modifier.fillMaxSize()) {
+                    val morphCoordinator = com.musictracker.app.ui.components.glass.LocalLiquidMorphCoordinator.current
+                    val isNavMorphed = morphCoordinator?.isNavBarMorphed == true
+                    val navBarHandoffAlpha by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (isNavMorphed) 0f else 1f,
+                        animationSpec = tween(durationMillis = if (isNavMorphed) 40 else 120),
+                        label = "navbar_water_handoff_alpha"
+                    )
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -385,7 +394,24 @@ fun MusicTrackerNavHost(
                                 }
                             },
                             isMinimized = isNavBarMinimized && !accessibility.reduceMotion,
-                            modifier = Modifier.testTag(TestTags.NAV_BAR)
+                            modifier = Modifier
+                                .testTag(TestTags.NAV_BAR)
+                                .onGloballyPositioned { coords ->
+                                    val pos = coords.positionOnScreen()
+                                    val sz = coords.size
+                                    if (sz.width > 0 && sz.height > 0) {
+                                        morphCoordinator?.navBarBoundsInScreen =
+                                            androidx.compose.ui.geometry.Rect(
+                                                left = pos.x,
+                                                top = pos.y,
+                                                right = pos.x + sz.width,
+                                                bottom = pos.y + sz.height
+                                            )
+                                    }
+                                }
+                                .graphicsLayer {
+                                    alpha = navBarHandoffAlpha
+                                }
                         )
                     }
                 }

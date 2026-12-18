@@ -85,47 +85,44 @@ fun DesktopSyncSheet(
     var pairingInput by remember { mutableStateOf("") }
     var manualEndpointInput by remember { mutableStateOf("") }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color.Transparent,
-        dragHandle = null
-    ) {
-        LiquidGlassSheet(isExpanded = true) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 640.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+    com.musictracker.app.ui.components.glass.LiquidWaterModal(
+        onDismiss = onDismiss,
+        originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.NAVBAR
+    ) { requestDismiss ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Sync with PC",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = colors.labelPrimary
-                        )
-                        Text(
-                            text = "Pair over local Wi-Fi to merge PC and phone listening history.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.labelSecondary
-                        )
-                    }
-                    SheetCircleIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = "Close PC sync sheet",
-                        onClick = onDismiss
+                    Text(
+                        text = "Sync with PC",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.labelPrimary
+                    )
+                    Text(
+                        text = "Pair over local Wi-Fi to merge PC and phone listening history.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.labelSecondary
                     )
                 }
+                SheetCircleIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Close PC sync sheet",
+                    onClick = requestDismiss
+                )
+            }
 
                 uiState.errorMessage?.let { error ->
                     SyncFeedbackCard(
@@ -279,7 +276,6 @@ fun DesktopSyncSheet(
             }
         }
     }
-}
 
 @Composable
 private fun PairedPeerCard(
