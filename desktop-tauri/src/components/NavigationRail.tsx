@@ -30,6 +30,9 @@ interface NavigationRailProps {
   onSelect: (tab: NavTab) => void;
 }
 
+import { motion } from "motion/react";
+import { dropletSpring } from "./motion/FluidMotionEngine";
+
 export const NavigationRail: React.FC<NavigationRailProps> = ({ activeTab, onSelect }) => {
   const activeIndex = Math.max(
     0,
@@ -43,31 +46,34 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({ activeTab, onSel
         <BrandIcon size={44} />
 
         <nav className="nav-items">
-          <div
+          <motion.div
             className="nav-indicator"
-            style={{ transform: `translateY(${indicatorOffset}px)` }}
+            animate={{ y: indicatorOffset }}
+            transition={dropletSpring("EXPRESSIVE")}
             aria-hidden="true"
           />
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = item.id === activeTab;
             return (
-              <button
+              <motion.button
                 key={item.id}
                 type="button"
+                whileTap={{ scale: 0.94 }}
+                transition={dropletSpring("EXPRESSIVE")}
                 className={`nav-item ${isActive ? "active" : ""}`}
                 onClick={() => onSelect(item.id)}
                 aria-current={isActive ? "page" : undefined}
               >
                 <Icon size={20} />
                 <span>{item.label}</span>
-              </button>
+              </motion.button>
             );
           })}
         </nav>
       </div>
 
-      <span className="nav-version tabular-nums tnum">v5.5</span>
+      <span className="nav-version tabular-nums tnum">v6.1</span>
     </aside>
   );
 };

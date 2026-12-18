@@ -269,6 +269,15 @@ object LiquidGlassOpticsTokens {
         magnification = 1.04f
     )
 
+    /** Lifted switch/slider water-droplet lens during active drag. */
+    val DropletLens = NavLens.copy(
+        refraction = 4.dp,
+        edgeThickness = 7.dp,
+        dispersion = 0.30.dp,
+        specularIntensity = 0.30f,
+        magnification = 1.06f
+    )
+
     /** Floating bottom sheets: matches the bottom dock's crisp Apple Frosted Glass blur & balance. */
     val Sheet = Regular.copy(
         blurRadius = 8.dp,
@@ -284,9 +293,9 @@ object LiquidGlassOpticsTokens {
 }
 
 object LiquidGlassMotion {
-    val SpringFluid = spring<Float>(dampingRatio = 0.78f, stiffness = 380f)
-    val SpringBounce = spring<Float>(dampingRatio = 0.58f, stiffness = 420f)
-    val ReducedMotionSpec = tween<Float>(durationMillis = 150, easing = LinearEasing)
+    val SpringFluid = spring<Float>(dampingRatio = 0.78f, stiffness = 360f)
+    val SpringBounce = spring<Float>(dampingRatio = 0.62f, stiffness = 420f)
+    val ReducedMotionSpec = tween<Float>(durationMillis = 120, easing = LinearEasing)
 
     fun fluidSpec(reduceMotion: Boolean): AnimationSpec<Float> =
         if (reduceMotion) ReducedMotionSpec else SpringFluid

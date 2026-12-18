@@ -9,17 +9,21 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import com.musictracker.app.ui.theme.LiquidGlassMetrics
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 
@@ -61,6 +65,27 @@ internal val LocalLiquidGlassSheetBackdrop = compositionLocalOf<LiquidGlassBackd
 val LocalContentMaterialBackdrop = compositionLocalOf<LiquidGlassBackdropState?> { null }
 
 /**
+ * Tracks active floating [LiquidGlassSheet] count so [LiquidGlassBackdropHost] can smoothly
+ * scale the parent screen back (`1f -> 0.958f`) with concentric rounded corners while a sheet
+ * is presented, creating Apple iOS-style spatial depth without touching individual sheet callers.
+ */
+@Stable
+class SheetDepthController {
+    private var activeCount by androidx.compose.runtime.mutableIntStateOf(0)
+    val isSheetOpen: Boolean get() = activeCount > 0
+
+    fun onSheetAppear() {
+        activeCount += 1
+    }
+
+    fun onSheetDisappear() {
+        activeCount = (activeCount - 1).coerceAtLeast(0)
+    }
+}
+
+internal val LocalSheetDepthController = compositionLocalOf<SheetDepthController?> { null }
+
+/**
  * Three-layer backdrop host for Apple HIG-faithful Liquid Glass in Jetpack Compose:
  * - [background] is the shared ambient background (e.g. auras + base surface) recorded into a
  *   pre-blurred [GraphicsLayer] on API 31+ (when Reduced Transparency is off) for cheap sampling
@@ -79,6 +104,7 @@ fun LiquidGlassBackdropHost(
     content: @Composable BoxScope.() -> Unit
 ) {
     val accessibility = LiquidGlassTheme.accessibility
+    val feel = com.musictracker.app.ui.theme.rememberEffectiveMotionFeel()
     val density = LocalDensity.current
     val graphicsLayer = rememberGraphicsLayer()
     val backgroundLayer = rememberGraphicsLayer()
@@ -88,6 +114,12 @@ fun LiquidGlassBackdropHost(
             backgroundLayer = backgroundLayer
         )
     }
+    val sheetDepthController = remember { SheetDepthController() }
+    val sheetDepthProgress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (sheetDepthController.isSheetOpen && !accessibility.reduceMotion) 1f else 0f,
+        animationSpec = com.musictracker.app.ui.theme.sheetBloomSpring(feel),
+        label = "sheet_backdrop_depth"
+    )
     val shouldRecord = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !accessibility.reduceTransparency
     val materialBlurPx = with(density) { LiquidGlassMetrics.BlurRadiusMaterial.toPx() }
     val backgroundBlurEffect = remember(shouldRecord, materialBlurPx) {
@@ -112,6 +144,17 @@ fun LiquidGlassBackdropHost(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    if (sheetDepthProgress > 0.002f) {
+                        val s = 1f - (0.042f * sheetDepthProgress)
+                        scaleX = s
+                        scaleY = s
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                            (24f * sheetDepthProgress).dp
+                        )
+                        clip = true
+                    }
+                }
                 .drawWithContent {
                     if (shouldRecord && size.width >= 1f && size.height >= 1f) {
                         backdropState.hasRecordedContent = false
@@ -143,9 +186,6 @@ fun LiquidGlassBackdropHost(
                                 backdropState.lastRecordedBgKey = backgroundKey
                                 backdropState.hasRecordedBackground = true
                             }
-                            // Draw the unblurred background into the screen/content layer,
-                            // while backgroundLayer itself carries the pre-blurred RenderEffect
-                            // for ContentMaterialSurface to sample.
                             drawContent()
                         } else {
                             backdropState.hasRecordedBackground = false
@@ -159,7 +199,8 @@ fun LiquidGlassBackdropHost(
             CompositionLocalProvider(
                 LocalLiquidGlassBackdrop provides null,
                 LocalLiquidGlassSheetBackdrop provides backdropState,
-                LocalContentMaterialBackdrop provides backdropState
+                LocalContentMaterialBackdrop provides backdropState,
+                LocalSheetDepthController provides sheetDepthController
             ) {
                 content()
             }
@@ -168,7 +209,8 @@ fun LiquidGlassBackdropHost(
         CompositionLocalProvider(
             LocalLiquidGlassBackdrop provides backdropState,
             LocalLiquidGlassSheetBackdrop provides backdropState,
-            LocalContentMaterialBackdrop provides backdropState
+            LocalContentMaterialBackdrop provides backdropState,
+            LocalSheetDepthController provides sheetDepthController
         ) {
             overlay()
         }

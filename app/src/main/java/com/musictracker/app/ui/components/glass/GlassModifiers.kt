@@ -89,8 +89,9 @@ fun Modifier.touchPointIllumination(
 }
 
 /**
- * Calm & Tactile press-in spring rebound (`scale 0.98f` with a shape-clipped subtle specular
- * sheen while held). Disabled automatically when Reduced Motion is active.
+ * Calm & Tactile gel press-in spring rebound (`scaleX 0.975f / scaleY 0.968f` with a
+ * shape-clipped specular sheen while held and buoyant `dropletSpring` release).
+ * Disabled automatically when Reduced Motion is active.
  */
 fun Modifier.liquidBounce(
     pressed: Boolean,
@@ -99,12 +100,24 @@ fun Modifier.liquidBounce(
 ): Modifier = composed {
     val accessibility = LiquidGlassTheme.accessibility
     val colors = LiquidGlassTheme.colors
-    if (!enabled || accessibility.reduceMotion) return@composed this
+    val feel = com.musictracker.app.ui.theme.rememberEffectiveMotionFeel()
+    if (!enabled || accessibility.reduceMotion || feel == com.musictracker.app.data.preferences.MotionFeel.REDUCED) {
+        return@composed this
+    }
 
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.98f else 1f,
-        animationSpec = LiquidGlassMotion.SpringBounce,
-        label = "liquid_bounce_scale"
+    val isSubtle = feel == com.musictracker.app.data.preferences.MotionFeel.SUBTLE
+    val targetScaleX = if (pressed) (if (isSubtle) 0.985f else 0.975f) else 1f
+    val targetScaleY = if (pressed) (if (isSubtle) 0.982f else 0.968f) else 1f
+
+    val scaleXAnim by animateFloatAsState(
+        targetValue = targetScaleX,
+        animationSpec = com.musictracker.app.ui.theme.dropletSpring(feel),
+        label = "liquid_bounce_scale_x"
+    )
+    val scaleYAnim by animateFloatAsState(
+        targetValue = targetScaleY,
+        animationSpec = com.musictracker.app.ui.theme.dropletSpring(feel),
+        label = "liquid_bounce_scale_y"
     )
     val pressSheen by animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
@@ -114,8 +127,8 @@ fun Modifier.liquidBounce(
 
     this
         .graphicsLayer {
-            this.scaleX = scale
-            this.scaleY = scale
+            this.scaleX = scaleXAnim
+            this.scaleY = scaleYAnim
             this.shape = shape
             this.clip = true
         }
@@ -130,7 +143,7 @@ fun Modifier.liquidBounce(
                 val brush = Brush.verticalGradient(
                     colorStops = arrayOf(
                         0.0f to colors.specularTopHighlight.copy(
-                            alpha = (if (colors.isDark) 0.18f else 0.24f) * pressSheen
+                            alpha = (if (colors.isDark) 0.20f else 0.26f) * pressSheen
                         ),
                         0.45f to midSheenColor,
                         1.0f to colors.specularBottomHighlight.copy(alpha = 0.10f * pressSheen)

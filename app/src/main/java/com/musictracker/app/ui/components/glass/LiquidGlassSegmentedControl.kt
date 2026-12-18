@@ -253,13 +253,19 @@ fun <T> LiquidGlassSegmentedControl(
                         )
                     }
                     .graphicsLayer {
-                        val travelStretch = if (accessibility.reduceMotion) {
+                        val travelDelta = if (accessibility.reduceMotion) {
                             0f
                         } else {
-                            abs(animatedIndex - targetIndexFloat).coerceIn(0f, 1f) * 0.10f
+                            abs(animatedIndex - targetIndexFloat).coerceIn(0f, 1.2f)
                         }
-                        scaleX = thumbScaleX + travelStretch
-                        scaleY = thumbScaleY - (travelStretch * 0.20f)
+                        val deform = com.musictracker.app.ui.theme.calculateDropletDeformation(
+                            velocityNormalized = travelDelta,
+                            baseScaleX = thumbScaleX,
+                            baseScaleY = thumbScaleY,
+                            maxStretch = 0.16f
+                        )
+                        scaleX = deform.scaleX
+                        scaleY = deform.scaleY
                     }
                     .then(
                         if (!colors.isDark) {

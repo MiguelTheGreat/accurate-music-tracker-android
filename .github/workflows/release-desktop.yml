@@ -78,9 +78,15 @@ jobs:
 
       - name: Compute monotonic MSI version and build Tauri v2 MSI
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
         run: |
           $commitCount = [int](git rev-list --count HEAD)
-          $msiVersion = "6.0.$commitCount"
+          $majorMinor = "6.1"
+          if ($env:RELEASE_TAG -match 'v?(\d+\.\d+)') {
+            $majorMinor = $Matches[1]
+          }
+          $msiVersion = "$majorMinor.$commitCount"
           Write-Host "Building Collecto PC Tauri v2 MSI with in-place upgrade version: $msiVersion"
 
           $tauriConfPath = "desktop-tauri/src-tauri/tauri.conf.json"

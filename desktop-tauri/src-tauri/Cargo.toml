@@ -1,6 +1,6 @@
 [package]
 name = "collecto-desktop"
-version = "5.5.0"
+version = "6.1.0"
 edition = "2021"
 description = "Collecto PC — Pure Rust + Tauri v2 Music Listening Tracker"
 

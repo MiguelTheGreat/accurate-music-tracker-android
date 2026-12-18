@@ -13,14 +13,10 @@ import { formatDuration, type MotionLevel, type StageStyle } from "../../api/tau
 // Spring Transition Helper
 // ---------------------------------------------------------------------------
 
+import { fluidContainerSpring } from "./FluidMotionEngine";
+
 export function getSpringTransition(motionLevel: MotionLevel = "EXPRESSIVE"): Transition {
-  if (motionLevel === "REDUCED") {
-    return { duration: 0.01 };
-  }
-  if (motionLevel === "SUBTLE") {
-    return { type: "spring", stiffness: 320, damping: 34, mass: 0.9 };
-  }
-  return { type: "spring", stiffness: 260, damping: 24, mass: 0.85 };
+  return fluidContainerSpring(motionLevel);
 }
 
 // ---------------------------------------------------------------------------

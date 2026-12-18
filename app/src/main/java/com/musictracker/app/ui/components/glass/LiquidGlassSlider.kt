@@ -92,21 +92,31 @@ fun LiquidGlassSlider(
     val isPressed by interactionSource.collectIsPressedAsState()
     val isDragged by interactionSource.collectIsDraggedAsState()
     var isInteracting by remember { mutableStateOf(false) }
+    var scrubVelocityNorm by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
 
+    val feel = com.musictracker.app.ui.theme.rememberEffectiveMotionFeel()
     val isActive = isInteracting || isPressed || isDragged
     val isLifted = isActive &&
         enabled &&
         !accessibility.reduceMotion &&
         !accessibility.reduceTransparency
 
+    val deform = com.musictracker.app.ui.theme.calculateDropletDeformation(
+        velocityNormalized = if (isLifted) scrubVelocityNorm else 0f,
+        baseScaleX = if (isLifted) 1.28f else 1f,
+        baseScaleY = if (isLifted) 1.14f else 1f,
+        maxStretch = 0.28f,
+        feel = feel
+    )
+
     val thumbScaleX by animateFloatAsState(
-        targetValue = if (isLifted) 1.28f else 1f,
-        animationSpec = LiquidGlassMotion.bounceSpec(accessibility.reduceMotion),
+        targetValue = deform.scaleX,
+        animationSpec = com.musictracker.app.ui.theme.dropletSpring(feel),
         label = "slider_thumb_scale_x"
     )
     val thumbScaleY by animateFloatAsState(
-        targetValue = if (isLifted) 1.14f else 1f,
-        animationSpec = LiquidGlassMotion.bounceSpec(accessibility.reduceMotion),
+        targetValue = deform.scaleY,
+        animationSpec = com.musictracker.app.ui.theme.dropletSpring(feel),
         label = "slider_thumb_scale_y"
     )
 
@@ -192,6 +202,7 @@ fun LiquidGlassSlider(
                     currentOnValueChange(initialValue)
 
                     var completed = false
+                    var lastPointerX = down.position.x
                     try {
                         while (true) {
                             val event = awaitPointerEvent()
@@ -202,6 +213,9 @@ fun LiquidGlassSlider(
                                 break
                             }
                             change.consume()
+                            val stepDx = kotlin.math.abs(change.position.x - lastPointerX)
+                            lastPointerX = change.position.x
+                            scrubVelocityNorm = (stepDx / 18f).coerceIn(0f, 1.3f)
                             val nextValue = pointerToValue(change.position.x)
                             currentOnValueChange(nextValue)
                             val nextStop = stopIndexFor(nextValue)
@@ -214,6 +228,7 @@ fun LiquidGlassSlider(
                         }
                     } finally {
                         isInteracting = false
+                        scrubVelocityNorm = 0f
                         if (completed) {
                             interactionSource.tryEmit(PressInteraction.Release(press))
                             interactionSource.tryEmit(DragInteraction.Stop(dragStart))

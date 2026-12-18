@@ -1,5 +1,7 @@
 package com.musictracker.app.ui.screens.home
 
+import androidx.compose.animation.animateContentSize
+
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -417,18 +419,27 @@ fun HomeScreenContent(
             when (sectionId) {
                 com.musictracker.app.data.preferences.HomeSectionId.NOW_TRACKING -> {
                     item(key = "home_now_tracking") {
+                        val motionFeel = com.musictracker.app.ui.theme.rememberEffectiveMotionFeel()
                         Spacer(modifier = Modifier.height(8.dp))
                         SectionTitle(text = "Now Tracking")
                         Spacer(modifier = Modifier.height(8.dp))
-                        NowTrackingGlassCard(
-                            nowTracking = uiState.nowTracking,
-                            resolvedArtworkPath = uiState.nowTrackingArtworkPath,
-                            clock = clock,
-                            quickLaunchApps = uiState.quickLaunchApps,
-                            onTogglePlayPause = onTogglePlayPause,
-                            onLaunchMusicApp = onLaunchMusicApp,
-                            modifier = Modifier.testTag(TestTags.HOME_NOW_TRACKING_CARD)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(
+                                    animationSpec = com.musictracker.app.ui.theme.fluidContainerSpring(motionFeel)
+                                )
+                        ) {
+                            NowTrackingGlassCard(
+                                nowTracking = uiState.nowTracking,
+                                resolvedArtworkPath = uiState.nowTrackingArtworkPath,
+                                clock = clock,
+                                quickLaunchApps = uiState.quickLaunchApps,
+                                onTogglePlayPause = onTogglePlayPause,
+                                onLaunchMusicApp = onLaunchMusicApp,
+                                modifier = Modifier.testTag(TestTags.HOME_NOW_TRACKING_CARD)
+                            )
+                        }
                     }
                 }
 

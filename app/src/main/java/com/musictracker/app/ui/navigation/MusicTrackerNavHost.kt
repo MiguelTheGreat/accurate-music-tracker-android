@@ -49,39 +49,35 @@ import com.musictracker.app.ui.screens.stats.StatsViewModel
 import com.musictracker.app.ui.theme.LiquidGlassTheme
 import com.musictracker.app.worker.WeeklyDigestWorker
 
-private const val NAV_TRANSITION_DURATION_MS = 260
-
 private fun directionalEnterTransition(
     fromRoute: String?,
     toRoute: String?,
-    reduceMotion: Boolean
+    feel: com.musictracker.app.data.preferences.MotionFeel
 ): EnterTransition {
-    if (reduceMotion) return EnterTransition.None
+    if (feel == com.musictracker.app.data.preferences.MotionFeel.REDUCED) return EnterTransition.None
     val direction = tabTransitionDirection(fromRoute, toRoute)
     if (direction == 0) return EnterTransition.None
     return slideInHorizontally(
-        animationSpec = tween(
-            durationMillis = NAV_TRANSITION_DURATION_MS,
-            easing = FastOutSlowInEasing
-        ),
+        animationSpec = com.musictracker.app.ui.theme.tabMomentumSpring(feel),
         initialOffsetX = { fullWidth -> if (direction > 0) fullWidth else -fullWidth }
+    ) + androidx.compose.animation.fadeIn(
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
     )
 }
 
 private fun directionalExitTransition(
     fromRoute: String?,
     toRoute: String?,
-    reduceMotion: Boolean
+    feel: com.musictracker.app.data.preferences.MotionFeel
 ): ExitTransition {
-    if (reduceMotion) return ExitTransition.None
+    if (feel == com.musictracker.app.data.preferences.MotionFeel.REDUCED) return ExitTransition.None
     val direction = tabTransitionDirection(fromRoute, toRoute)
     if (direction == 0) return ExitTransition.None
     return slideOutHorizontally(
-        animationSpec = tween(
-            durationMillis = NAV_TRANSITION_DURATION_MS,
-            easing = FastOutSlowInEasing
-        ),
+        animationSpec = com.musictracker.app.ui.theme.tabMomentumSpring(feel),
         targetOffsetX = { fullWidth -> if (direction > 0) -fullWidth else fullWidth }
+    ) + androidx.compose.animation.fadeOut(
+        animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
     )
 }
 
@@ -268,6 +264,7 @@ fun MusicTrackerNavHost(
 ) {
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
+    val motionFeel = com.musictracker.app.ui.theme.rememberEffectiveMotionFeel()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: AppDestination.HOME.route
 
@@ -344,12 +341,26 @@ fun MusicTrackerNavHost(
         overlay = {
             androidx.compose.animation.AnimatedVisibility(
                 visible = currentRoute != ROUTE_APPEARANCE_STUDIO && currentRoute != ROUTE_LISTENING_LAB,
-                enter = androidx.compose.animation.fadeIn(
-                    animationSpec = tween(durationMillis = if (accessibility.reduceMotion) 0 else 200)
-                ),
-                exit = androidx.compose.animation.fadeOut(
-                    animationSpec = tween(durationMillis = if (accessibility.reduceMotion) 0 else 160)
-                )
+                enter = if (accessibility.reduceMotion) {
+                    EnterTransition.None
+                } else {
+                    androidx.compose.animation.fadeIn(
+                        animationSpec = tween(durationMillis = 200)
+                    ) + androidx.compose.animation.scaleIn(
+                        initialScale = 0.92f,
+                        animationSpec = com.musictracker.app.ui.theme.dropletSpring(motionFeel)
+                    )
+                },
+                exit = if (accessibility.reduceMotion) {
+                    ExitTransition.None
+                } else {
+                    androidx.compose.animation.fadeOut(
+                        animationSpec = tween(durationMillis = 150)
+                    ) + androidx.compose.animation.scaleOut(
+                        targetScale = 0.92f,
+                        animationSpec = tween(durationMillis = 150)
+                    )
+                }
             ) {
                 ScrollEdgeContainer(modifier = Modifier.fillMaxSize()) {
                     Box(
@@ -388,28 +399,28 @@ fun MusicTrackerNavHost(
                 directionalEnterTransition(
                     fromRoute = initialState.destination.route,
                     toRoute = targetState.destination.route,
-                    reduceMotion = accessibility.reduceMotion
+                    feel = motionFeel
                 )
             },
             exitTransition = {
                 directionalExitTransition(
                     fromRoute = initialState.destination.route,
                     toRoute = targetState.destination.route,
-                    reduceMotion = accessibility.reduceMotion
+                    feel = motionFeel
                 )
             },
             popEnterTransition = {
                 directionalEnterTransition(
                     fromRoute = initialState.destination.route,
                     toRoute = targetState.destination.route,
-                    reduceMotion = accessibility.reduceMotion
+                    feel = motionFeel
                 )
             },
             popExitTransition = {
                 directionalExitTransition(
                     fromRoute = initialState.destination.route,
                     toRoute = targetState.destination.route,
-                    reduceMotion = accessibility.reduceMotion
+                    feel = motionFeel
                 )
             },
             modifier = Modifier
@@ -425,17 +436,20 @@ fun MusicTrackerNavHost(
                             ExitTransition.None
                         } else {
                             slideOutHorizontally(
-                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                animationSpec = com.musictracker.app.ui.theme.tabMomentumSpring(motionFeel),
                                 targetOffsetX = { fullWidth -> -fullWidth / 8 }
+                            ) + androidx.compose.animation.scaleOut(
+                                targetScale = 0.96f,
+                                animationSpec = com.musictracker.app.ui.theme.fluidContainerSpring(motionFeel)
                             ) + androidx.compose.animation.fadeOut(
-                                animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
                             )
                         }
                     } else {
                         directionalExitTransition(
                             fromRoute = initialState.destination.route,
                             toRoute = targetState.destination.route,
-                            reduceMotion = accessibility.reduceMotion
+                            feel = motionFeel
                         )
                     }
                 },
@@ -445,17 +459,20 @@ fun MusicTrackerNavHost(
                             EnterTransition.None
                         } else {
                             slideInHorizontally(
-                                animationSpec = tween(durationMillis = 220, delayMillis = 60, easing = FastOutSlowInEasing),
+                                animationSpec = com.musictracker.app.ui.theme.tabMomentumSpring(motionFeel),
                                 initialOffsetX = { fullWidth -> -fullWidth / 8 }
+                            ) + androidx.compose.animation.scaleIn(
+                                initialScale = 0.96f,
+                                animationSpec = com.musictracker.app.ui.theme.fluidContainerSpring(motionFeel)
                             ) + androidx.compose.animation.fadeIn(
-                                animationSpec = tween(durationMillis = 180, delayMillis = 60, easing = FastOutSlowInEasing)
+                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
                             )
                         }
                     } else {
                         directionalEnterTransition(
                             fromRoute = initialState.destination.route,
                             toRoute = targetState.destination.route,
-                            reduceMotion = accessibility.reduceMotion
+                            feel = motionFeel
                         )
                     }
                 }
@@ -468,17 +485,20 @@ fun MusicTrackerNavHost(
                             ExitTransition.None
                         } else {
                             slideOutHorizontally(
-                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                animationSpec = com.musictracker.app.ui.theme.tabMomentumSpring(motionFeel),
                                 targetOffsetX = { fullWidth -> -fullWidth / 8 }
+                            ) + androidx.compose.animation.scaleOut(
+                                targetScale = 0.96f,
+                                animationSpec = com.musictracker.app.ui.theme.fluidContainerSpring(motionFeel)
                             ) + androidx.compose.animation.fadeOut(
-                                animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
                             )
                         }
                     } else {
                         directionalExitTransition(
                             fromRoute = initialState.destination.route,
                             toRoute = targetState.destination.route,
-                            reduceMotion = accessibility.reduceMotion
+                            feel = motionFeel
                         )
                     }
                 },
@@ -488,17 +508,20 @@ fun MusicTrackerNavHost(
                             EnterTransition.None
                         } else {
                             slideInHorizontally(
-                                animationSpec = tween(durationMillis = 220, delayMillis = 60, easing = FastOutSlowInEasing),
+                                animationSpec = com.musictracker.app.ui.theme.tabMomentumSpring(motionFeel),
                                 initialOffsetX = { fullWidth -> -fullWidth / 8 }
+                            ) + androidx.compose.animation.scaleIn(
+                                initialScale = 0.96f,
+                                animationSpec = com.musictracker.app.ui.theme.fluidContainerSpring(motionFeel)
                             ) + androidx.compose.animation.fadeIn(
-                                animationSpec = tween(durationMillis = 180, delayMillis = 60, easing = FastOutSlowInEasing)
+                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
                             )
                         }
                     } else {
                         directionalEnterTransition(
                             fromRoute = initialState.destination.route,
                             toRoute = targetState.destination.route,
-                            reduceMotion = accessibility.reduceMotion
+                            feel = motionFeel
                         )
                     }
                 }
@@ -510,10 +533,13 @@ fun MusicTrackerNavHost(
                         EnterTransition.None
                     } else {
                         slideInHorizontally(
-                            animationSpec = tween(durationMillis = 240, delayMillis = 60, easing = FastOutSlowInEasing),
-                            initialOffsetX = { fullWidth -> fullWidth / 6 }
+                            animationSpec = com.musictracker.app.ui.theme.tabMomentumSpring(motionFeel),
+                            initialOffsetX = { fullWidth -> fullWidth / 5 }
+                        ) + androidx.compose.animation.scaleIn(
+                            initialScale = 0.95f,
+                            animationSpec = com.musictracker.app.ui.theme.fluidContainerSpring(motionFeel)
                         ) + androidx.compose.animation.fadeIn(
-                            animationSpec = tween(durationMillis = 200, delayMillis = 60, easing = FastOutSlowInEasing)
+                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
                         )
                     }
                 },
@@ -522,10 +548,13 @@ fun MusicTrackerNavHost(
                         ExitTransition.None
                     } else {
                         slideOutHorizontally(
-                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                            targetOffsetX = { fullWidth -> fullWidth / 6 }
+                            animationSpec = com.musictracker.app.ui.theme.tabMomentumSpring(motionFeel),
+                            targetOffsetX = { fullWidth -> fullWidth / 5 }
+                        ) + androidx.compose.animation.scaleOut(
+                            targetScale = 0.95f,
+                            animationSpec = com.musictracker.app.ui.theme.fluidContainerSpring(motionFeel)
                         ) + androidx.compose.animation.fadeOut(
-                            animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                            animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
                         )
                     }
                 }
@@ -539,10 +568,13 @@ fun MusicTrackerNavHost(
                         EnterTransition.None
                     } else {
                         slideInHorizontally(
-                            animationSpec = tween(durationMillis = 240, delayMillis = 60, easing = FastOutSlowInEasing),
-                            initialOffsetX = { fullWidth -> fullWidth / 6 }
+                            animationSpec = com.musictracker.app.ui.theme.tabMomentumSpring(motionFeel),
+                            initialOffsetX = { fullWidth -> fullWidth / 5 }
+                        ) + androidx.compose.animation.scaleIn(
+                            initialScale = 0.95f,
+                            animationSpec = com.musictracker.app.ui.theme.fluidContainerSpring(motionFeel)
                         ) + androidx.compose.animation.fadeIn(
-                            animationSpec = tween(durationMillis = 200, delayMillis = 60, easing = FastOutSlowInEasing)
+                            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
                         )
                     }
                 },
@@ -551,10 +583,13 @@ fun MusicTrackerNavHost(
                         ExitTransition.None
                     } else {
                         slideOutHorizontally(
-                            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-                            targetOffsetX = { fullWidth -> fullWidth / 6 }
+                            animationSpec = com.musictracker.app.ui.theme.tabMomentumSpring(motionFeel),
+                            targetOffsetX = { fullWidth -> fullWidth / 5 }
+                        ) + androidx.compose.animation.scaleOut(
+                            targetScale = 0.95f,
+                            animationSpec = com.musictracker.app.ui.theme.fluidContainerSpring(motionFeel)
                         ) + androidx.compose.animation.fadeOut(
-                            animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                            animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing)
                         )
                     }
                 }

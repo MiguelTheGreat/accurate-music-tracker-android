@@ -338,14 +338,20 @@ fun LiquidGlassNavBar(
                         )
                     }
                     .graphicsLayer {
-                        val travelStretch = if (accessibility.reduceMotion) {
+                        val travelDelta = if (accessibility.reduceMotion) {
                             0f
                         } else {
-                            abs(animatedLensIndexState.value - targetLensFloat)
-                                .coerceIn(0f, 1f) * 0.14f
+                            abs(animatedLensIndexState.value - targetLensFloat).coerceIn(0f, 1.2f)
                         }
-                        scaleX = lensScaleXState.value + travelStretch
-                        scaleY = lensScaleYState.value - (travelStretch * 0.25f)
+                        val deform = com.musictracker.app.ui.theme.calculateDropletDeformation(
+                            velocityNormalized = travelDelta,
+                            baseScaleX = lensScaleXState.value,
+                            baseScaleY = lensScaleYState.value,
+                            maxStretch = 0.20f,
+                            feel = motionFeel
+                        )
+                        scaleX = deform.scaleX
+                        scaleY = deform.scaleY
                     }
                     .then(
                         if (!colors.isDark) {
