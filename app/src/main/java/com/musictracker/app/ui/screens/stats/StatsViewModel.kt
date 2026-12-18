@@ -298,7 +298,8 @@ class StatsViewModel(
                 topTracks = state.topTracks,
                 topArtists = state.topArtists,
                 topAlbums = state.topAlbums,
-                artistTopTracks = state.selectedArtistTopTracks
+                artistTopTracks = state.selectedArtistTopTracks,
+                completedAlbumKeys = state.completedAlbumKeys
             )
         }
     }
@@ -380,7 +381,8 @@ class StatsViewModel(
         topTracks: List<TopTrackStat>,
         topArtists: List<TopArtistStat>,
         topAlbums: List<TopAlbumStat>,
-        artistTopTracks: List<TopTrackStat>
+        artistTopTracks: List<TopTrackStat>,
+        completedAlbumKeys: Set<String>
     ) {
         val repo = artworkRepository ?: return
         val combinedTracks = buildList {
@@ -435,7 +437,8 @@ class StatsViewModel(
                     )
                 }
             }
-            if (album.album.isNotBlank()) {
+            val insightAlbumKey = ListeningInsightsCalculator.albumKey(album.artist, album.album)
+            if (album.album.isNotBlank() && insightAlbumKey !in completedAlbumKeys) {
                 viewModelScope.launch {
                     repo.syncAlbumTracklist(
                         artist = album.artist,

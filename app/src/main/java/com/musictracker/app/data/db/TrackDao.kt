@@ -78,12 +78,15 @@ interface TrackDao {
                 WHEN :album != '' AND (
                     TRIM(album) = ''
                     OR (
-                        (LOWER(TRIM(album)) = LOWER(TRIM(normalized_title))
-                         OR LOWER(TRIM(album)) LIKE '% - single'
-                         OR LOWER(TRIM(album)) LIKE '% (single)'
-                         OR LOWER(TRIM(album)) LIKE '% - ep'
-                         OR LOWER(TRIM(album)) LIKE '% (ep)'
-                         OR (album_track_count IS NOT NULL AND album_track_count <= 1))
+                        (album_track_count IS NULL OR album_track_count <= 1)
+                        AND (
+                            LOWER(TRIM(album)) = LOWER(TRIM(normalized_title))
+                            OR LOWER(TRIM(album)) LIKE '% - single'
+                            OR LOWER(TRIM(album)) LIKE '% (single)'
+                            OR LOWER(TRIM(album)) LIKE '% - ep'
+                            OR LOWER(TRIM(album)) LIKE '% (ep)'
+                            OR (album_track_count IS NOT NULL AND album_track_count <= 1)
+                        )
                         AND (LOWER(TRIM(:album)) != LOWER(TRIM(normalized_title))
                              OR (:albumTrackCount IS NOT NULL AND :albumTrackCount > 1))
                     )

@@ -347,8 +347,11 @@ class ArtworkRepository(
                         if (matched == null || matched.sequentialTrackNumber in matchedTrackNumbers) continue
 
                         val isSameAlbumVariant = candidate.album.trim().startsWith(cleanAlbum, ignoreCase = true)
-                        val isUnclassifiedOrSingle = isSingleOrBlankAlbum(candidate) || (candidate.albumTrackCount ?: 0) <= 1
-                        val canRescue = isUnclassifiedOrSingle || (forceRefresh && isSameAlbumVariant)
+                        val isTitleTrackOfTarget = canonicalMatchText(candidate.normalizedTitle) == canonicalMatchText(cleanAlbum)
+                        val isDemoOrLiveAlbum = isDemoOrLiveRelease(candidate.album)
+                        val isUnclassifiedOrSingle = isSingleOrBlankAlbum(candidate)
+                        val canRescue = isUnclassifiedOrSingle ||
+                            (forceRefresh && (isSameAlbumVariant || isDemoOrLiveAlbum || isTitleTrackOfTarget))
                         if (!canRescue) continue
 
                         matchedCount++
@@ -411,7 +414,11 @@ class ArtworkRepository(
     private fun isSingleOrBlankAlbum(track: com.musictracker.app.data.db.TrackEntity): Boolean {
         val trimmedAlbum = track.album.trim()
         if (trimmedAlbum.isEmpty()) return true
-        if ((track.albumTrackCount ?: 0) == 1) return true
+        val trackCount = track.albumTrackCount ?: 0
+        // Never treat a track that already belongs to a multi-track album as a single,
+        // even if its title matches the album name (title track, e.g. "Lost Weekend" on Lost Weekend).
+        if (trackCount > 1) return false
+        if (trackCount == 1) return true
         val lowerAlbum = trimmedAlbum.lowercase(Locale.ROOT)
         val lowerTitle = track.normalizedTitle.trim().lowercase(Locale.ROOT)
         return lowerAlbum == lowerTitle ||
@@ -419,6 +426,12 @@ class ArtworkRepository(
             lowerAlbum.endsWith(" (single)") ||
             lowerAlbum.endsWith(" - ep") ||
             lowerAlbum.endsWith(" (ep)")
+    }
+
+    private fun isDemoOrLiveRelease(albumName: String): Boolean {
+        val lower = albumName.trim().lowercase(Locale.ROOT)
+        if (lower.isEmpty()) return false
+        return DEMO_OR_LIVE_RELEASE_REGEX.containsMatchIn(lower)
     }
 
     private fun isAlbumMetadataConsistent(tracks: List<com.musictracker.app.data.db.TrackEntity>): Boolean {
@@ -630,5 +643,6 @@ class ArtworkRepository(
         private val NON_ALNUM_REGEX = Regex("[^\\p{L}\\p{N}]+")
         private val FEATURE_BRACKET_REGEX = Regex("(?i)\\s*[\\(\\[]\\s*(?:feat\\.?|ft\\.?|featuring|with)\\s+[^\\)\\]]*[\\)\\]]")
         private val FEATURE_INLINE_REGEX = Regex("(?i)\\s+(?:feat\\.?|ft\\.?|featuring)\\s+.*$")
+        private val DEMO_OR_LIVE_RELEASE_REGEX = Regex("\\b(?:demos?|live|sessions?|outtakes?|b-sides?|bootlegs?|unplugged|acoustic)\\b", RegexOption.IGNORE_CASE)
     }
 }
