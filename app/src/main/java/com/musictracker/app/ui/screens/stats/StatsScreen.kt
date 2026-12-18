@@ -263,12 +263,10 @@ fun StatsRoute(
         KeepsakesVaultSheet(
             completedAlbums = uiState.completedAlbums,
             onSelectAlbum = { item ->
-                showKeepsakesVault = false
                 selectedKeepsakeOrigin = null
                 selectedKeepsake = item
             },
             onSelectAlbumWithOrigin = { item, origin ->
-                showKeepsakesVault = false
                 selectedKeepsakeOrigin = origin
                 selectedKeepsake = item
             },

@@ -187,6 +187,161 @@ internal class LiquidGlassEffectBuilder {
     }
 }
 
+/**
+ * API 33+ single-pass 3-sample AGSL shader for [LiquidWaterModal]'s same-window liquid morph.
+ * Evaluates an analytic rounded-rect SDF for the live morphing `rect` over a pre-blurred full-size
+ * backdrop layer (`content`), surging curved-rim refraction, RGB prism dispersion, subtle
+ * magnification, and 315° Fresnel rim flare during motion, then settling crystal clear at rest.
+ */
+internal const val LIQUID_MORPH_LENS_AGSL = """
+    uniform shader content;
+    uniform float2 resolution;
+    uniform float4 rect;
+    uniform float cornerRadius;
+    uniform float refraction;
+    uniform float edge;
+    uniform float dispersion;
+    uniform float magnification;
+    uniform float2 lightDir;
+    uniform float specular;
+    uniform float isDark;
+    uniform float4 tintColor;
+
+    half4 main(float2 fc) {
+        float2 rectMin = rect.xy;
+        float2 rectMax = rect.zw;
+        float2 rectSize = max(rectMax - rectMin, float2(2.0));
+        float2 center = (rectMin + rectMax) * 0.5;
+        float2 hs = rectSize * 0.5;
+        float r = clamp(cornerRadius, 0.5, min(hs.x, hs.y));
+
+        float2 p = fc - center;
+        float2 q = abs(p) - hs + float2(r);
+        float d = min(max(q.x, q.y), 0.0) + length(max(q, float2(0.0))) - r;
+
+        float mask = smoothstep(0.75, -0.75, d);
+        if (mask <= 0.001) {
+            return half4(0.0);
+        }
+
+        float2 g = (q.x > 0.0 && q.y > 0.0) ? normalize(q)
+                 : ((q.x > q.y) ? float2(1.0, 0.0) : float2(0.0, 1.0));
+        float2 n = float2(p.x < 0.0 ? -g.x : g.x, p.y < 0.0 ? -g.y : g.y);
+
+        float rim = 1.0 - clamp(-d / max(edge, 1.0), 0.0, 1.0);
+        float rim2 = rim * rim;
+        float bend = rim2 * (1.0 - sqrt(max(1.0 - rim2, 0.0)));
+
+        float2 lo = float2(0.5);
+        float2 hi = max(resolution - float2(0.5), lo);
+        float2 base = center + p / max(magnification, 0.01) - n * (bend * refraction);
+        float2 dOff = n * (bend * dispersion);
+
+        float4 cG = float4(content.eval(clamp(base, lo, hi)));
+        float cR = float(content.eval(clamp(base + dOff, lo, hi)).r);
+        float cB = float(content.eval(clamp(base - dOff, lo, hi)).b);
+        float3 col = float3(cR, cG.g, cB);
+
+        // Blend translucent glass tint over refracted backdrop
+        col = mix(col, tintColor.rgb, tintColor.a);
+
+        // Crisp 315° Fresnel rim highlight that flares during liquid motion
+        float rimHairline = smoothstep(0.74, 1.0, rim);
+        float rimLight = rimHairline * rimHairline;
+        float s1 = max(dot(n, lightDir), 0.0);
+        float s2 = max(dot(n, -lightDir), 0.0);
+        float spec = (s1 * s1 + 0.35 * s2 * s2 * s2) * rimLight * specular;
+        col += float3(spec);
+
+        float3 premul = clamp(col, float3(0.0), float3(1.0)) * mask;
+        return half4(half3(premul), half(mask));
+    }
+"""
+
+internal class LiquidMorphEffectBuilder {
+    private var shader: Any? = null
+    private var shaderFailed = false
+
+    fun buildMorphLens(
+        resolutionW: Float,
+        resolutionH: Float,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        cornerRadiusPx: Float,
+        refractionPx: Float,
+        edgePx: Float,
+        dispersionPx: Float,
+        magnification: Float,
+        lightX: Float,
+        lightY: Float,
+        specular: Float,
+        isDark: Boolean,
+        tintColor: Color
+    ): ComposeRenderEffect? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || shaderFailed) return null
+        if (resolutionW < 4f || resolutionH < 4f || right - left < 4f || bottom - top < 4f) return null
+        return runCatching {
+            buildApi33(
+                resolutionW = resolutionW,
+                resolutionH = resolutionH,
+                left = left,
+                top = top,
+                right = right,
+                bottom = bottom,
+                cornerRadiusPx = cornerRadiusPx,
+                refractionPx = refractionPx,
+                edgePx = edgePx,
+                dispersionPx = dispersionPx,
+                magnification = magnification,
+                lightX = lightX,
+                lightY = lightY,
+                specular = specular,
+                isDark = isDark,
+                tintColor = tintColor
+            )
+        }.getOrElse {
+            shaderFailed = true
+            null
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun buildApi33(
+        resolutionW: Float,
+        resolutionH: Float,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+        cornerRadiusPx: Float,
+        refractionPx: Float,
+        edgePx: Float,
+        dispersionPx: Float,
+        magnification: Float,
+        lightX: Float,
+        lightY: Float,
+        specular: Float,
+        isDark: Boolean,
+        tintColor: Color
+    ): ComposeRenderEffect {
+        val rs = (shader as? RuntimeShader) ?: RuntimeShader(LIQUID_MORPH_LENS_AGSL).also { shader = it }
+        rs.setFloatUniform("resolution", resolutionW, resolutionH)
+        rs.setFloatUniform("rect", left, top, right, bottom)
+        rs.setFloatUniform("cornerRadius", cornerRadiusPx.coerceAtLeast(0.5f))
+        rs.setFloatUniform("refraction", refractionPx)
+        rs.setFloatUniform("edge", edgePx)
+        rs.setFloatUniform("dispersion", dispersionPx)
+        rs.setFloatUniform("magnification", magnification)
+        rs.setFloatUniform("lightDir", lightX, lightY)
+        rs.setFloatUniform("specular", specular)
+        rs.setFloatUniform("isDark", if (isDark) 1f else 0f)
+        rs.setFloatUniform("tintColor", tintColor.red, tintColor.green, tintColor.blue, tintColor.alpha)
+        return RenderEffect.createRuntimeShaderEffect(rs, "content").asComposeRenderEffect()
+    }
+}
+
 /** API 31–32 tier: blur + saturation only (lighter tuning than before). */
 @RequiresApi(Build.VERSION_CODES.S)
 internal fun createLegacyBlurEffect(radiusPx: Float, saturation: Float): ComposeRenderEffect? {

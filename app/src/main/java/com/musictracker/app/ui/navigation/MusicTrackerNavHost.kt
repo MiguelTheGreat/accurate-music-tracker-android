@@ -22,11 +22,10 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -365,13 +364,7 @@ fun MusicTrackerNavHost(
                 }
             ) {
                 ScrollEdgeContainer(modifier = Modifier.fillMaxSize()) {
-                    val morphCoordinator = com.musictracker.app.ui.components.glass.LocalLiquidMorphCoordinator.current
-                    val isNavMorphed = morphCoordinator?.isNavBarMorphed == true
-                    val navBarHandoffAlpha by androidx.compose.animation.core.animateFloatAsState(
-                        targetValue = if (isNavMorphed) 0f else 1f,
-                        animationSpec = tween(durationMillis = if (isNavMorphed) 40 else 120),
-                        label = "navbar_water_handoff_alpha"
-                    )
+                    val overlayPortal = com.musictracker.app.ui.components.glass.LocalLiquidOverlayPortal.current
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -394,23 +387,16 @@ fun MusicTrackerNavHost(
                                 }
                             },
                             isMinimized = isNavBarMinimized && !accessibility.reduceMotion,
+                            navbarMorphProgressProvider = {
+                                overlayPortal?.navbarMorphProgress?.floatValue ?: 0f
+                            },
                             modifier = Modifier
                                 .testTag(TestTags.NAV_BAR)
                                 .onGloballyPositioned { coords ->
-                                    val pos = coords.positionOnScreen()
-                                    val sz = coords.size
-                                    if (sz.width > 0 && sz.height > 0) {
-                                        morphCoordinator?.navBarBoundsInScreen =
-                                            androidx.compose.ui.geometry.Rect(
-                                                left = pos.x,
-                                                top = pos.y,
-                                                right = pos.x + sz.width,
-                                                bottom = pos.y + sz.height
-                                            )
+                                    val bounds = coords.boundsInRoot()
+                                    if (bounds.width > 0f && bounds.height > 0f) {
+                                        overlayPortal?.navBarBoundsInRoot = bounds
                                     }
-                                }
-                                .graphicsLayer {
-                                    alpha = navBarHandoffAlpha
                                 }
                         )
                     }

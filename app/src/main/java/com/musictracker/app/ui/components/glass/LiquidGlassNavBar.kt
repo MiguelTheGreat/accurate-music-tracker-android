@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -145,6 +146,7 @@ fun LiquidGlassNavBar(
     selectedId: String,
     onSelect: (String) -> Unit,
     isMinimized: Boolean = false,
+    navbarMorphProgressProvider: () -> Float = { 0f },
     modifier: Modifier = Modifier
 ) {
     if (items.isEmpty()) return
@@ -226,10 +228,13 @@ fun LiquidGlassNavBar(
         label = "nav_lens_glow_alpha"
     )
 
+    val currentMorphProgressProvider by rememberUpdatedState(navbarMorphProgressProvider)
+
     val barDragModifier = Modifier.pointerInput(items.size, layoutDirection) {
         val isRtl = layoutDirection == LayoutDirection.Rtl
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            if (currentMorphProgressProvider() > 0.05f) return@awaitEachGesture
             val touchSlop = viewConfiguration.touchSlop
             val horizontalPaddingPx = NavBarHorizontalPadding.toPx()
             val tabGapPx = tabGap.toPx()
@@ -311,19 +316,44 @@ fun LiquidGlassNavBar(
         }
     }
 
-    LiquidGlassSurface(
+    Box(
         modifier = modifier
             .height(barHeight)
-            .then(barDragModifier),
-        variant = LiquidGlassVariant.Regular,
-        shape = LiquidGlassShapes.Capsule,
-        interactive = true,
-        contentPadding = PaddingValues(
-            horizontal = NavBarHorizontalPadding,
-            vertical = NavBarVerticalPadding
-        )
+            .then(barDragModifier)
     ) {
-        Box(contentAlignment = Alignment.CenterStart) {
+        // Capsule glass chrome hands off atomically at p > 0.001f to the expanding water modal
+        // in the exact same window (zero double-alpha, zero 120ms return lag).
+        LiquidGlassSurface(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    alpha = if (currentMorphProgressProvider() > 0.001f) 0f else 1f
+                },
+            variant = LiquidGlassVariant.Regular,
+            shape = LiquidGlassShapes.Capsule,
+            interactive = true,
+            contentPadding = PaddingValues(0.dp)
+        ) {}
+
+        // Tab icons & sliding lens dissolve smoothly over 0.00..0.30 of expansion and return
+        // continuously over 0.30..0.00 of collapse, all in GPU graphicsLayer (zero recomposition).
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .graphicsLayer {
+                    val p = currentMorphProgressProvider()
+                    val contentFade = (1f - (p / 0.30f)).coerceIn(0f, 1f)
+                    alpha = contentFade
+                    val s = 0.96f + 0.04f * contentFade
+                    scaleX = s
+                    scaleY = s
+                }
+                .padding(
+                    horizontal = NavBarHorizontalPadding,
+                    vertical = NavBarVerticalPadding
+                ),
+            contentAlignment = Alignment.CenterStart
+        ) {
             // Sliding, swelling Apple-style Liquid Glass Lens pill.
             // Reads animated states strictly in layout/layer/draw phases to avoid per-frame recomposition.
             Box(
@@ -516,7 +546,11 @@ fun LiquidGlassNavBar(
                                 interactionSource = interactionSource,
                                 indication = null,
                                 role = Role.Tab,
-                                onClick = { onSelect(item.id) }
+                                onClick = {
+                                    if (currentMorphProgressProvider() <= 0.05f) {
+                                        onSelect(item.id)
+                                    }
+                                }
                             )
                             .graphicsLayer {
                                 scaleX = itemScale

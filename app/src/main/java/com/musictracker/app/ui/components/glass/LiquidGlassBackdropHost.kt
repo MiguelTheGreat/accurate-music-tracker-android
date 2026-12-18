@@ -9,10 +9,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -34,9 +36,9 @@ import com.musictracker.app.ui.theme.LiquidGlassTheme
  * Liquid Glass chrome overlays and content-layer Standard Materials can sample pixels behind them
  * without blurring their own foreground text/icons.
  *
- * Fields [hostPositionOnScreen], [hasRecordedContent], and [hasRecordedBackground] are
- * intentionally plain mutable fields (not Compose snapshot state) because they are updated during
- * layout/draw phases.
+ * Fields [hostPositionOnScreen], [hostPositionInRoot], [hasRecordedContent], and
+ * [hasRecordedBackground] are intentionally plain mutable fields (not Compose snapshot state)
+ * because they are updated during layout/draw phases.
  */
 @Stable
 class LiquidGlassBackdropState(
@@ -44,6 +46,7 @@ class LiquidGlassBackdropState(
     val backgroundLayer: GraphicsLayer
 ) {
     var hostPositionOnScreen: Offset = Offset.Zero
+    var hostPositionInRoot: Offset = Offset.Zero
     var hasRecordedContent: Boolean = false
     var hasRecordedBackground: Boolean = false
     var lastRecordedBgSize: Size = Size.Unspecified
@@ -51,41 +54,70 @@ class LiquidGlassBackdropState(
 }
 
 /**
- * Coordinates water-morph origin modals with the floating bottom navigation capsule:
- * - Stores the live screen-coordinate [navBarBoundsInScreen] updated via layout callbacks (zero
- *   recomposition during scroll/drag).
- * - Reference-counts active Navbar-origin water modals so the floating [LiquidGlassNavBar]
- *   seamlessly hands off its capsule visual when expanding upward like water and restores it when
- *   the modal flows back into the capsule.
+ * One active same-window liquid overlay entry hosted above the floating navigation bar inside
+ * [LiquidGlassBackdropHost].
  */
 @Stable
-class LiquidMorphCoordinator {
-    var navBarBoundsInScreen: Rect? = null
+class LiquidOverlayEntry(
+    val id: Long,
+    initialContent: @Composable () -> Unit
+) {
+    val contentState = mutableStateOf(initialContent)
+}
+
+/**
+ * Same-window overlay portal and morph coordinator for [LiquidWaterModal]:
+ * - Hosts all active water modals in the exact same Android window as the app (zero `Dialog`
+ *   Surface-attach blink, zero dim flicker, zero coordinate drift).
+ * - Stores the live root-coordinate [navBarBoundsInRoot] updated via layout callbacks (zero
+ *   recomposition during scroll/drag).
+ * - Exposes [navbarMorphProgress] and [activeCardMorphKey] / [cardMorphProgress] as snapshot
+ *   states read strictly inside `graphicsLayer {}` / `drawBehind {}` for atomic, frame-accurate
+ *   handoff between the floating Navbar or tapped card and the expanding liquid glass modal.
+ */
+@Stable
+class LiquidOverlayPortalState {
+    val entries: SnapshotStateList<LiquidOverlayEntry> = mutableStateListOf()
+    var navBarBoundsInRoot: Rect? = null
     var navBarCornerRadius: Dp = 32.dp
 
-    private var activeNavbarMorphCount by mutableIntStateOf(0)
+    /** 0f = normal floating Navbar, 1f = fully expanded Navbar-origin water modal. */
+    val navbarMorphProgress = mutableFloatStateOf(0f)
 
-    /** True while a Navbar-origin water modal owns the floating capsule silhouette. */
-    val isNavBarMorphed: Boolean get() = activeNavbarMorphCount > 0
+    /** Optional key of a tapped source card currently morphed into a water modal (e.g. album key). */
+    val activeCardMorphKey = mutableStateOf<String?>(null)
 
-    fun onNavbarModalAcquire() {
-        activeNavbarMorphCount += 1
+    /** 0f = normal resting card, 1f = fully expanded card-origin water modal. */
+    val cardMorphProgress = mutableFloatStateOf(0f)
+
+    private var nextId = 1L
+
+    fun register(content: @Composable () -> Unit): Long {
+        val id = nextId++
+        entries.add(LiquidOverlayEntry(id = id, initialContent = content))
+        return id
     }
 
-    fun onNavbarModalRelease() {
-        activeNavbarMorphCount = (activeNavbarMorphCount - 1).coerceAtLeast(0)
+    fun update(id: Long, content: @Composable () -> Unit) {
+        entries.firstOrNull { it.id == id }?.contentState?.value = content
+    }
+
+    fun unregister(id: Long) {
+        val index = entries.indexOfFirst { it.id == id }
+        if (index >= 0) {
+            entries.removeAt(index)
+        }
     }
 
     fun currentNavbarOrigin(): LiquidMorphOrigin? =
-        navBarBoundsInScreen?.let { LiquidMorphOrigin(boundsInScreen = it, cornerRadius = navBarCornerRadius) }
+        navBarBoundsInRoot?.let { LiquidMorphOrigin(boundsInRoot = it, cornerRadius = navBarCornerRadius) }
 }
 
 val LocalLiquidGlassBackdrop = compositionLocalOf<LiquidGlassBackdropState?> { null }
 
 /**
- * Provides the recorded content [LiquidGlassBackdropState] specifically to separate-window
- * overlays (like [LiquidWaterModal] / [LiquidGlassSheet]) so they can run the exact same
- * real AGSL blur + refraction pipeline as the bottom dock without self-blur recursion.
+ * Provides the recorded content [LiquidGlassBackdropState] to overlays ([LiquidWaterModal] /
+ * [LiquidGlassSheet]) so they can sample the real backdrop without self-blur recursion.
  */
 internal val LocalLiquidGlassSheetBackdrop = compositionLocalOf<LiquidGlassBackdropState?> { null }
 
@@ -97,10 +129,10 @@ internal val LocalLiquidGlassSheetBackdrop = compositionLocalOf<LiquidGlassBackd
 val LocalContentMaterialBackdrop = compositionLocalOf<LiquidGlassBackdropState?> { null }
 
 /**
- * Provides the shared [LiquidMorphCoordinator] so floating modals can expand directly from the
- * bottom Navbar capsule (with seamless capsule handoff) or from tapped cards.
+ * Provides the shared same-window [LiquidOverlayPortalState] so [LiquidWaterModal] renders
+ * directly inside [LiquidGlassBackdropHost] and coordinates frame-accurate Navbar/card handoffs.
  */
-val LocalLiquidMorphCoordinator = compositionLocalOf<LiquidMorphCoordinator?> { null }
+val LocalLiquidOverlayPortal = compositionLocalOf<LiquidOverlayPortalState?> { null }
 
 /**
  * Three-layer backdrop host for Apple HIG-faithful Liquid Glass in Jetpack Compose:
@@ -112,6 +144,8 @@ val LocalLiquidMorphCoordinator = compositionLocalOf<LiquidMorphCoordinator?> { 
  *   and stationary (never shrinks behind sheets).
  * - [overlay] hosts floating chrome (navigation bar, scroll edge effects, banners) as a sibling
  *   above [content], guaranteeing zero self-blur recursion.
+ * - [LiquidOverlayHost] renders active [LiquidWaterModal] layers as the top sibling above
+ *   [overlay] in the exact same window.
  */
 @Composable
 fun LiquidGlassBackdropHost(
@@ -131,7 +165,7 @@ fun LiquidGlassBackdropHost(
             backgroundLayer = backgroundLayer
         )
     }
-    val morphCoordinator = remember { LiquidMorphCoordinator() }
+    val overlayPortal = remember { LiquidOverlayPortalState() }
     val shouldRecord = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !accessibility.reduceTransparency
     val materialBlurPx = with(density) { LiquidGlassMetrics.BlurRadiusMaterial.toPx() }
     val backgroundBlurEffect = remember(shouldRecord, materialBlurPx) {
@@ -151,6 +185,7 @@ fun LiquidGlassBackdropHost(
             .fillMaxSize()
             .onGloballyPositioned { coordinates ->
                 backdropState.hostPositionOnScreen = coordinates.positionOnScreen()
+                backdropState.hostPositionInRoot = coordinates.positionInRoot()
             }
     ) {
         Box(
@@ -201,7 +236,7 @@ fun LiquidGlassBackdropHost(
                 LocalLiquidGlassBackdrop provides null,
                 LocalLiquidGlassSheetBackdrop provides backdropState,
                 LocalContentMaterialBackdrop provides backdropState,
-                LocalLiquidMorphCoordinator provides morphCoordinator
+                LocalLiquidOverlayPortal provides overlayPortal
             ) {
                 content()
             }
@@ -211,9 +246,24 @@ fun LiquidGlassBackdropHost(
             LocalLiquidGlassBackdrop provides backdropState,
             LocalLiquidGlassSheetBackdrop provides backdropState,
             LocalContentMaterialBackdrop provides backdropState,
-            LocalLiquidMorphCoordinator provides morphCoordinator
+            LocalLiquidOverlayPortal provides overlayPortal
         ) {
             overlay()
+            LiquidOverlayHost(portalState = overlayPortal)
+        }
+    }
+}
+
+@Composable
+private fun LiquidOverlayHost(
+    portalState: LiquidOverlayPortalState
+) {
+    if (portalState.entries.isEmpty()) return
+    Box(modifier = Modifier.fillMaxSize()) {
+        portalState.entries.forEach { entry ->
+            androidx.compose.runtime.key(entry.id) {
+                entry.contentState.value()
+            }
         }
     }
 }

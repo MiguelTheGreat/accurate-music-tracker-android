@@ -1,15 +1,11 @@
 package com.musictracker.app.ui.screens.home
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,9 +21,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Icon
@@ -41,26 +39,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.musictracker.app.data.preferences.MotionFeel
 import com.musictracker.app.domain.model.RecentAlbumStat
 import com.musictracker.app.ui.common.formatSummaryDuration
 import com.musictracker.app.ui.components.content.ArtworkThumbnail
-import com.musictracker.app.ui.components.content.StandardMaterialCard
+import com.musictracker.app.ui.components.content.deterministicArtworkColors
 import com.musictracker.app.ui.components.glass.LiquidMorphOrigin
+import com.musictracker.app.ui.components.glass.LocalLiquidOverlayPortal
 import com.musictracker.app.ui.components.glass.captureLiquidOrigin
 import com.musictracker.app.ui.components.glass.liquidBounce
-import com.musictracker.app.ui.components.glass.liquidMaterialize
 import com.musictracker.app.ui.components.glass.rememberLiquidOriginAnchor
+import com.musictracker.app.ui.components.glass.touchPointIllumination
+import com.musictracker.app.ui.theme.CollectoHapticKind
 import com.musictracker.app.ui.theme.LiquidGlassMotion
 import com.musictracker.app.ui.theme.LiquidGlassShapes
 import com.musictracker.app.ui.theme.LiquidGlassTheme
+import com.musictracker.app.ui.theme.rememberCollectoHaptic
+import com.musictracker.app.ui.theme.rememberEffectiveMotionFeel
 import com.musictracker.app.ui.theme.withTabularNumerals
 import java.io.File
+import kotlin.math.abs
 
 data class RecentAlbumItem(
     val stat: RecentAlbumStat,
@@ -75,12 +83,17 @@ data class RecentAlbumItem(
 fun RecentAlbumsSection(
     albums: List<RecentAlbumItem>,
     onAlbumClick: (RecentAlbumItem) -> Unit,
-    onAlbumClickWithOrigin: ((RecentAlbumItem, com.musictracker.app.ui.components.glass.LiquidMorphOrigin?) -> Unit)? = null,
+    onAlbumClickWithOrigin: ((RecentAlbumItem, LiquidMorphOrigin?) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     if (albums.isEmpty()) return
 
     val colors = LiquidGlassTheme.colors
+    val listState = rememberLazyListState()
+    val snapFlingBehavior = rememberSnapFlingBehavior(
+        lazyListState = listState,
+        snapPosition = SnapPosition.Start
+    )
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -97,24 +110,30 @@ fun RecentAlbumsSection(
                 color = colors.labelPrimary
             )
             Text(
-                text = "Tap an album",
-                style = MaterialTheme.typography.labelSmall,
+                text = "${albums.size} recent",
+                style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
                 color = colors.labelTertiary
             )
         }
 
         LazyRow(
+            state = listState,
+            flingBehavior = snapFlingBehavior,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-            contentPadding = PaddingValues(horizontal = 0.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(horizontal = 2.dp)
         ) {
-            items(
+            itemsIndexed(
                 items = albums,
-                key = { "${it.stat.artist}::${it.stat.album}" }
-            ) { item ->
+                key = { _, it -> "${it.stat.artist}::${it.stat.album}" }
+            ) { index, item ->
+                val cardKey = "${item.stat.artist}::${item.stat.album}"
                 val cardAnchor = rememberLiquidOriginAnchor()
                 RecentAlbumCard(
                     item = item,
+                    cardKey = cardKey,
+                    index = index,
+                    listState = listState,
                     onClick = {
                         if (onAlbumClickWithOrigin != null) {
                             onAlbumClickWithOrigin(item, cardAnchor.toOrigin(18.dp))
@@ -132,15 +151,24 @@ fun RecentAlbumsSection(
 @Composable
 private fun RecentAlbumCard(
     item: RecentAlbumItem,
+    cardKey: String,
+    index: Int,
+    listState: LazyListState,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
+    val feel = rememberEffectiveMotionFeel()
+    val haptic = rememberCollectoHaptic()
+    val portal = LocalLiquidOverlayPortal.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
     val stat = item.stat
+    val seed = "${stat.album}|${stat.artist}"
+    val tintPair = remember(seed) { deterministicArtworkColors(seed) }
+    val albumAccent = tintPair.first
     val totalTracks = stat.albumTrackCount?.takeIf { it > 0 }
     val rawProgress = if (totalTracks != null) {
         (stat.uniqueTrackCount.toFloat() / totalTracks.toFloat()).coerceIn(0.06f, 1f)
@@ -152,11 +180,42 @@ private fun RecentAlbumCard(
         animationSpec = LiquidGlassMotion.fluidSpec(accessibility.reduceMotion),
         label = "recent_album_progress"
     )
+    val enableScrollDepth = !accessibility.reduceMotion && feel != MotionFeel.REDUCED
 
     Column(
         modifier = modifier
             .width(164.dp)
             .height(242.dp)
+            .graphicsLayer {
+                // Atomic card-to-water-modal handoff: fade out source card as modal blooms over it.
+                val isMorphedCard = portal?.activeCardMorphKey?.value == cardKey
+                val handoffAlpha = if (isMorphedCard) {
+                    val p = portal?.cardMorphProgress?.floatValue ?: 0f
+                    (1f - (p / 0.14f)).coerceIn(0f, 1f)
+                } else {
+                    1f
+                }
+
+                // Subtle GPU scroll-focus depth (reads layoutInfo strictly in graphicsLayer).
+                var focusScale = 1f
+                var focusAlpha = 1f
+                if (enableScrollDepth) {
+                    val info = listState.layoutInfo
+                    val itemInfo = info.visibleItemsInfo.firstOrNull { it.index == index }
+                    if (itemInfo != null && info.viewportSize.width > 0) {
+                        val viewportFocusX = info.viewportStartOffset + itemInfo.size * 0.55f
+                        val itemCenterX = itemInfo.offset + itemInfo.size * 0.5f
+                        val distNorm = (abs(itemCenterX - viewportFocusX) / info.viewportSize.width.toFloat())
+                            .coerceIn(0f, 1f)
+                        focusScale = 1f - distNorm * 0.03f
+                        focusAlpha = 1f - distNorm * 0.10f
+                    }
+                }
+
+                scaleX = focusScale
+                scaleY = focusScale
+                alpha = (handoffAlpha * focusAlpha).coerceIn(0f, 1f)
+            }
             .liquidBounce(pressed = isPressed, shape = LiquidGlassShapes.ContentGroup)
             .then(
                 if (item.completedInOrder) {
@@ -165,10 +224,14 @@ private fun RecentAlbumCard(
                     Modifier.homeLiftedNestedGlass(LiquidGlassShapes.ContentGroup)
                 }
             )
+            .touchPointIllumination(shape = LiquidGlassShapes.ContentGroup)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    haptic(CollectoHapticKind.POP)
+                    onClick()
+                }
             )
             .padding(12.dp),
         verticalArrangement = Arrangement.SpaceBetween
@@ -177,15 +240,40 @@ private fun RecentAlbumCard(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Recessed beveled artwork well with subtle album-color harmony
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(1f),
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(LiquidGlassShapes.ContentGroupInnerRadius))
+                    .drawWithContent {
+                        drawContent()
+                        if (!accessibility.reduceTransparency) {
+                            val rPx = LiquidGlassShapes.ContentGroupInnerRadius.toPx()
+                            val strokePx = 0.8.dp.toPx()
+                            val half = strokePx / 2f
+                            drawRoundRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (colors.isDark) 0.24f else 0.65f),
+                                        albumAccent.copy(alpha = 0.22f),
+                                        Color.Black.copy(alpha = if (colors.isDark) 0.30f else 0.10f)
+                                    ),
+                                    start = Offset.Zero,
+                                    end = Offset(size.width, size.height)
+                                ),
+                                topLeft = Offset(half, half),
+                                size = Size(size.width - strokePx, size.height - strokePx),
+                                cornerRadius = CornerRadius(rPx, rPx),
+                                style = Stroke(width = strokePx)
+                            )
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 ArtworkThumbnail(
                     artworkUri = item.artworkFile?.absolutePath ?: stat.artworkUri,
-                    fallbackSeed = "${stat.album}|${stat.artist}",
+                    fallbackSeed = seed,
                     contentDescription = stat.album,
                     size = 140.dp,
                     cornerRadius = LiquidGlassShapes.ContentGroupInnerRadius,
@@ -266,7 +354,7 @@ private fun RecentAlbumCard(
                                     .fillMaxWidth(animatedProgress.coerceIn(0.06f, 1f))
                                     .fillMaxHeight()
                                     .clip(CircleShape)
-                                    .background(colors.accentBlue.copy(alpha = 0.78f))
+                                    .background(albumAccent.copy(alpha = 0.85f))
                             )
                         }
                     }

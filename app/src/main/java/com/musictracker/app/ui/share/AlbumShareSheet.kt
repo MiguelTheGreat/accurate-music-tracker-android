@@ -97,6 +97,7 @@ fun AlbumShareSheet(
         onDismiss = onDismiss,
         originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.SOURCE_CARD,
         origin = origin,
+        sourceCardKey = "${item.stat.artist}::${item.stat.album}",
         contentPadding = PaddingValues(
             horizontal = ALBUM_SHARE_SHEET_PADDING,
             vertical = ALBUM_SHARE_SHEET_PADDING
