@@ -125,6 +125,20 @@ fun Modifier.captureLiquidOrigin(anchor: LiquidOriginAnchor): Modifier =
  */
 val LocalLiquidWaterDismiss = compositionLocalOf<(() -> Unit)?> { null }
 
+private data class LiveMorphRect(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val cornerRadiusPx: Float,
+    val motionEnergy: Float,
+    val avgT: Float
+) {
+    val width: Float get() = (right - left).coerceAtLeast(1f)
+    val height: Float get() = (bottom - top).coerceAtLeast(1f)
+    val centerX: Float get() = (left + right) * 0.5f
+}
+
 /**
  * Collecto's same-window Water-Morph Origin Modal:
  * - Renders inside [LiquidGlassBackdropHost]'s same-window [LiquidOverlayPortalState] (zero
@@ -238,7 +252,6 @@ private fun LiquidWaterModalOverlay(
         }
     }
 
-    // Sync handoff progress with portal so Navbar / tapped card updates atomically on every frame.
     fun publishHandoff(p: Float) {
         val clamped = p.coerceIn(0f, 1f)
         if (usesNavbarHandoff && portal != null) {
@@ -315,7 +328,7 @@ private fun LiquidWaterModalOverlay(
             null
         }
     }
-    var hasCapturedFrozenBackdrop by remember { mutableStateOf(false) }
+    val hasCapturedFrozenBackdrop = remember { booleanArrayOf(false) }
     val morphEffectBuilder = remember { LiquidMorphEffectBuilder() }
     val lightDirection = rememberLiquidGlassLightDirection(
         enabled = !accessibility.reduceTransparency && !accessibility.reduceMotion
@@ -346,10 +359,12 @@ private fun LiquidWaterModalOverlay(
         if (accessibility.highContrast) LiquidGlassMetrics.RimWidthHighContrast.toPx() else 0.9.dp.toPx()
     }
 
-    // Shared mutable geometry array written during layout {} and read in graphicsLayer {} / drawBehind {}
-    // [0]=left, [1]=top, [2]=right, [3]=bottom, [4]=cornerRadiusPx, [5]=motionEnergy, [6]=avgT
-    val liveGeom = remember { FloatArray(7) }
-    val clipShapePath = remember { Path() }
+    // Updated ONLY when measured sheet bounds change (once on open), never per animation frame.
+    val targetRectState = remember { mutableStateOf(Rect.Zero) }
+    val originRectState = remember { mutableStateOf(Rect.Zero) }
+
+    val shellClipPath = remember { Path() }
+    val contentClipPath = remember { Path() }
     val shellFillColor = if (accessibility.reduceTransparency) {
         colors.regularFill.copy(alpha = 0.97f)
     } else if (colors.isDark) {
@@ -358,7 +373,12 @@ private fun LiquidWaterModalOverlay(
         colors.regularFill.copy(alpha = 0.72f)
     }
 
-    fun computeLiveMotion(): Pair<Float, Float> {
+    // Reads Compose snapshot state (progress.value, dragDownPx.value, targetRectState.value,
+    // originRectState.value) so EVERY phase (layout, graphicsLayer, drawBehind, drawWithContent)
+    // automatically invalidates at 60fps with ZERO recomposition!
+    fun computeLiveMorphRect(): LiveMorphRect {
+        val targetRect = targetRectState.value
+        val localOriginRect = originRectState.value
         val rawDrag = dragDownPx.value
         val dragShrink = if (rawDrag > 0f) {
             (rawDrag / dragDismissRangePx).coerceIn(0f, 0.82f)
@@ -373,7 +393,39 @@ private fun LiquidWaterModalOverlay(
             (abs(progress.velocity) / 4.2f + (1f - abs(avgT * 2f - 1f)) * 0.65f).coerceIn(0f, 1f) *
                 (if (avgT > 0.01f && avgT < 0.995f) 1f else 0f)
         }
-        return avgT to energy
+        val upwardRubberPx = if (rawDrag < 0f && !isReduced) {
+            rubberBandOffset(rawDrag, upwardRubberLimitPx, coefficient = 0.45f)
+        } else {
+            0f
+        }
+
+        val effW = if (isReduced) 1f else (avgT * 1.06f).coerceIn(0f, 1f)
+        val effH = if (isReduced) 1f else avgT
+
+        val liveW = lerp(localOriginRect.width, targetRect.width, effW).coerceAtLeast(24f)
+        val liveH = lerp(localOriginRect.height, targetRect.height, effH).coerceAtLeast(24f)
+        val liveCenterX = lerp(localOriginRect.center.x, targetRect.center.x, effW)
+        val liveCenterY = lerp(localOriginRect.center.y, targetRect.center.y, effH) +
+            upwardRubberPx +
+            (if (rawDrag > 0f) rawDrag * 0.22f else 0f)
+
+        val liveLeft = liveCenterX - liveW * 0.5f
+        val liveTop = liveCenterY - liveH * 0.5f
+        val liveRadius = if (isReduced) {
+            targetRadiusPx
+        } else {
+            lerp(originRadiusPx, targetRadiusPx, avgT)
+        }
+
+        return LiveMorphRect(
+            left = liveLeft,
+            top = liveTop,
+            right = liveLeft + liveW,
+            bottom = liveTop + liveH,
+            cornerRadiusPx = liveRadius,
+            motionEnergy = energy,
+            avgT = avgT
+        )
     }
 
     CompositionLocalProvider(
@@ -388,11 +440,11 @@ private fun LiquidWaterModalOverlay(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawBehind {
-                        val (avgT, _) = computeLiveMotion()
+                        val live = computeLiveMorphRect()
                         val scrimAlpha = if (isReduced) {
                             0.40f * reducedAlpha.value
                         } else {
-                            (0.42f * avgT).coerceIn(0f, 0.44f)
+                            (0.42f * live.avgT).coerceIn(0f, 0.44f)
                         }
                         if (scrimAlpha > 0.002f) {
                             drawRect(Color.Black.copy(alpha = scrimAlpha))
@@ -408,8 +460,9 @@ private fun LiquidWaterModalOverlay(
             Layout(
                 modifier = Modifier.fillMaxSize(),
                 content = {
-                    // Child 0: Full-size GPU-accelerated Liquid Morph Glass Shell
-                    // Zero per-frame re-measure, zero per-frame blur rebuild!
+                    // Child 0: Full-size GPU-accelerated Liquid Morph Glass Shell.
+                    // Reads progress.value & dragDownPx.value via computeLiveMorphRect() inside
+                    // graphicsLayer {} and drawBehind {} -> 60fps invalidation, zero recomposition!
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -417,32 +470,28 @@ private fun LiquidWaterModalOverlay(
                                 if (isReduced) {
                                     alpha = reducedAlpha.value
                                 }
+                                val live = computeLiveMorphRect()
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                     !accessibility.reduceTransparency &&
                                     sheetBackdrop != null &&
-                                    sheetBackdrop.hasRecordedContent
+                                    sheetBackdrop.hasRecordedContent &&
+                                    targetRectState.value.width > 1f
                                 ) {
-                                    val l = liveGeom[0]
-                                    val t = liveGeom[1]
-                                    val r = liveGeom[2]
-                                    val b = liveGeom[3]
-                                    val rad = liveGeom[4]
-                                    val energy = liveGeom[5]
-                                    val spec = (sheetOptics.specularIntensity + energy * 0.45f)
+                                    val spec = (sheetOptics.specularIntensity + live.motionEnergy * 0.45f)
                                         .coerceIn(0f, 1.15f)
-                                    val mag = 1f + energy * 0.045f
+                                    val mag = 1f + live.motionEnergy * 0.045f
                                     val ld = lightDirection.value
                                     renderEffect = morphEffectBuilder.buildMorphLens(
                                         resolutionW = size.width,
                                         resolutionH = size.height,
-                                        left = l,
-                                        top = t,
-                                        right = r,
-                                        bottom = b,
-                                        cornerRadiusPx = rad,
-                                        refractionPx = baseRefractionPx + energy * surgeRefractionPx,
+                                        left = live.left,
+                                        top = live.top,
+                                        right = live.right,
+                                        bottom = live.bottom,
+                                        cornerRadiusPx = live.cornerRadiusPx,
+                                        refractionPx = baseRefractionPx + live.motionEnergy * surgeRefractionPx,
                                         edgePx = edgePx,
-                                        dispersionPx = baseDispersionPx + energy * surgeDispersionPx,
+                                        dispersionPx = baseDispersionPx + live.motionEnergy * surgeDispersionPx,
                                         magnification = mag,
                                         lightX = ld.x,
                                         lightY = ld.y,
@@ -455,14 +504,8 @@ private fun LiquidWaterModalOverlay(
                                 }
                             }
                             .drawBehind {
-                                val l = liveGeom[0]
-                                val t = liveGeom[1]
-                                val r = liveGeom[2]
-                                val b = liveGeom[3]
-                                val w = (r - l).coerceAtLeast(1f)
-                                val h = (b - t).coerceAtLeast(1f)
-                                val rad = liveGeom[4]
-                                val energy = liveGeom[5]
+                                if (targetRectState.value.width <= 1f) return@drawBehind
+                                val live = computeLiveMorphRect()
 
                                 val useApi33Lens = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                                     !accessibility.reduceTransparency &&
@@ -470,37 +513,66 @@ private fun LiquidWaterModalOverlay(
                                     sheetBackdrop.hasRecordedContent
 
                                 if (useApi33Lens) {
-                                    // Record pre-blurred backdrop ONCE so AGSL lens samples it at 60fps
-                                    if (!hasCapturedFrozenBackdrop && size.width >= 1f && size.height >= 1f) {
+                                    // Pre-blur backdrop ONCE so AGSL lens samples it at 60fps
+                                    if (!hasCapturedFrozenBackdrop[0] && size.width >= 1f && size.height >= 1f) {
                                         frozenBackdropLayer.renderEffect = preBlurEffect
                                         frozenBackdropLayer.record {
                                             drawLayer(sheetBackdrop!!.graphicsLayer)
                                         }
-                                        hasCapturedFrozenBackdrop = true
+                                        hasCapturedFrozenBackdrop[0] = true
                                     }
                                     drawLayer(frozenBackdropLayer)
                                 } else {
-                                    // API 26-32 or Reduced Transparency fallback: clean rounded glass rect + rim
-                                    val cr = CornerRadius(rad, rad)
+                                    // API 26-32 or Reduced Transparency: clipped blurred backdrop + glass fill + rim
+                                    val cr = CornerRadius(live.cornerRadiusPx, live.cornerRadiusPx)
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                        !accessibility.reduceTransparency &&
+                                        sheetBackdrop != null &&
+                                        sheetBackdrop.hasRecordedContent
+                                    ) {
+                                        if (!hasCapturedFrozenBackdrop[0] && size.width >= 1f && size.height >= 1f) {
+                                            frozenBackdropLayer.renderEffect = preBlurEffect
+                                            frozenBackdropLayer.record {
+                                                drawLayer(sheetBackdrop.graphicsLayer)
+                                            }
+                                            hasCapturedFrozenBackdrop[0] = true
+                                        }
+                                        shellClipPath.reset()
+                                        shellClipPath.addRoundRect(
+                                            RoundRect(
+                                                left = live.left,
+                                                top = live.top,
+                                                right = live.right,
+                                                bottom = live.bottom,
+                                                cornerRadius = cr
+                                            )
+                                        )
+                                        clipPath(shellClipPath) {
+                                            drawLayer(frozenBackdropLayer)
+                                        }
+                                    }
+
                                     drawRoundRect(
                                         color = shellFillColor,
-                                        topLeft = Offset(l, t),
-                                        size = Size(w, h),
+                                        topLeft = Offset(live.left, live.top),
+                                        size = Size(live.width, live.height),
                                         cornerRadius = cr
                                     )
-                                    val rimAlpha = (if (colors.isDark) 0.28f else 0.72f) + energy * 0.25f
+                                    val rimAlpha = (if (colors.isDark) 0.30f else 0.75f) + live.motionEnergy * 0.25f
                                     drawRoundRect(
                                         brush = Brush.linearGradient(
                                             colors = listOf(
                                                 Color.White.copy(alpha = rimAlpha.coerceAtMost(0.95f)),
-                                                colors.accentBlue.copy(alpha = (0.14f + energy * 0.28f).coerceAtMost(0.50f)),
+                                                colors.accentBlue.copy(
+                                                    alpha = (0.14f + live.motionEnergy * 0.28f).coerceAtMost(0.50f)
+                                                ),
                                                 Color.White.copy(alpha = (rimAlpha * 0.55f).coerceAtMost(0.75f))
                                             ),
-                                            start = Offset(l, t),
-                                            end = Offset(r, b)
+                                            start = Offset(live.left, live.top),
+                                            end = Offset(live.right, live.bottom)
                                         ),
-                                        topLeft = Offset(l, t),
-                                        size = Size(w, h),
+                                        topLeft = Offset(live.left, live.top),
+                                        size = Size(live.width, live.height),
                                         cornerRadius = cr,
                                         style = Stroke(width = rimStrokePx)
                                     )
@@ -515,12 +587,13 @@ private fun LiquidWaterModalOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .drawWithContent {
-                                    val clipW = (liveGeom[2] - liveGeom[0]).takeIf { it > 1f } ?: size.width
-                                    val clipH = (liveGeom[3] - liveGeom[1]).takeIf { it > 1f } ?: size.height
+                                    val live = computeLiveMorphRect()
+                                    val clipW = if (targetRectState.value.width > 1f) live.width else size.width
+                                    val clipH = if (targetRectState.value.width > 1f) live.height else size.height
                                     val leftInset = ((size.width - clipW) * 0.5f).coerceAtLeast(0f)
-                                    val rad = liveGeom[4]
-                                    clipShapePath.reset()
-                                    clipShapePath.addRoundRect(
+                                    val rad = live.cornerRadiusPx
+                                    contentClipPath.reset()
+                                    contentClipPath.addRoundRect(
                                         RoundRect(
                                             left = leftInset,
                                             top = 0f,
@@ -529,7 +602,7 @@ private fun LiquidWaterModalOverlay(
                                             cornerRadius = CornerRadius(rad, rad)
                                         )
                                     )
-                                    clipPath(clipShapePath) {
+                                    clipPath(contentClipPath) {
                                         this@drawWithContent.drawContent()
                                     }
                                 }
@@ -615,7 +688,7 @@ private fun LiquidWaterModalOverlay(
                 val targetLeft = (hostW - targetW) / 2f
                 val targetBottom = hostH - bottomInsetPx
                 val targetTop = (targetBottom - targetH).coerceAtLeast(topInsetPx)
-                val targetRect = Rect(
+                val newTargetRect = Rect(
                     left = targetLeft,
                     top = targetTop,
                     right = targetLeft + targetW,
@@ -623,7 +696,7 @@ private fun LiquidWaterModalOverlay(
                 )
 
                 val hostRootOffset = sheetBackdrop?.hostPositionInRoot ?: Offset.Zero
-                val localOriginRect = effectiveOrigin?.boundsInRoot?.translate(
+                val newOriginRect = effectiveOrigin?.boundsInRoot?.translate(
                     translateX = -hostRootOffset.x,
                     translateY = -hostRootOffset.y
                 ) ?: Rect(
@@ -633,52 +706,25 @@ private fun LiquidWaterModalOverlay(
                     bottom = hostH - fallbackOriginBottom
                 )
 
+                if (targetRectState.value != newTargetRect) {
+                    targetRectState.value = newTargetRect
+                }
+                if (originRectState.value != newOriginRect) {
+                    originRectState.value = newOriginRect
+                }
+
                 layout(hostW, hostH) {
-                    val rawDrag = dragDownPx.value
-                    val (avgT, energy) = computeLiveMotion()
-                    val upwardRubberPx = if (rawDrag < 0f && !isReduced) {
-                        rubberBandOffset(rawDrag, upwardRubberLimitPx, coefficient = 0.45f)
-                    } else {
-                        0f
-                    }
-
-                    // Slight organic width lead over height without requiring two separate springs
-                    val effW = if (isReduced) 1f else (avgT * 1.06f).coerceIn(0f, 1f)
-                    val effH = if (isReduced) 1f else avgT
-
-                    val liveW = lerp(localOriginRect.width, targetRect.width, effW).coerceAtLeast(24f)
-                    val liveH = lerp(localOriginRect.height, targetRect.height, effH).coerceAtLeast(24f)
-                    val liveCenterX = lerp(localOriginRect.center.x, targetRect.center.x, effW)
-                    val liveCenterY = lerp(localOriginRect.center.y, targetRect.center.y, effH) +
-                        upwardRubberPx +
-                        (if (rawDrag > 0f) rawDrag * 0.22f else 0f)
-
-                    val liveLeft = liveCenterX - liveW * 0.5f
-                    val liveTop = liveCenterY - liveH * 0.5f
-                    val liveRadius = if (isReduced) {
-                        targetRadiusPx
-                    } else {
-                        lerp(originRadiusPx, targetRadiusPx, avgT)
-                    }
-
-                    liveGeom[0] = liveLeft
-                    liveGeom[1] = liveTop
-                    liveGeom[2] = liveLeft + liveW
-                    liveGeom[3] = liveTop + liveH
-                    liveGeom[4] = liveRadius
-                    liveGeom[5] = energy
-                    liveGeom[6] = avgT
-
+                    val live = computeLiveMorphRect()
                     shellPlaceable.placeRelative(0, 0)
 
                     val contentAlpha = if (isReduced) {
                         reducedAlpha.value
                     } else {
-                        ((avgT - 0.14f) / 0.54f).coerceIn(0f, 1f)
+                        ((live.avgT - 0.14f) / 0.54f).coerceIn(0f, 1f)
                     }
-                    val contentScale = if (isReduced) 1f else (0.95f + 0.05f * avgT)
-                    val contentX = (liveCenterX - targetW * 0.5f).roundToInt()
-                    val contentY = liveTop.roundToInt()
+                    val contentScale = if (isReduced) 1f else (0.95f + 0.05f * live.avgT)
+                    val contentX = (live.centerX - targetW * 0.5f).roundToInt()
+                    val contentY = live.top.roundToInt()
 
                     // ALWAYS place contentPlaceable from Frame 0 so LazyVerticalGrid subcomposes!
                     contentPlaceable.placeRelativeWithLayer(
