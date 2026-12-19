@@ -11,6 +11,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.SnapshotStateList
@@ -71,9 +72,9 @@ class LiquidOverlayEntry(
  *   Surface-attach blink, zero dim flicker, zero coordinate drift).
  * - Stores the live root-coordinate [navBarBoundsInRoot] updated via layout callbacks (zero
  *   recomposition during scroll/drag).
- * - Exposes [navbarMorphProgress] and [activeCardMorphKey] / [cardMorphProgress] as snapshot
- *   states read strictly inside `graphicsLayer {}` / `drawBehind {}` for atomic, frame-accurate
- *   handoff between the floating Navbar or tapped card and the expanding liquid glass modal.
+ * - Exposes [navbarMorphProgress] and [cardMorphProgressByKey] as snapshot states read strictly
+ *   inside `graphicsLayer {}` / `drawBehind {}` for atomic, frame-accurate handoff between the
+ *   floating Navbar or stacked source pills/cards and their expanding liquid glass modals.
  */
 @Stable
 class LiquidOverlayPortalState {
@@ -84,13 +85,25 @@ class LiquidOverlayPortalState {
     /** 0f = normal floating Navbar, 1f = fully expanded Navbar-origin water modal. */
     val navbarMorphProgress = mutableFloatStateOf(0f)
 
-    /** Optional key of a tapped source card currently morphed into a water modal (e.g. album key). */
-    val activeCardMorphKey = mutableStateOf<String?>(null)
-
-    /** 0f = normal resting card, 1f = fully expanded card-origin water modal. */
-    val cardMorphProgress = mutableFloatStateOf(0f)
+    /** Per-source-key morph progress (0f..1f) supporting stacked modals without clobbering. */
+    val cardMorphProgressByKey = mutableStateMapOf<String, Float>()
 
     private var nextId = 1L
+
+    fun setCardMorphProgress(key: String, progress: Float) {
+        val clamped = progress.coerceIn(0f, 1f)
+        if (clamped <= 0.0005f) {
+            cardMorphProgressByKey.remove(key)
+        } else {
+            cardMorphProgressByKey[key] = clamped
+        }
+    }
+
+    fun clearCardMorphProgress(key: String) {
+        cardMorphProgressByKey.remove(key)
+    }
+
+    fun cardMorphProgress(key: String): Float = cardMorphProgressByKey[key] ?: 0f
 
     fun register(content: @Composable () -> Unit): Long {
         val id = nextId++

@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,6 +98,9 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 import kotlin.math.abs
+
+internal const val TROPHY_CABINET_SOURCE_KEY = "stats_trophy_cabinet"
+internal const val KEEPSAKES_BUTTON_SOURCE_KEY = "stats_keepsakes_button"
 
 @Composable
 fun StatsRoute(
@@ -747,10 +751,19 @@ fun StatsScreenContent(
                     }
 
                     val keepsakesAnchor = rememberLiquidOriginAnchor()
+                    val overlayPortal = com.musictracker.app.ui.components.glass.LocalLiquidOverlayPortal.current
                     com.musictracker.app.ui.components.glass.LiquidGlassSurface(
                         modifier = Modifier
                             .weight(1f)
                             .captureLiquidOrigin(keepsakesAnchor)
+                            .graphicsLayer {
+                                val p = overlayPortal?.cardMorphProgress(KEEPSAKES_BUTTON_SOURCE_KEY) ?: 0f
+                                val fade = (1f - (p / 0.16f)).coerceIn(0f, 1f)
+                                alpha = fade
+                                val s = 0.96f + 0.04f * fade
+                                scaleX = s
+                                scaleY = s
+                            }
                             .liquidBounce(pressed = keepsakesPressed, shape = LiquidGlassShapes.Capsule)
                             .touchPointIllumination(shape = LiquidGlassShapes.Capsule)
                             .clip(LiquidGlassShapes.Capsule)
@@ -789,18 +802,11 @@ fun StatsScreenContent(
 
         if (uiState.insights.milestones.isNotEmpty() || uiState.insights.streak.activeDaysCount > 0) {
             item(key = "stats_streaks_milestones") {
-                val trophiesAnchor = rememberLiquidOriginAnchor()
                 StreaksAndMilestonesSection(
                     streak = uiState.insights.streak,
                     milestones = uiState.insights.milestones,
-                    onViewAllBadges = {
-                        if (onViewAllBadgesWithOrigin != null) {
-                            onViewAllBadgesWithOrigin(trophiesAnchor.toOrigin(22.dp))
-                        } else {
-                            onViewAllBadges()
-                        }
-                    },
-                    modifier = Modifier.captureLiquidOrigin(trophiesAnchor)
+                    onViewAllBadges = onViewAllBadges,
+                    onViewAllBadgesWithOrigin = onViewAllBadgesWithOrigin
                 )
             }
         }

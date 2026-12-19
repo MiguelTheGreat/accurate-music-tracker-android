@@ -138,6 +138,7 @@ fun TrophyCabinetSheet(
         onDismiss = onDismiss,
         originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.SOURCE_CARD,
         origin = origin,
+        sourceCardKey = TROPHY_CABINET_SOURCE_KEY,
         contentPadding = PaddingValues(
             horizontal = TROPHY_SHEET_PADDING,
             vertical = TROPHY_SHEET_PADDING

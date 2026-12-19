@@ -245,13 +245,24 @@ internal const val LIQUID_MORPH_LENS_AGSL = """
         // Blend translucent glass tint over refracted backdrop
         col = mix(col, tintColor.rgb, tintColor.a);
 
-        // Crisp 315° Fresnel rim highlight that flares during liquid motion
-        float rimHairline = smoothstep(0.74, 1.0, rim);
-        float rimLight = rimHairline * rimHairline;
+        // Delicate top-edge vertical glass sheen matching the floating Navbar
+        float topFrac = clamp((fc.y - rectMin.y) / max(rectSize.y, 1.0), 0.0, 1.0);
+        float sheenWeight = smoothstep(0.30, 0.0, topFrac);
+        float sheenStrength = (isDark > 0.5) ? 0.06 : 0.22;
+        col += float3(sheenWeight * sheenWeight * sheenStrength);
+
+        // Crisp 315° Fresnel rim highlight: resting hairline bevel + velocity-driven specular surge
         float s1 = max(dot(n, lightDir), 0.0);
         float s2 = max(dot(n, -lightDir), 0.0);
-        float spec = (s1 * s1 + 0.35 * s2 * s2 * s2) * rimLight * specular;
-        col += float3(spec);
+        float dirWeight = s1 * s1 + 0.35 * s2 * s2 * s2;
+
+        float rimHairline = smoothstep(0.74, 1.0, rim);
+        float rimLight = rimHairline * rimHairline;
+        float spec = dirWeight * rimLight * specular;
+
+        float restingBevel = smoothstep(-2.4, -0.35, d) * smoothstep(0.65, -0.35, d);
+        float bevelAlpha = (isDark > 0.5) ? (0.14 + 0.28 * dirWeight) : (0.16 + 0.42 * dirWeight);
+        col += float3(spec + restingBevel * bevelAlpha);
 
         float3 premul = clamp(col, float3(0.0), float3(1.0)) * mask;
         return half4(half3(premul), half(mask));

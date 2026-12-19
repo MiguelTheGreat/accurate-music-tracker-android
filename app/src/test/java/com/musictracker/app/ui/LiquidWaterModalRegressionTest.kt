@@ -186,4 +186,115 @@ class LiquidWaterModalRegressionTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Album Keepsake").assertIsDisplayed()
     }
+
+    @Test
+    fun trophyCabinetButton_capturesButtonBoundsAndDrivesSourceKeyHandoff() {
+        var capturedOrigin by mutableStateOf<com.musictracker.app.ui.components.glass.LiquidMorphOrigin?>(null)
+        var showCabinet by mutableStateOf(false)
+        var capturedPortal: LiquidOverlayPortalState? = null
+        val sampleMilestones = listOf(
+            com.musictracker.app.domain.model.CollectorMilestone(
+                type = com.musictracker.app.domain.model.MilestoneType.FIRST_SPIN,
+                currentValue = 1L
+            )
+        )
+        val sampleStreak = com.musictracker.app.domain.model.ListeningStreak(
+            currentStreakDays = 3,
+            longestStreakDays = 5,
+            activeDaysCount = 10,
+            isTodayActive = true
+        )
+
+        composeRule.setContent {
+            MusicTrackerTheme(darkTheme = true) {
+                LiquidGlassBackdropHost(
+                    modifier = Modifier.fillMaxSize(),
+                    overlay = {
+                        capturedPortal = LocalLiquidOverlayPortal.current
+                    }
+                ) {
+                    com.musictracker.app.ui.screens.stats.StreaksAndMilestonesSection(
+                        streak = sampleStreak,
+                        milestones = sampleMilestones,
+                        onViewAllBadgesWithOrigin = { origin ->
+                            capturedOrigin = origin
+                            showCabinet = true
+                        }
+                    )
+                    if (showCabinet) {
+                        com.musictracker.app.ui.screens.stats.TrophyCabinetSheet(
+                            milestones = sampleMilestones,
+                            onDismiss = { showCabinet = false },
+                            origin = capturedOrigin
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("All Badges →").performClick()
+        composeRule.waitForIdle()
+
+        assertNotNull("Expected non-null button origin from All Badges pill", capturedOrigin)
+        val originHeightPx = capturedOrigin!!.boundsInRoot.height
+        assertTrue(
+            "Expected button-sized origin (< 180px), not full section; was $originHeightPx",
+            originHeightPx in 1f..180f
+        )
+        assertTrue(
+            "Expected trophy cabinet source key progress > 0.9f",
+            (capturedPortal?.cardMorphProgress("stats_trophy_cabinet") ?: 0f) > 0.9f
+        )
+
+        showCabinet = false
+        composeRule.waitForIdle()
+        assertEquals(0f, capturedPortal?.cardMorphProgress("stats_trophy_cabinet") ?: -1f, 0.01f)
+    }
+
+    @Test
+    fun stackedCardHandoff_keepsButtonHiddenWhileNestedPlaqueModalIsOpen() {
+        val album = sampleCompletedAlbum()
+        var selected by mutableStateOf<RecentAlbumItem?>(null)
+        var capturedPortal: LiquidOverlayPortalState? = null
+
+        composeRule.setContent {
+            MusicTrackerTheme(darkTheme = true) {
+                LiquidGlassBackdropHost(
+                    modifier = Modifier.fillMaxSize(),
+                    overlay = {
+                        capturedPortal = LocalLiquidOverlayPortal.current
+                    }
+                ) {
+                    KeepsakesVaultSheet(
+                        completedAlbums = listOf(album),
+                        onSelectAlbum = { selected = it },
+                        onSelectAlbumWithOrigin = { item, _ -> selected = item },
+                        onDismiss = {}
+                    )
+                    selected?.let { active ->
+                        AlbumShareSheet(
+                            item = active,
+                            onDismiss = { selected = null }
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertTrue((capturedPortal?.cardMorphProgress("stats_keepsakes_button") ?: 0f) > 0.9f)
+
+        composeRule.onNodeWithText("Blonde").performClick()
+        composeRule.waitForIdle()
+
+        // Both the outer Keepsakes button key AND the inner plaque key stay tracked independently.
+        assertTrue((capturedPortal?.cardMorphProgress("stats_keepsakes_button") ?: 0f) > 0.9f)
+        assertTrue((capturedPortal?.cardMorphProgress("Frank Ocean::Blonde") ?: 0f) > 0.9f)
+
+        selected = null
+        composeRule.waitForIdle()
+        assertEquals(0f, capturedPortal?.cardMorphProgress("Frank Ocean::Blonde") ?: -1f, 0.01f)
+        assertTrue((capturedPortal?.cardMorphProgress("stats_keepsakes_button") ?: 0f) > 0.9f)
+    }
 }

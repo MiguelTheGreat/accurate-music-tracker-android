@@ -188,13 +188,8 @@ private fun RecentAlbumCard(
             .height(242.dp)
             .graphicsLayer {
                 // Atomic card-to-water-modal handoff: fade out source card as modal blooms over it.
-                val isMorphedCard = portal?.activeCardMorphKey?.value == cardKey
-                val handoffAlpha = if (isMorphedCard) {
-                    val p = portal?.cardMorphProgress?.floatValue ?: 0f
-                    (1f - (p / 0.14f)).coerceIn(0f, 1f)
-                } else {
-                    1f
-                }
+                val p = portal?.cardMorphProgress(cardKey) ?: 0f
+                val handoffAlpha = (1f - (p / 0.16f)).coerceIn(0f, 1f)
 
                 // Subtle GPU scroll-focus depth (reads layoutInfo strictly in graphicsLayer).
                 var focusScale = 1f

@@ -64,6 +64,7 @@ import com.musictracker.app.domain.model.ListeningStreak
 import com.musictracker.app.domain.model.MilestoneType
 import com.musictracker.app.ui.common.formatSummaryDuration
 import com.musictracker.app.ui.components.content.StandardMaterialCard
+import com.musictracker.app.ui.components.glass.captureLiquidOrigin
 import com.musictracker.app.ui.components.glass.liquidBounce
 import com.musictracker.app.ui.components.glass.touchPointIllumination
 import com.musictracker.app.ui.components.motion.tactileShimmerFlash
@@ -406,7 +407,8 @@ fun StreaksAndMilestonesSection(
     streak: ListeningStreak,
     milestones: List<CollectorMilestone>,
     modifier: Modifier = Modifier,
-    onViewAllBadges: (() -> Unit)? = null
+    onViewAllBadges: (() -> Unit)? = null,
+    onViewAllBadgesWithOrigin: ((com.musictracker.app.ui.components.glass.LiquidMorphOrigin?) -> Unit)? = null
 ) {
     val colors = LiquidGlassTheme.colors
     val unlockedCount = remember(milestones) { milestones.count { it.unlocked } }
@@ -489,7 +491,7 @@ fun StreaksAndMilestonesSection(
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.labelPrimary
                     )
-                    if (onViewAllBadges != null) {
+                    if (onViewAllBadges != null || onViewAllBadgesWithOrigin != null) {
                         Text(
                             text = "$unlockedCount / ${milestones.size} unlocked",
                             style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
@@ -497,18 +499,35 @@ fun StreaksAndMilestonesSection(
                         )
                     }
                 }
-                if (onViewAllBadges != null) {
+                if (onViewAllBadges != null || onViewAllBadgesWithOrigin != null) {
                     val triggerInteraction = remember { MutableInteractionSource() }
                     val triggerPressed by triggerInteraction.collectIsPressedAsState()
+                    val allBadgesAnchor = com.musictracker.app.ui.components.glass.rememberLiquidOriginAnchor()
+                    val overlayPortal = com.musictracker.app.ui.components.glass.LocalLiquidOverlayPortal.current
                     Box(
                         modifier = Modifier
+                            .captureLiquidOrigin(allBadgesAnchor)
+                            .graphicsLayer {
+                                val p = overlayPortal?.cardMorphProgress(TROPHY_CABINET_SOURCE_KEY) ?: 0f
+                                val fade = (1f - (p / 0.16f)).coerceIn(0f, 1f)
+                                alpha = fade
+                                val s = 0.96f + 0.04f * fade
+                                scaleX = s
+                                scaleY = s
+                            }
                             .liquidBounce(pressed = triggerPressed, shape = LiquidGlassShapes.Capsule)
                             .colorTintedGlass(colors.accentBlue, LiquidGlassShapes.Capsule)
                             .touchPointIllumination(shape = LiquidGlassShapes.Capsule)
                             .clickable(
                                 interactionSource = triggerInteraction,
                                 indication = null,
-                                onClick = onViewAllBadges
+                                onClick = {
+                                    if (onViewAllBadgesWithOrigin != null) {
+                                        onViewAllBadgesWithOrigin(allBadgesAnchor.toOrigin(16.dp))
+                                    } else {
+                                        onViewAllBadges?.invoke()
+                                    }
+                                }
                             )
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center

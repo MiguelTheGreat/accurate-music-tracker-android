@@ -47,6 +47,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -111,6 +112,7 @@ fun KeepsakesVaultSheet(
         onDismiss = onDismiss,
         originPolicy = LiquidWaterOriginPolicy.SOURCE_CARD,
         origin = origin,
+        sourceCardKey = KEEPSAKES_BUTTON_SOURCE_KEY,
         contentPadding = PaddingValues(
             horizontal = KEEPSAKES_SHEET_PADDING,
             vertical = KEEPSAKES_SHEET_PADDING
@@ -208,9 +210,20 @@ private fun EmbossedKeepsakeGlassTile(
         formatKeepsakeDate(item.completedAtEpochMs ?: item.stat.lastPlayedEpochMs)
     }
 
+    val overlayPortal = com.musictracker.app.ui.components.glass.LocalLiquidOverlayPortal.current
+    val plaqueKey = "${item.stat.artist}::${item.stat.album}"
+
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                val p = overlayPortal?.cardMorphProgress(plaqueKey) ?: 0f
+                val fade = (1f - (p / 0.16f)).coerceIn(0f, 1f)
+                alpha = fade
+                val s = 0.96f + 0.04f * fade
+                scaleX = s
+                scaleY = s
+            }
             .liquidBounce(pressed = pressed, shape = KEEPSAKES_TILE_SHAPE)
             .elevatedKeepsakeGlassSlab(tintColor = albumTint)
             .touchPointIllumination(shape = KEEPSAKES_TILE_SHAPE)
