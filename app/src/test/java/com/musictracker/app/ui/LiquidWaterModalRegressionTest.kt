@@ -387,4 +387,16 @@ class LiquidWaterModalRegressionTest {
             (capturedPortal?.navbarMorphProgress?.floatValue ?: 0f) > 0.9f
         )
     }
+
+    @Test
+    fun sourceHandoffVisuals_staysCalmAtUnitScaleDuringCloseMelt() {
+        val midClose = com.musictracker.app.ui.components.glass.computeSourceHandoffVisuals(
+            com.musictracker.app.ui.components.glass.LiquidSourceHandoffState(
+                progress = 0.16f,
+                isClosing = true
+            )
+        )
+        assertTrue("Expected partial alpha during close melt, got ${midClose.first}", midClose.first in 0.1f..0.9f)
+        assertEquals("Expected calm 1.0 scale with zero bounce on close melt", 1f, midClose.second, 0.0001f)
+    }
 }
