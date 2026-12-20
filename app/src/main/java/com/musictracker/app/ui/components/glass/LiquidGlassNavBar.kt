@@ -321,13 +321,15 @@ fun LiquidGlassNavBar(
             .height(barHeight)
             .then(barDragModifier)
     ) {
-        // Capsule glass chrome hands off atomically at p > 0.001f to the expanding water modal
-        // in the exact same window (zero double-alpha, zero 120ms return lag).
+        // Capsule glass chrome cross-blends smoothly across 0.00..0.16 with the expanding/closing
+        // water modal in the exact same window (zero hard pop, zero 120ms return lag).
         LiquidGlassSurface(
             modifier = Modifier
                 .matchParentSize()
                 .graphicsLayer {
-                    alpha = if (currentMorphProgressProvider() > 0.001f) 0f else 1f
+                    val p = currentMorphProgressProvider()
+                    val t = (p / 0.16f).coerceIn(0f, 1f)
+                    alpha = 1f - (t * t * (3f - 2f * t))
                 },
             variant = LiquidGlassVariant.Regular,
             shape = LiquidGlassShapes.Capsule,
@@ -335,14 +337,15 @@ fun LiquidGlassNavBar(
             contentPadding = PaddingValues(0.dp)
         ) {}
 
-        // Tab icons & sliding lens dissolve smoothly over 0.00..0.30 of expansion and return
-        // continuously over 0.30..0.00 of collapse, all in GPU graphicsLayer (zero recomposition).
+        // Tab icons & sliding lens dissolve smoothly over 0.00..0.32 of expansion and glide back
+        // continuously over 0.32..0.00 of collapse, all in GPU graphicsLayer (zero recomposition).
         Box(
             modifier = Modifier
                 .fillMaxHeight()
                 .graphicsLayer {
                     val p = currentMorphProgressProvider()
-                    val contentFade = (1f - (p / 0.30f)).coerceIn(0f, 1f)
+                    val t = (p / 0.32f).coerceIn(0f, 1f)
+                    val contentFade = 1f - (t * t * (3f - 2f * t))
                     alpha = contentFade
                     val s = 0.96f + 0.04f * contentFade
                     scaleX = s

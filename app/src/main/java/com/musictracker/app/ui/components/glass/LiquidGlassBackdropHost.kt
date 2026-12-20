@@ -67,14 +67,24 @@ class LiquidOverlayEntry(
 }
 
 /**
+ * Snapshot state for a single source pill/card currently handing off to or absorbing back from
+ * a [LiquidWaterModal].
+ */
+@androidx.compose.runtime.Immutable
+data class LiquidSourceHandoffState(
+    val progress: Float,
+    val isClosing: Boolean
+)
+
+/**
  * Same-window overlay portal and morph coordinator for [LiquidWaterModal]:
  * - Hosts all active water modals in the exact same Android window as the app (zero `Dialog`
  *   Surface-attach blink, zero dim flicker, zero coordinate drift).
  * - Stores the live root-coordinate [navBarBoundsInRoot] updated via layout callbacks (zero
  *   recomposition during scroll/drag).
- * - Exposes [navbarMorphProgress] and [cardMorphProgressByKey] as snapshot states read strictly
- *   inside `graphicsLayer {}` / `drawBehind {}` for atomic, frame-accurate handoff between the
- *   floating Navbar or stacked source pills/cards and their expanding liquid glass modals.
+ * - Exposes [navbarMorphProgress], [cardMorphStateByKey], and [isAnimatingMorph] so
+ *   [LiquidGlassBackdropHost] can freeze backdrop re-recording during active morphs (zero
+ *   per-frame Gaussian blur) and source pills/cards can perform smooth melt + tactile absorption.
  */
 @Stable
 class LiquidOverlayPortalState {
@@ -85,25 +95,31 @@ class LiquidOverlayPortalState {
     /** 0f = normal floating Navbar, 1f = fully expanded Navbar-origin water modal. */
     val navbarMorphProgress = mutableFloatStateOf(0f)
 
-    /** Per-source-key morph progress (0f..1f) supporting stacked modals without clobbering. */
-    val cardMorphProgressByKey = mutableStateMapOf<String, Float>()
+    /** Per-source-key morph state supporting stacked modals without clobbering. */
+    val cardMorphStateByKey = mutableStateMapOf<String, LiquidSourceHandoffState>()
+
+    /** Plain counter (no recomposition) tracking modals currently enlarging/minimizing/dragging. */
+    var activeMorphAnimationCount: Int = 0
+    val isAnimatingMorph: Boolean get() = activeMorphAnimationCount > 0
 
     private var nextId = 1L
 
-    fun setCardMorphProgress(key: String, progress: Float) {
+    fun setCardMorphProgress(key: String, progress: Float, isClosing: Boolean = false) {
         val clamped = progress.coerceIn(0f, 1f)
         if (clamped <= 0.0005f) {
-            cardMorphProgressByKey.remove(key)
+            cardMorphStateByKey.remove(key)
         } else {
-            cardMorphProgressByKey[key] = clamped
+            cardMorphStateByKey[key] = LiquidSourceHandoffState(progress = clamped, isClosing = isClosing)
         }
     }
 
     fun clearCardMorphProgress(key: String) {
-        cardMorphProgressByKey.remove(key)
+        cardMorphStateByKey.remove(key)
     }
 
-    fun cardMorphProgress(key: String): Float = cardMorphProgressByKey[key] ?: 0f
+    fun cardMorphState(key: String): LiquidSourceHandoffState? = cardMorphStateByKey[key]
+
+    fun cardMorphProgress(key: String): Float = cardMorphStateByKey[key]?.progress ?: 0f
 
     fun register(content: @Composable () -> Unit): Long {
         val id = nextId++
@@ -206,12 +222,18 @@ fun LiquidGlassBackdropHost(
                 .fillMaxSize()
                 .drawWithContent {
                     if (shouldRecord && size.width >= 1f && size.height >= 1f) {
-                        backdropState.hasRecordedContent = false
-                        backdropState.graphicsLayer.record {
-                            this@drawWithContent.drawContent()
+                        if (overlayPortal.isAnimatingMorph && backdropState.hasRecordedContent) {
+                            // Keep live screen drawing at 120fps without invalidating the frozen
+                            // backdrop layer used by the actively morphing modal.
+                            drawContent()
+                        } else {
+                            backdropState.hasRecordedContent = false
+                            backdropState.graphicsLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                            backdropState.hasRecordedContent = true
+                            drawLayer(backdropState.graphicsLayer)
                         }
-                        backdropState.hasRecordedContent = true
-                        drawLayer(backdropState.graphicsLayer)
                     } else {
                         backdropState.hasRecordedContent = false
                         drawContent()

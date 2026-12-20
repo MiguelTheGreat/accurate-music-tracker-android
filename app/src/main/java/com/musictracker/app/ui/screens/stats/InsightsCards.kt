@@ -66,6 +66,7 @@ import com.musictracker.app.ui.common.formatSummaryDuration
 import com.musictracker.app.ui.components.content.StandardMaterialCard
 import com.musictracker.app.ui.components.glass.captureLiquidOrigin
 import com.musictracker.app.ui.components.glass.liquidBounce
+import com.musictracker.app.ui.components.glass.liquidSourceHandoff
 import com.musictracker.app.ui.components.glass.touchPointIllumination
 import com.musictracker.app.ui.components.motion.tactileShimmerFlash
 import com.musictracker.app.ui.share.formatPeakHourLabel
@@ -507,14 +508,7 @@ fun StreaksAndMilestonesSection(
                     Box(
                         modifier = Modifier
                             .captureLiquidOrigin(allBadgesAnchor)
-                            .graphicsLayer {
-                                val p = overlayPortal?.cardMorphProgress(TROPHY_CABINET_SOURCE_KEY) ?: 0f
-                                val fade = (1f - (p / 0.16f)).coerceIn(0f, 1f)
-                                alpha = fade
-                                val s = 0.96f + 0.04f * fade
-                                scaleX = s
-                                scaleY = s
-                            }
+                            .liquidSourceHandoff(overlayPortal, TROPHY_CABINET_SOURCE_KEY)
                             .liquidBounce(pressed = triggerPressed, shape = LiquidGlassShapes.Capsule)
                             .colorTintedGlass(colors.accentBlue, LiquidGlassShapes.Capsule)
                             .touchPointIllumination(shape = LiquidGlassShapes.Capsule)

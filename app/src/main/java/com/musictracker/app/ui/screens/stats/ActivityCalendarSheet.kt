@@ -120,7 +120,8 @@ fun ActivityCalendarSheet(
     onSelectDay: (dayStartMs: Long, dayEndMs: Long) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    origin: com.musictracker.app.ui.components.glass.LiquidMorphOrigin? = null
+    origin: com.musictracker.app.ui.components.glass.LiquidMorphOrigin? = null,
+    sourceCardKey: String? = null
 ) {
     val colors = LiquidGlassTheme.colors
     val accessibility = LiquidGlassTheme.accessibility
@@ -200,6 +201,7 @@ fun ActivityCalendarSheet(
         onDismiss = onDismiss,
         originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.SOURCE_CARD,
         origin = origin,
+        sourceCardKey = sourceCardKey,
         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 16.dp)
     ) { requestDismiss ->
         Column(

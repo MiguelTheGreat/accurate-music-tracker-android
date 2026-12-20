@@ -66,6 +66,7 @@ import com.musictracker.app.ui.components.glass.LiquidWaterModal
 import com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy
 import com.musictracker.app.ui.components.glass.captureLiquidOrigin
 import com.musictracker.app.ui.components.glass.liquidBounce
+import com.musictracker.app.ui.components.glass.liquidSourceHandoff
 import com.musictracker.app.ui.components.glass.rememberLiquidOriginAnchor
 import com.musictracker.app.ui.components.glass.touchPointIllumination
 import com.musictracker.app.ui.screens.home.RecentAlbumItem
@@ -216,14 +217,7 @@ private fun EmbossedKeepsakeGlassTile(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                val p = overlayPortal?.cardMorphProgress(plaqueKey) ?: 0f
-                val fade = (1f - (p / 0.16f)).coerceIn(0f, 1f)
-                alpha = fade
-                val s = 0.96f + 0.04f * fade
-                scaleX = s
-                scaleY = s
-            }
+            .liquidSourceHandoff(overlayPortal, plaqueKey)
             .liquidBounce(pressed = pressed, shape = KEEPSAKES_TILE_SHAPE)
             .elevatedKeepsakeGlassSlab(tintColor = albumTint)
             .touchPointIllumination(shape = KEEPSAKES_TILE_SHAPE)

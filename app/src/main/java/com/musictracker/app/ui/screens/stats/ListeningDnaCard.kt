@@ -1,5 +1,8 @@
 package com.musictracker.app.ui.screens.stats
 
+import com.musictracker.app.ui.components.glass.captureLiquidOrigin
+import com.musictracker.app.ui.components.glass.liquidSourceHandoff
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -44,13 +47,18 @@ import kotlin.math.roundToInt
  * Refined, data-first Listening DNA card with a subtle geometric archetype emblem,
  * segmented pill-bar trait indicators, and 3-metric telemetry footer.
  */
+internal const val LAB_SHARE_DNA_SOURCE_KEY = "lab_share_dna"
+
 @Composable
 fun ListeningDnaCard(
     dna: ListeningDnaProfile,
     onShareDna: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onShareDnaWithOrigin: ((com.musictracker.app.ui.components.glass.LiquidMorphOrigin?) -> Unit)? = null
 ) {
     val colors = LiquidGlassTheme.colors
+    val shareDnaAnchor = com.musictracker.app.ui.components.glass.rememberLiquidOriginAnchor()
+    val overlayPortal = com.musictracker.app.ui.components.glass.LocalLiquidOverlayPortal.current
 
     StandardMaterialCard(
         modifier = modifier.fillMaxWidth(),
@@ -84,10 +92,19 @@ fun ListeningDnaCard(
                 )
             }
             LiquidGlassButton(
-                onClick = onShareDna,
+                onClick = {
+                    if (onShareDnaWithOrigin != null) {
+                        onShareDnaWithOrigin(shareDnaAnchor.toOrigin(18.dp))
+                    } else {
+                        onShareDna()
+                    }
+                },
                 variant = LiquidGlassVariant.Regular,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                modifier = Modifier.clip(LiquidGlassShapes.Capsule)
+                modifier = Modifier
+                    .captureLiquidOrigin(shareDnaAnchor)
+                    .liquidSourceHandoff(overlayPortal, LAB_SHARE_DNA_SOURCE_KEY)
+                    .clip(LiquidGlassShapes.Capsule)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Share,

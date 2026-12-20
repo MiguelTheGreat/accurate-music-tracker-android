@@ -55,7 +55,13 @@ fun ListeningLabRoute(
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     var showActivityCalendar by remember { mutableStateOf(false) }
+    var activityCalendarOrigin by remember {
+        mutableStateOf<com.musictracker.app.ui.components.glass.LiquidMorphOrigin?>(null)
+    }
     var showShareDna by remember { mutableStateOf(false) }
+    var shareDnaOrigin by remember {
+        mutableStateOf<com.musictracker.app.ui.components.glass.LiquidMorphOrigin?>(null)
+    }
 
     val timeframeOptions = remember {
         listOf(
@@ -127,7 +133,14 @@ fun ListeningLabRoute(
                 item(key = "lab_dna") {
                     ListeningDnaCard(
                         dna = dnaProfile,
-                        onShareDna = { showShareDna = true }
+                        onShareDna = {
+                            shareDnaOrigin = null
+                            showShareDna = true
+                        },
+                        onShareDnaWithOrigin = { origin ->
+                            shareDnaOrigin = origin
+                            showShareDna = true
+                        }
                     )
                 }
             }
@@ -135,7 +148,14 @@ fun ListeningLabRoute(
             item(key = "lab_sparkline") {
                 ActivitySparklineCard(
                     points = uiState.insights.recentActivitySparkline,
-                    onOpenCalendar = { showActivityCalendar = true }
+                    onOpenCalendar = {
+                        activityCalendarOrigin = null
+                        showActivityCalendar = true
+                    },
+                    onOpenCalendarWithOrigin = { origin ->
+                        activityCalendarOrigin = origin
+                        showActivityCalendar = true
+                    }
                 )
             }
 
@@ -181,7 +201,12 @@ fun ListeningLabRoute(
                 selectedDayEpochMs = s
                 selectedDayEndEpochMs = e
             },
-            onDismiss = { showActivityCalendar = false }
+            onDismiss = {
+                showActivityCalendar = false
+                activityCalendarOrigin = null
+            },
+            origin = activityCalendarOrigin,
+            sourceCardKey = LAB_CALENDAR_SOURCE_KEY
         )
     }
 
@@ -207,7 +232,10 @@ fun ListeningLabRoute(
             streakDays = uiState.insights.streak.currentStreakDays,
             peakHour = uiState.insights.rhythm.peakHour,
             onSelectTimeframe = viewModel::selectTimeframe,
-            onDismiss = { showShareDna = false },
+            onDismiss = {
+                showShareDna = false
+                shareDnaOrigin = null
+            },
             artworkResolver = viewModel.artworkResolver,
             topAlbums = uiState.topAlbums,
             genres = uiState.genres,
@@ -220,7 +248,10 @@ fun ListeningLabRoute(
             testPressingUnlocked = uiState.insights.secretTrophies.isNotEmpty() || unlockedSecrets.isNotEmpty(),
             onSaveHandle = { h -> coroutineScope.launch { socialPrefs?.setDisplayHandle(h) } },
             onSaveHideExactCounts = { hide -> coroutineScope.launch { socialPrefs?.setHideExactStatsOnShare(hide) } },
-            onSaveTemplate = { t -> coroutineScope.launch { socialPrefs?.setPreferredShareTemplate(t.name) } }
+            onSaveTemplate = { t -> coroutineScope.launch { socialPrefs?.setPreferredShareTemplate(t.name) } },
+            originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.SOURCE_CARD,
+            origin = shareDnaOrigin,
+            sourceCardKey = LAB_SHARE_DNA_SOURCE_KEY
         )
     }
 }

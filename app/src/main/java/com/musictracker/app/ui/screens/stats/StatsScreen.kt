@@ -81,6 +81,7 @@ import com.musictracker.app.ui.components.glass.LiquidMorphOrigin
 import com.musictracker.app.ui.components.glass.LiquidWaterModal
 import com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy
 import com.musictracker.app.ui.components.glass.captureLiquidOrigin
+import com.musictracker.app.ui.components.glass.liquidSourceHandoff
 import com.musictracker.app.ui.components.glass.rememberLiquidOriginAnchor
 import com.musictracker.app.ui.components.glass.LiquidGlassVariant
 import com.musictracker.app.ui.components.motion.RollingNumberText
@@ -756,14 +757,7 @@ fun StatsScreenContent(
                         modifier = Modifier
                             .weight(1f)
                             .captureLiquidOrigin(keepsakesAnchor)
-                            .graphicsLayer {
-                                val p = overlayPortal?.cardMorphProgress(KEEPSAKES_BUTTON_SOURCE_KEY) ?: 0f
-                                val fade = (1f - (p / 0.16f)).coerceIn(0f, 1f)
-                                alpha = fade
-                                val s = 0.96f + 0.04f * fade
-                                scaleX = s
-                                scaleY = s
-                            }
+                            .liquidSourceHandoff(overlayPortal, KEEPSAKES_BUTTON_SOURCE_KEY)
                             .liquidBounce(pressed = keepsakesPressed, shape = LiquidGlassShapes.Capsule)
                             .touchPointIllumination(shape = LiquidGlassShapes.Capsule)
                             .clip(LiquidGlassShapes.Capsule)

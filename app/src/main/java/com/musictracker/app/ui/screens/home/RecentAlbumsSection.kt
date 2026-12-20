@@ -187,9 +187,9 @@ private fun RecentAlbumCard(
             .width(164.dp)
             .height(242.dp)
             .graphicsLayer {
-                // Atomic card-to-water-modal handoff: fade out source card as modal blooms over it.
-                val p = portal?.cardMorphProgress(cardKey) ?: 0f
-                val handoffAlpha = (1f - (p / 0.16f)).coerceIn(0f, 1f)
+                // Seamless melt + tactile 1.03->1.00 absorption cushion on close.
+                val (handoffAlpha, handoffScale) = com.musictracker.app.ui.components.glass
+                    .computeSourceHandoffVisuals(portal?.cardMorphState(cardKey))
 
                 // Subtle GPU scroll-focus depth (reads layoutInfo strictly in graphicsLayer).
                 var focusScale = 1f
@@ -207,8 +207,9 @@ private fun RecentAlbumCard(
                     }
                 }
 
-                scaleX = focusScale
-                scaleY = focusScale
+                val combinedScale = focusScale * handoffScale
+                scaleX = combinedScale
+                scaleY = combinedScale
                 alpha = (handoffAlpha * focusAlpha).coerceIn(0f, 1f)
             }
             .liquidBounce(pressed = isPressed, shape = LiquidGlassShapes.ContentGroup)

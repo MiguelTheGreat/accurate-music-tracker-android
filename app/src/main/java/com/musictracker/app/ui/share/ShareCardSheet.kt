@@ -108,7 +108,11 @@ fun ShareCardSheet(
     testPressingUnlocked: Boolean = false,
     onSaveHandle: (String) -> Unit = {},
     onSaveHideExactCounts: (Boolean) -> Unit = {},
-    onSaveTemplate: (ShareCardTemplate) -> Unit = {}
+    onSaveTemplate: (ShareCardTemplate) -> Unit = {},
+    originPolicy: com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy =
+        com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.NAVBAR,
+    origin: com.musictracker.app.ui.components.glass.LiquidMorphOrigin? = null,
+    sourceCardKey: String? = null
 ) {
     val context = LocalContext.current
     val colors = LiquidGlassTheme.colors
@@ -227,7 +231,9 @@ fun ShareCardSheet(
 
     com.musictracker.app.ui.components.glass.LiquidWaterModal(
         onDismiss = onDismiss,
-        originPolicy = com.musictracker.app.ui.components.glass.LiquidWaterOriginPolicy.NAVBAR
+        originPolicy = originPolicy,
+        origin = origin,
+        sourceCardKey = sourceCardKey
     ) { requestDismiss ->
         Column(
             modifier = Modifier

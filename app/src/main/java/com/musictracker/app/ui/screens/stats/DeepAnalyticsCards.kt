@@ -1,5 +1,8 @@
 package com.musictracker.app.ui.screens.stats
 
+import com.musictracker.app.ui.components.glass.captureLiquidOrigin
+import com.musictracker.app.ui.components.glass.liquidSourceHandoff
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -134,11 +137,14 @@ fun WeeklyCadenceCard(
 /**
  * Compact 14-day inline activity sparkline on Listening Lab; tapping opens the full 52-week calendar.
  */
+internal const val LAB_CALENDAR_SOURCE_KEY = "lab_activity_sparkline"
+
 @Composable
 fun ActivitySparklineCard(
     points: List<SparklineDayPoint>,
     onOpenCalendar: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenCalendarWithOrigin: ((com.musictracker.app.ui.components.glass.LiquidMorphOrigin?) -> Unit)? = null
 ) {
     if (points.isEmpty()) return
     val colors = LiquidGlassTheme.colors
@@ -146,15 +152,24 @@ fun ActivitySparklineCard(
     val maxMs = remember(points) { points.maxOf { it.totalListenedMs }.coerceAtLeast(1L) }
     val activeDays = remember(points) { points.count { it.totalListenedMs > 0L } }
 
-    val cardShape = RoundedCornerShape(LiquidGlassTheme.appearance.cornerRoundness.cardRadiusDp.dp)
+    val cardRadiusDp = LiquidGlassTheme.appearance.cornerRoundness.cardRadiusDp.dp
+    val cardShape = RoundedCornerShape(cardRadiusDp)
+    val sparklineAnchor = com.musictracker.app.ui.components.glass.rememberLiquidOriginAnchor()
+    val overlayPortal = com.musictracker.app.ui.components.glass.LocalLiquidOverlayPortal.current
 
     StandardMaterialCard(
         modifier = modifier
             .fillMaxWidth()
+            .captureLiquidOrigin(sparklineAnchor)
+            .liquidSourceHandoff(overlayPortal, LAB_CALENDAR_SOURCE_KEY)
             .clip(cardShape)
             .clickable {
                 haptic(com.musictracker.app.ui.theme.CollectoHapticKind.POP)
-                onOpenCalendar()
+                if (onOpenCalendarWithOrigin != null) {
+                    onOpenCalendarWithOrigin(sparklineAnchor.toOrigin(cardRadiusDp))
+                } else {
+                    onOpenCalendar()
+                }
             },
         shape = cardShape,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)

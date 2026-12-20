@@ -297,4 +297,94 @@ class LiquidWaterModalRegressionTest {
         assertEquals(0f, capturedPortal?.cardMorphProgress("Frank Ocean::Blonde") ?: -1f, 0.01f)
         assertTrue((capturedPortal?.cardMorphProgress("stats_keepsakes_button") ?: 0f) > 0.9f)
     }
+
+    @Test
+    fun listeningLabCalendarCard_capturesOriginAndDrivesLabSourceKey() {
+        var capturedOrigin by mutableStateOf<com.musictracker.app.ui.components.glass.LiquidMorphOrigin?>(null)
+        var showCalendar by mutableStateOf(false)
+        var capturedPortal: LiquidOverlayPortalState? = null
+        val samplePoints = listOf(
+            com.musictracker.app.domain.model.SparklineDayPoint(
+                dayEpochMs = 1_760_000_000_000L,
+                totalListenedMs = 1_200_000L,
+                playCount = 5,
+                isToday = true
+            )
+        )
+
+        composeRule.setContent {
+            MusicTrackerTheme(darkTheme = true) {
+                LiquidGlassBackdropHost(
+                    modifier = Modifier.fillMaxSize(),
+                    overlay = {
+                        capturedPortal = LocalLiquidOverlayPortal.current
+                    }
+                ) {
+                    com.musictracker.app.ui.screens.stats.ActivitySparklineCard(
+                        points = samplePoints,
+                        onOpenCalendar = {},
+                        onOpenCalendarWithOrigin = { origin ->
+                            capturedOrigin = origin
+                            showCalendar = true
+                        }
+                    )
+                    if (showCalendar) {
+                        com.musictracker.app.ui.screens.stats.ActivityCalendarSheet(
+                            dailyTotals = emptyList(),
+                            selectedDayEpochMs = null,
+                            selectedDayEvents = emptyList(),
+                            isLoadingDayEvents = false,
+                            onSelectDay = { _, _ -> },
+                            onDismiss = { showCalendar = false },
+                            origin = capturedOrigin,
+                            sourceCardKey = "lab_activity_sparkline"
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("14-Day Activity").performClick()
+        composeRule.waitForIdle()
+
+        assertNotNull("Expected non-null card origin from 14-Day Activity sparkline", capturedOrigin)
+        assertTrue(capturedOrigin!!.boundsInRoot.height > 20f)
+        assertTrue((capturedPortal?.cardMorphProgress("lab_activity_sparkline") ?: 0f) > 0.9f)
+        assertEquals(0f, capturedPortal?.navbarMorphProgress?.floatValue ?: -1f, 0.01f)
+    }
+
+    @Test
+    fun widgetCalendarSheet_withNullOrigin_fallsBackToDockMorph() {
+        var capturedPortal: LiquidOverlayPortalState? = null
+
+        composeRule.setContent {
+            MusicTrackerTheme(darkTheme = true) {
+                LiquidGlassBackdropHost(
+                    modifier = Modifier.fillMaxSize(),
+                    overlay = {
+                        val portal = LocalLiquidOverlayPortal.current
+                        capturedPortal = portal
+                        portal?.navBarBoundsInRoot = Rect(40f, 1800f, 960f, 1960f)
+                    }
+                ) {
+                    com.musictracker.app.ui.screens.stats.ActivityCalendarSheet(
+                        dailyTotals = emptyList(),
+                        selectedDayEpochMs = null,
+                        selectedDayEvents = emptyList(),
+                        isLoadingDayEvents = false,
+                        onSelectDay = { _, _ -> },
+                        onDismiss = {},
+                        origin = null
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        assertTrue(
+            "Expected widget calendar (origin=null) to morph from dock",
+            (capturedPortal?.navbarMorphProgress?.floatValue ?: 0f) > 0.9f
+        )
+    }
 }
