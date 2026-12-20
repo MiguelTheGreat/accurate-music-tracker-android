@@ -193,6 +193,35 @@ fun HomeRoute(
         }
     }
 
+    val trackingHealthStore = remember(context) {
+        (context.applicationContext as? com.musictracker.app.MusicTrackerApplication)
+            ?.appContainer
+            ?.trackingHealthPreferencesStore
+    }
+    val disconnectAlertsEnabled by (trackingHealthStore?.disconnectAlertsEnabled
+        ?: kotlinx.coroutines.flow.flowOf(false)).collectAsStateWithLifecycle(initialValue = false)
+    val hasPromptedDisconnectPermission by (trackingHealthStore?.hasPromptedDisconnectAlertPermission
+        ?: kotlinx.coroutines.flow.flowOf(true)).collectAsStateWithLifecycle(initialValue = true)
+    var hasPostNotificationsPermission by remember(context) {
+        mutableStateOf(com.musictracker.app.tracking.TrackingHealthNotifier.hasNotificationPermission(context))
+    }
+    val disconnectAlertPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasPostNotificationsPermission = granted
+        homeScope.launch(Dispatchers.IO) {
+            trackingHealthStore?.markDisconnectAlertPermissionPrompted()
+        }
+    }
+    val showDisconnectAlertPermissionBanner =
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            uiState.isNotificationAccessGranted &&
+            !showReconnectBanner &&
+            !uiState.showPermissionBanner &&
+            disconnectAlertsEnabled &&
+            !hasPromptedDisconnectPermission &&
+            !hasPostNotificationsPermission
+
     HomeScreenContent(
         uiState = uiState,
         clock = clock,
@@ -218,6 +247,17 @@ fun HomeRoute(
             com.musictracker.app.tracking.MusicNotificationListenerService.forceRebind(context)
         },
         onDismissReconnectBanner = { isReconnectBannerDismissed = true },
+        showDisconnectAlertPermissionBanner = showDisconnectAlertPermissionBanner,
+        onAllowDisconnectAlertPermission = {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                disconnectAlertPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        },
+        onDismissDisconnectAlertPermissionBanner = {
+            homeScope.launch(Dispatchers.IO) {
+                trackingHealthStore?.markDisconnectAlertPermissionPrompted()
+            }
+        },
         onRefreshAlbumMetadata = viewModel::refreshAlbumMetadata,
         modifier = modifier
     )
@@ -268,6 +308,9 @@ fun HomeScreenContent(
     showReconnectBanner: Boolean = false,
     onReconnectTracking: () -> Unit = {},
     onDismissReconnectBanner: () -> Unit = {},
+    showDisconnectAlertPermissionBanner: Boolean = false,
+    onAllowDisconnectAlertPermission: () -> Unit = {},
+    onDismissDisconnectAlertPermissionBanner: () -> Unit = {},
     onRefreshAlbumMetadata: (suspend (artist: String, album: String) -> com.musictracker.app.data.artwork.AlbumSyncResult?)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -385,6 +428,20 @@ fun HomeScreenContent(
                     onActionClick = onReconnectTracking,
                     onDismiss = onDismissReconnectBanner,
                     dismissContentDescription = "Dismiss reconnect tracking banner"
+                )
+            }
+        }
+
+        if (showDisconnectAlertPermissionBanner && !showReconnectBanner && !uiState.showPermissionBanner) {
+            item(key = "home_disconnect_alert_permission_banner") {
+                TintedGlassStatusBanner(
+                    title = "Enable disconnect alerts?",
+                    subtitle = "Let Collecto notify you if your phone pauses tracking so you never miss plays.",
+                    actionLabel = "Allow",
+                    tintColor = colors.accentBlue,
+                    onActionClick = onAllowDisconnectAlertPermission,
+                    onDismiss = onDismissDisconnectAlertPermissionBanner,
+                    dismissContentDescription = "Dismiss disconnect alerts prompt"
                 )
             }
         }

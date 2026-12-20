@@ -115,6 +115,17 @@ fun SettingsRoute(
         }
     }
 
+    val disconnectAlertPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.onToggleDisconnectAlerts(true)
+        } else {
+            viewModel.onToggleDisconnectAlerts(false)
+            viewModel.onWeeklyDigestPermissionDenied()
+        }
+    }
+
     val jsonExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -228,6 +239,20 @@ fun SettingsRoute(
             }
         },
         onDismissWeeklyDigestPermissionBanner = viewModel::dismissWeeklyDigestPermissionBanner,
+        onToggleDisconnectAlerts = { enabled ->
+            if (!enabled) {
+                viewModel.onToggleDisconnectAlerts(false)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                disconnectAlertPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                viewModel.onToggleDisconnectAlerts(true)
+            }
+        },
         modifier = modifier
     )
 
@@ -286,6 +311,7 @@ fun SettingsScreenContent(
     onDismissImportFeedback: () -> Unit = {},
     onToggleWeeklyDigest: (Boolean) -> Unit = {},
     onDismissWeeklyDigestPermissionBanner: () -> Unit = {},
+    onToggleDisconnectAlerts: (Boolean) -> Unit = {},
     onOpenDesktopSync: () -> Unit = {}
 ) {
     val colors = LiquidGlassTheme.colors
@@ -857,6 +883,38 @@ fun SettingsScreenContent(
                         checked = uiState.weeklyDigestEnabled,
                         onCheckedChange = onToggleWeeklyDigest,
                         modifier = Modifier.testTag("settings_weekly_digest_switch")
+                    )
+                }
+
+                HorizontalDivider(
+                    color = colors.standardCardBorder,
+                    modifier = Modifier.padding(vertical = 14.dp)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Disconnect Alerts",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.labelPrimary
+                        )
+                        Text(
+                            text = "Notify you if your phone pauses background tracking or turns off Notification Access.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.labelSecondary
+                        )
+                    }
+                    LiquidGlassSwitch(
+                        checked = uiState.disconnectAlertsEnabled,
+                        onCheckedChange = onToggleDisconnectAlerts,
+                        modifier = Modifier.testTag("settings_disconnect_alerts_switch")
                     )
                 }
             }

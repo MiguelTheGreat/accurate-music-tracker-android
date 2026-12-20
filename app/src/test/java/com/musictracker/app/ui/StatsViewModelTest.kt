@@ -41,7 +41,13 @@ class StatsViewModelTest {
         )
 
         val clock = FakeTrackerClock(epochMs = nowMs)
-        val viewModel = StatsViewModel(repo, clock, ZoneOffset.UTC)
+        val viewModel = StatsViewModel(
+            listeningRepository = repo,
+            clock = clock,
+            zoneId = ZoneOffset.UTC,
+            prewarmDelayMs = Long.MAX_VALUE,
+            ioDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)
+        )
 
         viewModel.uiState.test {
             val todayState = expectMostRecentItem()
@@ -67,6 +73,66 @@ class StatsViewModelTest {
             assertEquals(listOf(trackAll), allTimeState.topTracks)
             assertEquals(listOf(artistAll), allTimeState.topArtists)
             assertEquals(9_600_000L, allTimeState.summary.totalListenedMs)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `switching timeframes reuses hoisted all-time streams and cached timeframe flows`() = runTest {
+        val nowMs = Instant.parse("2025-03-15T12:00:00Z").toEpochMilli()
+        val todayCutoff = Instant.parse("2025-03-15T00:00:00Z").toEpochMilli()
+
+        var allTimestampsSubscribes = 0
+        var recentAlbumsSubscribes = 0
+        val topTracksSubscribesByCutoff = mutableMapOf<Long, Int>()
+
+        val baseRepo = FakeListeningRepository()
+        val trackToday = TopTrackStat(1L, "Today Song", "Artist A", "Alb", null, 300_000L, 2)
+        val trackAll = TopTrackStat(2L, "All-Time Anthem", "Artist B", "Alb", null, 9_600_000L, 40)
+        baseRepo.topTracksByCutoff[todayCutoff] = MutableStateFlow(listOf(trackToday))
+        baseRepo.topTracksByCutoff[0L] = MutableStateFlow(listOf(trackAll))
+
+        val countingRepo = object : com.musictracker.app.data.repository.ListeningRepository by baseRepo {
+            override fun observeAllListenEventTimestamps() =
+                baseRepo.observeAllListenEventTimestamps().also { allTimestampsSubscribes++ }
+
+            override fun observeRecentAlbums(limit: Int) =
+                baseRepo.observeRecentAlbums(limit).also { recentAlbumsSubscribes++ }
+
+            override fun observeTopTracks(sinceEpochMs: Long, limit: Int) =
+                baseRepo.observeTopTracks(sinceEpochMs, limit).also {
+                    topTracksSubscribesByCutoff[sinceEpochMs] =
+                        (topTracksSubscribesByCutoff[sinceEpochMs] ?: 0) + 1
+                }
+        }
+
+        val clock = FakeTrackerClock(epochMs = nowMs)
+        val viewModel = StatsViewModel(
+            listeningRepository = countingRepo,
+            clock = clock,
+            zoneId = ZoneOffset.UTC,
+            prewarmDelayMs = Long.MAX_VALUE,
+            ioDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)
+        )
+
+        viewModel.uiState.test {
+            assertEquals(StatsTimeframe.TODAY, expectMostRecentItem().selectedTimeframe)
+
+            viewModel.selectTimeframe(StatsTimeframe.ALL_TIME)
+            assertEquals(StatsTimeframe.ALL_TIME, expectMostRecentItem().selectedTimeframe)
+
+            // Switching back to TODAY and ALL_TIME must hit the in-memory cache with zero new subscriptions
+            viewModel.selectTimeframe(StatsTimeframe.TODAY)
+            assertEquals(StatsTimeframe.TODAY, expectMostRecentItem().selectedTimeframe)
+
+            viewModel.selectTimeframe(StatsTimeframe.ALL_TIME)
+            assertEquals(StatsTimeframe.ALL_TIME, expectMostRecentItem().selectedTimeframe)
+
+            assertEquals("All-time timestamps must only subscribe once", 1, allTimestampsSubscribes)
+            assertEquals("Recent albums must only subscribe once", 1, recentAlbumsSubscribes)
+            assertEquals("TODAY topTracks must be cached across switches", 1, topTracksSubscribesByCutoff[todayCutoff])
+            assertEquals("ALL_TIME topTracks must be cached across switches", 1, topTracksSubscribesByCutoff[0L])
 
             cancelAndIgnoreRemainingEvents()
         }

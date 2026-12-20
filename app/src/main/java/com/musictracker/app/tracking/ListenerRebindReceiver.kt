@@ -26,6 +26,11 @@ class ListenerRebindReceiver : BroadcastReceiver() {
             if (permissionHelper.isNotificationAccessGranted()) {
                 MusicNotificationListenerService.ensureConnectedOrSync(appContext)
             }
+            TrackingWatchdogScheduler.scheduleImmediateVerify(
+                context = appContext,
+                delaySeconds = 15L,
+                forceRebindOnFailure = true
+            )
         }
     }
 }

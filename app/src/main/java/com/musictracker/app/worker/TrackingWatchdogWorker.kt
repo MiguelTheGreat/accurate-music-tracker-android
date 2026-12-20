@@ -4,20 +4,32 @@ import android.content.Context
 import android.os.Build
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.musictracker.app.MusicTrackerApplication
+import com.musictracker.app.data.preferences.TrackingHealthPreferencesStore
 import com.musictracker.app.tracking.AndroidSystemPermissionHelper
 import com.musictracker.app.tracking.MusicNotificationListenerService
+import com.musictracker.app.tracking.TrackingDisconnectReason
+import com.musictracker.app.tracking.TrackingHealthNotifier
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * Lightweight periodic watchdog that detects when Notification Access is granted
- * but the OS (such as Xiaomi HyperOS / MIUI) has unbound or killed
- * [MusicNotificationListenerService], and nudges the system to rebind it.
+ * Battery-light watchdog that detects when [MusicNotificationListenerService] is unbound
+ * or when Android revokes Notification Access.
+ *
+ * - Fast-path exit (<1ms, zero rebind/sleep) when tracking is already connected.
+ * - Attempts silent auto-recovery first (`ensureConnectedOrSync` / `forceRebind`) and
+ *   verifies after a short delay before alerting the user.
+ * - Respects a 12-hour alert cooldown and auto-clears notifications on reconnect.
  */
 class TrackingWatchdogWorker(
     appContext: Context,
@@ -25,30 +37,150 @@ class TrackingWatchdogWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        val app = applicationContext as? MusicTrackerApplication ?: return Result.success()
-        val permissionHelper = AndroidSystemPermissionHelper(applicationContext)
-        if (!permissionHelper.isNotificationAccessGranted()) {
+        val prefs = resolvePreferencesStore()
+        val isAccessGranted = permissionGrantedOverride?.invoke()
+            ?: AndroidSystemPermissionHelper(applicationContext).isNotificationAccessGranted()
+
+        if (!isAccessGranted) {
+            val everGranted = prefs?.hasEverGrantedNotificationAccess?.first() ?: false
+            if (everGranted) {
+                maybeNotifyDisconnect(
+                    prefs = prefs,
+                    reason = TrackingDisconnectReason.ACCESS_REVOKED
+                )
+            }
             return Result.success()
         }
-        val isConnected = app.appContainer.isListenerConnected.value
-        if (!isConnected) {
+
+        // Notification Access is granted — remember this so future revocations can alert the user.
+        prefs?.markNotificationAccessGranted()
+
+        if (isCurrentlyConnected()) {
+            // Fast-path: tracking is healthy. Clear any stale alert and exit immediately.
+            cancelNotification()
+            prefs?.clearDisconnectAlertCooldown()
+            return Result.success()
+        }
+
+        // Listener is unbound despite Notification Access being granted.
+        // Try silent recovery first, then verify after a short delay.
+        val shouldForceRebind = inputData.getBoolean(KEY_FORCE_REBIND_ON_FAILURE, false)
+        triggerSilentRebind(force = shouldForceRebind)
+
+        val verifyDelayMs = verificationDelayMsOverride ?: DEFAULT_VERIFICATION_DELAY_MS
+        if (verifyDelayMs > 0L) {
+            delay(verifyDelayMs)
+        }
+
+        if (isCurrentlyConnected()) {
+            cancelNotification()
+            prefs?.clearDisconnectAlertCooldown()
+            return Result.success()
+        }
+
+        // Silent recovery did not restore the binding — notify the user (with 12h cooldown).
+        maybeNotifyDisconnect(
+            prefs = prefs,
+            reason = TrackingDisconnectReason.LISTENER_UNBOUND
+        )
+        return Result.success()
+    }
+
+    private fun isCurrentlyConnected(): Boolean {
+        isListenerConnectedOverride?.let { return it() }
+        val app = applicationContext as? MusicTrackerApplication ?: return false
+        return app.appContainer.isListenerConnected.value
+    }
+
+    private fun triggerSilentRebind(force: Boolean) {
+        rebindActionOverride?.let {
+            it(force)
+            return
+        }
+        if (force) {
+            MusicNotificationListenerService.forceRebind(applicationContext)
+        } else {
             MusicNotificationListenerService.ensureConnectedOrSync(applicationContext)
         }
-        return Result.success()
+    }
+
+    private suspend fun maybeNotifyDisconnect(
+        prefs: TrackingHealthPreferencesStore?,
+        reason: TrackingDisconnectReason
+    ) {
+        val alertsEnabled = prefs?.disconnectAlertsEnabled?.first() ?: true
+        if (!alertsEnabled) return
+
+        val nowMs = nowEpochMsProvider()
+        val lastAlertMs = prefs?.lastDisconnectAlertEpochMs?.first() ?: 0L
+        if (lastAlertMs > 0L && (nowMs - lastAlertMs) < ALERT_COOLDOWN_MS) {
+            return
+        }
+
+        val notified = notifyActionOverride?.invoke(reason)
+            ?: TrackingHealthNotifier.showDisconnectAlert(applicationContext, reason)
+        if (notified) {
+            prefs?.recordDisconnectAlertSent(nowMs)
+        }
+    }
+
+    private fun cancelNotification() {
+        cancelNotifyOverride?.let {
+            it()
+            return
+        }
+        TrackingHealthNotifier.cancel(applicationContext)
+    }
+
+    private fun resolvePreferencesStore(): TrackingHealthPreferencesStore? {
+        preferencesStoreOverride?.let { return it }
+        return (applicationContext as? MusicTrackerApplication)
+            ?.appContainer
+            ?.trackingHealthPreferencesStore
+    }
+
+    companion object {
+        const val KEY_FORCE_REBIND_ON_FAILURE = "force_rebind_on_failure"
+        const val DEFAULT_VERIFICATION_DELAY_MS = 6_000L
+        const val ALERT_COOLDOWN_MS = 12L * 60L * 60L * 1_000L
+
+        internal var permissionGrantedOverride: (() -> Boolean)? = null
+        internal var isListenerConnectedOverride: (() -> Boolean)? = null
+        internal var rebindActionOverride: ((force: Boolean) -> Unit)? = null
+        internal var notifyActionOverride: ((TrackingDisconnectReason) -> Boolean)? = null
+        internal var cancelNotifyOverride: (() -> Unit)? = null
+        internal var preferencesStoreOverride: TrackingHealthPreferencesStore? = null
+        internal var verificationDelayMsOverride: Long? = null
+        internal var nowEpochMsProvider: () -> Long = { System.currentTimeMillis() }
+
+        internal fun resetTestOverrides() {
+            permissionGrantedOverride = null
+            isListenerConnectedOverride = null
+            rebindActionOverride = null
+            notifyActionOverride = null
+            cancelNotifyOverride = null
+            preferencesStoreOverride = null
+            verificationDelayMsOverride = null
+            nowEpochMsProvider = { System.currentTimeMillis() }
+        }
     }
 }
 
 object TrackingWatchdogScheduler {
-    private const val UNIQUE_WORK_NAME = "collecto_tracking_watchdog"
-    private const val AGGRESSIVE_OEM_REPEAT_MINUTES = 120L
-    private const val AGGRESSIVE_OEM_FLEX_MINUTES = 30L
-    private const val DEFAULT_REPEAT_MINUTES = 360L
-    private const val DEFAULT_FLEX_MINUTES = 60L
+    internal const val UNIQUE_WORK_NAME = "collecto_tracking_watchdog"
+    internal const val UNIQUE_VERIFY_WORK_NAME = "collecto_tracking_verify"
+
+    // Battery-friendly periodic intervals with generous flex windows for Doze batching
+    internal const val AGGRESSIVE_OEM_REPEAT_MINUTES = 90L
+    internal const val AGGRESSIVE_OEM_FLEX_MINUTES = 30L
+    internal const val DEFAULT_REPEAT_MINUTES = 240L
+    internal const val DEFAULT_FLEX_MINUTES = 60L
 
     private val AGGRESSIVE_OEMS = setOf(
         "xiaomi",
         "redmi",
         "poco",
+        "samsung",
         "oppo",
         "realme",
         "vivo",
@@ -58,10 +190,13 @@ object TrackingWatchdogScheduler {
         "honor"
     )
 
-    private fun isAggressiveOem(): Boolean {
-        val manufacturer = Build.MANUFACTURER.orEmpty().lowercase(Locale.ROOT)
-        val brand = Build.BRAND.orEmpty().lowercase(Locale.ROOT)
-        return AGGRESSIVE_OEMS.any { oem -> manufacturer.contains(oem) || brand.contains(oem) }
+    internal fun isAggressiveOem(
+        manufacturer: String = Build.MANUFACTURER.orEmpty(),
+        brand: String = Build.BRAND.orEmpty()
+    ): Boolean {
+        val m = manufacturer.lowercase(Locale.ROOT)
+        val b = brand.lowercase(Locale.ROOT)
+        return AGGRESSIVE_OEMS.any { oem -> m.contains(oem) || b.contains(oem) }
     }
 
     fun schedule(context: Context) {
@@ -92,10 +227,39 @@ object TrackingWatchdogScheduler {
         }
     }
 
+    /**
+     * Event-driven one-off verification scheduled after a disconnect, reboot, or app update.
+     * Uses [ExistingWorkPolicy.REPLACE] so rapid events never stack duplicate background jobs.
+     */
+    fun scheduleImmediateVerify(
+        context: Context,
+        delaySeconds: Long = 10L,
+        forceRebindOnFailure: Boolean = true
+    ) {
+        val appContext = context.applicationContext ?: context
+        val inputData = Data.Builder()
+            .putBoolean(TrackingWatchdogWorker.KEY_FORCE_REBIND_ON_FAILURE, forceRebindOnFailure)
+            .build()
+        val request = OneTimeWorkRequestBuilder<TrackingWatchdogWorker>()
+            .setInitialDelay(delaySeconds.coerceAtLeast(0L), TimeUnit.SECONDS)
+            .setInputData(inputData)
+            .build()
+
+        runCatching {
+            WorkManager.getInstance(appContext).enqueueUniqueWork(
+                UNIQUE_VERIFY_WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                request
+            )
+        }
+    }
+
     fun cancel(context: Context) {
         val appContext = context.applicationContext ?: context
         runCatching {
-            WorkManager.getInstance(appContext).cancelUniqueWork(UNIQUE_WORK_NAME)
+            val wm = WorkManager.getInstance(appContext)
+            wm.cancelUniqueWork(UNIQUE_WORK_NAME)
+            wm.cancelUniqueWork(UNIQUE_VERIFY_WORK_NAME)
         }
     }
 }

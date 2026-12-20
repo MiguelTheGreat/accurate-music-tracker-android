@@ -101,6 +101,14 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".tracking.TrackingReconnectReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.musictracker.app.action.RECONNECT_TRACKING" />
+            </intent-filter>
+        </receiver>
+
     </application>
 
 </manifest>

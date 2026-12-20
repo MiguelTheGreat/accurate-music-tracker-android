@@ -19,24 +19,32 @@ import com.musictracker.app.domain.normalization.MusicMetadataNormalizer
 import com.musictracker.app.domain.stats.ListeningInsightsCalculator
 import com.musictracker.app.ui.common.computePreviousPeriodWindow
 import com.musictracker.app.ui.common.computeTimeframeSinceEpochMs
+import com.musictracker.app.ui.common.startOfTodayEpochMs
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.ZoneId
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StatsViewModel(
@@ -44,7 +52,9 @@ class StatsViewModel(
     private val clock: TrackerClock,
     private val zoneId: ZoneId = ZoneId.systemDefault(),
     private val artworkRepository: ArtworkRepository? = null,
-    artworkResolver: (suspend (key: String, isArtist: Boolean) -> File?)? = null
+    artworkResolver: (suspend (key: String, isArtist: Boolean) -> File?)? = null,
+    private val prewarmDelayMs: Long = DEFAULT_PREWARM_DELAY_MS,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
 
     val repository: ListeningRepository
@@ -68,9 +78,25 @@ class StatsViewModel(
         }
     }
 
+    private data class TimeAnchor(
+        val dayStartEpochMs: Long,
+        val nowEpochMs: Long
+    )
+
     private val selectedTimeframeFlow = MutableStateFlow(StatsTimeframe.TODAY)
-    private val refreshTickFlow = MutableStateFlow(0L)
+    private val timeAnchorFlow = MutableStateFlow(currentAnchor())
     private val drillDownTargetFlow = MutableStateFlow<DrillDownTarget?>(null)
+
+    private val attemptedEnrichKeys = ConcurrentHashMap.newKeySet<String>()
+    private val attemptedTracklistKeys = ConcurrentHashMap.newKeySet<String>()
+
+    private fun currentAnchor(): TimeAnchor {
+        val now = clock.currentTimeMillis()
+        return TimeAnchor(
+            dayStartEpochMs = startOfTodayEpochMs(now, zoneId),
+            nowEpochMs = now
+        )
+    }
 
     private data class TimeframeWindow(
         val timeframe: StatsTimeframe,
@@ -85,19 +111,40 @@ class StatsViewModel(
         val artistTopTracks: List<TopTrackStat> = emptyList()
     )
 
+    private data class PreviousPeriodData(
+        val summary: ListeningSummary? = null,
+        val topTracks: List<TopTrackStat> = emptyList(),
+        val topArtists: List<TopArtistStat> = emptyList()
+    )
+
+    private data class TimeframePeriodData(
+        val window: TimeframeWindow,
+        val summary: ListeningSummary,
+        val blendTopTracks: List<TopTrackStat>,
+        val blendTopArtists: List<TopArtistStat>,
+        val topAlbums: List<TopAlbumStat>,
+        val genres: List<GenreStat>,
+        val previous: PreviousPeriodData
+    )
+
+    private data class AllTimeSnapshot(
+        val allEvents: List<com.musictracker.app.domain.model.ListenEventInsightSample>,
+        val allTimeInsights: ListeningInsightsCalculator.AllTimeInsightsCache,
+        val completedAlbums: List<com.musictracker.app.ui.screens.home.RecentAlbumItem>
+    )
+
     private val timeframeWindowFlow: Flow<TimeframeWindow> = combine(
         selectedTimeframeFlow,
-        refreshTickFlow
-    ) { timeframe, _ ->
-        val nowEpochMs = clock.currentTimeMillis()
+        timeAnchorFlow
+    ) { timeframe, anchor ->
         TimeframeWindow(
             timeframe = timeframe,
             sinceEpochMs = computeTimeframeSinceEpochMs(
                 timeframe = timeframe,
-                nowEpochMs = nowEpochMs,
+                nowEpochMs = anchor.nowEpochMs,
                 zoneId = zoneId
             ),
-            nowEpochMs = nowEpochMs
+            nowEpochMs = anchor.nowEpochMs
         )
     }.distinctUntilChanged()
 
@@ -133,16 +180,65 @@ class StatsViewModel(
     private val artworkRevisionFlow: Flow<Int> =
         artworkRepository?.artworkRevision ?: flowOf(0)
 
-    private data class PreviousPeriodData(
-        val summary: ListeningSummary? = null,
-        val topTracks: List<TopTrackStat> = emptyList(),
-        val topArtists: List<TopArtistStat> = emptyList()
-    )
+    /**
+     * Hoisted all-time stream: stays subscribed once across all Today / 7D / 30D / All Time
+     * switches so heavy all-time queries and streak/milestone/Keepsake math never re-run on tap.
+     */
+    private val allTimeSnapshotFlow: SharedFlow<AllTimeSnapshot> = combine(
+        listeningRepository.observeAllListenEventTimestamps(),
+        listeningRepository.observeRecentAlbums(limit = 500),
+        timeAnchorFlow.map { it.dayStartEpochMs }.distinctUntilChanged()
+    ) { allEvents, allRecentAlbums, _ ->
+        val nowEpochMs = timeAnchorFlow.value.nowEpochMs
+        val allTimeInsights = ListeningInsightsCalculator.computeAllTime(
+            allEvents = allEvents,
+            nowEpochMs = nowEpochMs,
+            zoneId = zoneId
+        )
+        val completedRecords = allTimeInsights.completedAlbumRecords
+        val completedAlbums = allRecentAlbums
+            .mapNotNull { stat ->
+                val key = ListeningInsightsCalculator.albumKey(stat.artist, stat.album)
+                val record = completedRecords[key] ?: return@mapNotNull null
+                com.musictracker.app.ui.screens.home.RecentAlbumItem(
+                    stat = stat,
+                    completedInOrder = true,
+                    artworkFile = null,
+                    completedAtEpochMs = record.firstCompletedAtEpochMs,
+                    completionCount = record.completionCount,
+                    catalogNumber = record.catalogNumber
+                )
+            }
+            .sortedByDescending { it.completedAtEpochMs ?: it.stat.lastPlayedEpochMs }
+        AllTimeSnapshot(
+            allEvents = allEvents,
+            allTimeInsights = allTimeInsights,
+            completedAlbums = completedAlbums
+        )
+    }
+        .flowOn(ioDispatcher)
+        .shareIn(
+            scope = viewModelScope,
+            started = SharingStarted.Lazily,
+            replay = 1
+        )
 
-    private val baseUiStateFlow: Flow<StatsUiState> = timeframeWindowFlow.flatMapLatest { window ->
+    private fun buildTimeframePeriodFlow(
+        timeframe: StatsTimeframe,
+        anchor: TimeAnchor
+    ): SharedFlow<TimeframePeriodData> {
+        val window = TimeframeWindow(
+            timeframe = timeframe,
+            sinceEpochMs = computeTimeframeSinceEpochMs(
+                timeframe = timeframe,
+                nowEpochMs = anchor.nowEpochMs,
+                zoneId = zoneId
+            ),
+            nowEpochMs = anchor.nowEpochMs
+        )
         val prevWindow = computePreviousPeriodWindow(
-            timeframe = window.timeframe,
-            nowEpochMs = window.nowEpochMs,
+            timeframe = timeframe,
+            nowEpochMs = anchor.nowEpochMs,
             zoneId = zoneId
         )
         val previousPeriodFlow: Flow<PreviousPeriodData> = if (prevWindow == null) {
@@ -170,128 +266,154 @@ class StatsViewModel(
             }
         }
 
-        val currentCoreFlow = combine(
+        val currentPrimaryFlow = combine(
             listeningRepository.observeSummary(window.sinceEpochMs),
             listeningRepository.observeTopTracks(window.sinceEpochMs, limit = BLEND_TOP_TRACKS_LIMIT),
-            listeningRepository.observeTopArtists(window.sinceEpochMs, limit = BLEND_TOP_ARTISTS_LIMIT),
-            listeningRepository.observeAllListenEventTimestamps(),
-            drillDownDataFlow
-        ) { summary, blendTopTracks, blendTopArtists, allEvents, drillDown ->
-            CurrentPeriodCore(
+            listeningRepository.observeTopArtists(window.sinceEpochMs, limit = BLEND_TOP_ARTISTS_LIMIT)
+        ) { summary, blendTopTracks, blendTopArtists ->
+            Triple(summary, blendTopTracks, blendTopArtists)
+        }
+
+        val currentSecondaryFlow = combine(
+            listeningRepository.observeTopAlbums(window.sinceEpochMs, limit = TOP_ALBUMS_LIMIT),
+            listeningRepository.observeGenreBreakdown(window.sinceEpochMs, limit = TOP_GENRES_LIMIT)
+        ) { topAlbums, genres ->
+            topAlbums to genres
+        }
+
+        return combine(
+            currentPrimaryFlow,
+            currentSecondaryFlow,
+            previousPeriodFlow
+        ) { (summary, blendTopTracks, blendTopArtists), (topAlbums, genres), prev ->
+            TimeframePeriodData(
+                window = window,
                 summary = summary,
                 blendTopTracks = blendTopTracks,
                 blendTopArtists = blendTopArtists,
-                allEvents = allEvents,
-                drillDown = drillDown
+                topAlbums = topAlbums,
+                genres = genres,
+                previous = prev
             )
         }
-
-        val albumsAndGenresFlow: Flow<Triple<List<TopAlbumStat>, List<GenreStat>, List<com.musictracker.app.domain.model.RecentAlbumStat>>> = combine(
-            listeningRepository.observeTopAlbums(window.sinceEpochMs, limit = TOP_ALBUMS_LIMIT),
-            listeningRepository.observeGenreBreakdown(window.sinceEpochMs, limit = TOP_GENRES_LIMIT),
-            listeningRepository.observeRecentAlbums(limit = 500)
-        ) { albums, genres, allRecentAlbums ->
-            Triple(albums, genres, allRecentAlbums)
-        }
-
-        combine(currentCoreFlow, previousPeriodFlow, albumsAndGenresFlow) { core, prev, (topAlbums, genres, allRecentAlbums) ->
-            val topTracks = core.blendTopTracks.take(TOP_LIST_LIMIT)
-            val topArtists = core.blendTopArtists.take(TOP_LIST_LIMIT)
-            val insights = ListeningInsightsCalculator.computeAll(
-                allEvents = core.allEvents,
-                timeframeSinceEpochMs = window.sinceEpochMs,
-                nowEpochMs = window.nowEpochMs,
-                zoneId = zoneId
+            .flowOn(ioDispatcher)
+            .shareIn(
+                scope = viewModelScope,
+                started = SharingStarted.Lazily,
+                replay = 1
             )
+    }
 
-            val summaryDelta = ListeningInsightsCalculator.computeSummaryDelta(
-                current = core.summary,
-                previous = prev.summary
-            )
-            val trackRankDeltas = ListeningInsightsCalculator.computeRankDeltas(
-                currentKeys = topTracks.map { it.trackId },
-                previousKeys = if (prev.summary == null) null else prev.topTracks.map { it.trackId }
-            )
-            val artistRankDeltas = ListeningInsightsCalculator.computeRankDeltas(
-                currentKeys = topArtists.map { normalizeArtistKey(it.artist) },
-                previousKeys = if (prev.summary == null) null else prev.topArtists.map { normalizeArtistKey(it.artist) }
-            )
+    private val activePeriodFlow: Flow<TimeframePeriodData> = timeAnchorFlow.flatMapLatest { anchor ->
+        val cache = ConcurrentHashMap<StatsTimeframe, SharedFlow<TimeframePeriodData>>()
+        fun getOrCreate(tf: StatsTimeframe): SharedFlow<TimeframePeriodData> =
+            cache.computeIfAbsent(tf) { buildTimeframePeriodFlow(it, anchor) }
 
-            val sevenDaysCutoff = (window.nowEpochMs - 7L * 86_400_000L).coerceAtLeast(0L)
-            val (firstListenEpoch, discoveryTag) = when (val target = core.drillDown.target) {
-                null -> null to null
-                is DrillDownTarget.Track -> {
-                    val matchingEvents = core.allEvents.filter { it.trackId == target.track.trackId }
-                    val firstEpoch = matchingEvents.minOfOrNull { it.startedAtEpoch }
-                    val recent7d = matchingEvents.count { it.startedAtEpoch >= sevenDaysCutoff }
-                    val tag = ListeningInsightsCalculator.computeDiscoveryTag(
-                        firstHeardAllTimeEpoch = firstEpoch,
-                        recentPlayCount7d = recent7d,
-                        totalAllTimePlays = matchingEvents.size,
-                        nowEpochMs = window.nowEpochMs,
-                        isArtist = false
-                    )
-                    firstEpoch to tag
-                }
-                is DrillDownTarget.Artist -> {
-                    val targetKey = normalizeArtistKey(target.artist.artist)
-                    val matchingEvents = core.allEvents.filter {
-                        normalizeArtistKey(it.artistKey) == targetKey
+        if (prewarmDelayMs >= 0L && prewarmDelayMs < Long.MAX_VALUE) {
+            viewModelScope.launch(ioDispatcher) {
+                delay(prewarmDelayMs)
+                if (timeAnchorFlow.value != anchor) return@launch
+                for (tf in StatsTimeframe.entries) {
+                    if (timeAnchorFlow.value != anchor) return@launch
+                    if (tf != selectedTimeframeFlow.value) {
+                        runCatching { getOrCreate(tf).first() }
                     }
-                    val firstEpoch = matchingEvents.minOfOrNull { it.startedAtEpoch }
-                    val recent7d = matchingEvents.count { it.startedAtEpoch >= sevenDaysCutoff }
-                    val tag = ListeningInsightsCalculator.computeDiscoveryTag(
-                        firstHeardAllTimeEpoch = firstEpoch,
-                        recentPlayCount7d = recent7d,
-                        totalAllTimePlays = matchingEvents.size,
-                        nowEpochMs = window.nowEpochMs,
-                        isArtist = true
-                    )
-                    firstEpoch to tag
                 }
             }
-
-            val completedRecords = ListeningInsightsCalculator
-                .findCompletedAlbumRecords(core.allEvents)
-            val completedAlbums = allRecentAlbums
-                .mapNotNull { stat ->
-                    val key = ListeningInsightsCalculator.albumKey(stat.artist, stat.album)
-                    val record = completedRecords[key] ?: return@mapNotNull null
-                    com.musictracker.app.ui.screens.home.RecentAlbumItem(
-                        stat = stat,
-                        completedInOrder = true,
-                        artworkFile = null,
-                        completedAtEpochMs = record.firstCompletedAtEpochMs,
-                        completionCount = record.completionCount,
-                        catalogNumber = record.catalogNumber
-                    )
-                }
-                .sortedByDescending { it.completedAtEpochMs ?: it.stat.lastPlayedEpochMs }
-
-            StatsUiState(
-                selectedTimeframe = window.timeframe,
-                summary = core.summary,
-                summaryDelta = summaryDelta,
-                topTracks = topTracks,
-                topArtists = topArtists,
-                topAlbums = topAlbums,
-                completedAlbumKeys = completedRecords.keys,
-                completedAlbums = completedAlbums,
-                genres = genres,
-                blendTopTracks = core.blendTopTracks,
-                blendTopArtists = core.blendTopArtists,
-                trackRankDeltas = trackRankDeltas,
-                artistRankDeltas = artistRankDeltas,
-                insights = insights,
-                drillDownTarget = core.drillDown.target,
-                selectedTrackDetail = core.drillDown.trackDetail,
-                selectedArtistDetail = core.drillDown.artistDetail,
-                selectedArtistTopTracks = core.drillDown.artistTopTracks,
-                selectedDrillDownFirstListenEpoch = firstListenEpoch,
-                selectedDrillDownDiscoveryTag = discoveryTag,
-                isLoading = false
-            )
         }
+
+        selectedTimeframeFlow.flatMapLatest { tf ->
+            getOrCreate(tf)
+        }
+    }
+
+    private val baseUiStateFlow: Flow<StatsUiState> = combine(
+        activePeriodFlow,
+        allTimeSnapshotFlow,
+        drillDownDataFlow
+    ) { period, allTime, drillDown ->
+        val window = period.window
+        val topTracks = period.blendTopTracks.take(TOP_LIST_LIMIT)
+        val topArtists = period.blendTopArtists.take(TOP_LIST_LIMIT)
+        val insights = ListeningInsightsCalculator.computeTimeframeInsights(
+            allEvents = allTime.allEvents,
+            allTime = allTime.allTimeInsights,
+            timeframeSinceEpochMs = window.sinceEpochMs,
+            zoneId = zoneId,
+            topGenres = period.genres
+        )
+
+        val summaryDelta = ListeningInsightsCalculator.computeSummaryDelta(
+            current = period.summary,
+            previous = period.previous.summary
+        )
+        val trackRankDeltas = ListeningInsightsCalculator.computeRankDeltas(
+            currentKeys = topTracks.map { it.trackId },
+            previousKeys = if (period.previous.summary == null) null else period.previous.topTracks.map { it.trackId }
+        )
+        val artistRankDeltas = ListeningInsightsCalculator.computeRankDeltas(
+            currentKeys = topArtists.map { normalizeArtistKey(it.artist) },
+            previousKeys = if (period.previous.summary == null) null else period.previous.topArtists.map { normalizeArtistKey(it.artist) }
+        )
+
+        val sevenDaysCutoff = (window.nowEpochMs - 7L * 86_400_000L).coerceAtLeast(0L)
+        val (firstListenEpoch, discoveryTag) = when (val target = drillDown.target) {
+            null -> null to null
+            is DrillDownTarget.Track -> {
+                val matchingEvents = allTime.allEvents.filter { it.trackId == target.track.trackId }
+                val firstEpoch = allTime.allTimeInsights.earliestByTrack[target.track.trackId]
+                    ?: matchingEvents.minOfOrNull { it.startedAtEpoch }
+                val recent7d = matchingEvents.count { it.startedAtEpoch >= sevenDaysCutoff }
+                val tag = ListeningInsightsCalculator.computeDiscoveryTag(
+                    firstHeardAllTimeEpoch = firstEpoch,
+                    recentPlayCount7d = recent7d,
+                    totalAllTimePlays = matchingEvents.size,
+                    nowEpochMs = window.nowEpochMs,
+                    isArtist = false
+                )
+                firstEpoch to tag
+            }
+            is DrillDownTarget.Artist -> {
+                val targetKey = normalizeArtistKey(target.artist.artist)
+                val matchingEvents = allTime.allEvents.filter {
+                    normalizeArtistKey(it.artistKey) == targetKey
+                }
+                val firstEpoch = matchingEvents.minOfOrNull { it.startedAtEpoch }
+                val recent7d = matchingEvents.count { it.startedAtEpoch >= sevenDaysCutoff }
+                val tag = ListeningInsightsCalculator.computeDiscoveryTag(
+                    firstHeardAllTimeEpoch = firstEpoch,
+                    recentPlayCount7d = recent7d,
+                    totalAllTimePlays = matchingEvents.size,
+                    nowEpochMs = window.nowEpochMs,
+                    isArtist = true
+                )
+                firstEpoch to tag
+            }
+        }
+
+        StatsUiState(
+            selectedTimeframe = window.timeframe,
+            summary = period.summary,
+            summaryDelta = summaryDelta,
+            topTracks = topTracks,
+            topArtists = topArtists,
+            topAlbums = period.topAlbums,
+            completedAlbumKeys = allTime.allTimeInsights.completedAlbumRecords.keys,
+            completedAlbums = allTime.completedAlbums,
+            genres = period.genres,
+            blendTopTracks = period.blendTopTracks,
+            blendTopArtists = period.blendTopArtists,
+            trackRankDeltas = trackRankDeltas,
+            artistRankDeltas = artistRankDeltas,
+            insights = insights,
+            drillDownTarget = drillDown.target,
+            selectedTrackDetail = drillDown.trackDetail,
+            selectedArtistDetail = drillDown.artistDetail,
+            selectedArtistTopTracks = drillDown.artistTopTracks,
+            selectedDrillDownFirstListenEpoch = firstListenEpoch,
+            selectedDrillDownDiscoveryTag = discoveryTag,
+            isLoading = false
+        )
     }.onEach { state ->
         if (artworkRepository != null) {
             prefetchArtwork(
@@ -303,14 +425,6 @@ class StatsViewModel(
             )
         }
     }
-
-    private data class CurrentPeriodCore(
-        val summary: ListeningSummary,
-        val blendTopTracks: List<TopTrackStat>,
-        val blendTopArtists: List<TopArtistStat>,
-        val allEvents: List<com.musictracker.app.domain.model.ListenEventInsightSample>,
-        val drillDown: DrillDownData
-    )
 
     val uiState: StateFlow<StatsUiState> = combine(
         baseUiStateFlow,
@@ -359,7 +473,7 @@ class StatsViewModel(
             )
         }
     }
-        .flowOn(Dispatchers.IO)
+        .flowOn(ioDispatcher)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Lazily,
@@ -402,12 +516,14 @@ class StatsViewModel(
                     )
                 }
             }
-            viewModelScope.launch {
-                repo.enrichTrackMetadataIfMissing(
-                    dedupKey = dedupKey,
-                    artist = track.artist,
-                    title = track.title
-                )
+            if (attemptedEnrichKeys.add(dedupKey)) {
+                viewModelScope.launch {
+                    repo.enrichTrackMetadataIfMissing(
+                        dedupKey = dedupKey,
+                        artist = track.artist,
+                        title = track.title
+                    )
+                }
             }
         }
 
@@ -438,7 +554,11 @@ class StatsViewModel(
                 }
             }
             val insightAlbumKey = ListeningInsightsCalculator.albumKey(album.artist, album.album)
-            if (album.album.isNotBlank() && insightAlbumKey !in completedAlbumKeys) {
+            if (
+                album.album.isNotBlank() &&
+                insightAlbumKey !in completedAlbumKeys &&
+                attemptedTracklistKeys.add(insightAlbumKey)
+            ) {
                 viewModelScope.launch {
                     repo.syncAlbumTracklist(
                         artist = album.artist,
@@ -511,7 +631,15 @@ class StatsViewModel(
 
     fun refresh() {
         com.musictracker.app.tracking.MusicNotificationListenerService.requestActiveSessionSync()
-        refreshTickFlow.value += 1L
+        val now = clock.currentTimeMillis()
+        val prev = timeAnchorFlow.value
+        val newDayStart = startOfTodayEpochMs(now, zoneId)
+        if (newDayStart != prev.dayStartEpochMs || (now - prev.nowEpochMs) >= REFRESH_ANCHOR_MIN_INTERVAL_MS) {
+            timeAnchorFlow.value = TimeAnchor(
+                dayStartEpochMs = newDayStart,
+                nowEpochMs = now
+            )
+        }
     }
 
     companion object {
@@ -521,6 +649,8 @@ class StatsViewModel(
         private const val BLEND_TOP_TRACKS_LIMIT = 10
         private const val BLEND_TOP_ARTISTS_LIMIT = 15
         private const val PREVIOUS_RANK_LIMIT = 20
+        internal const val DEFAULT_PREWARM_DELAY_MS = 200L
+        private const val REFRESH_ANCHOR_MIN_INTERVAL_MS = 5L * 60_000L
 
         fun factory(
             appContainer: AppContainer,

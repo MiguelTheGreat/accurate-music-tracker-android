@@ -14,6 +14,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.musictracker.app.MusicTrackerApplication
+import kotlinx.coroutines.launch
 
 internal interface MediaSessionGateway {
     fun addOnActiveSessionsChangedListener(
@@ -121,6 +122,15 @@ class MusicNotificationListenerService : NotificationListenerService() {
                 coordinator?.setListenerConnected(true)
                 coordinator?.start()
                 coordinator?.onAndroidSessionsChanged(activeSessions, handler)
+                TrackingHealthNotifier.cancel(this)
+                (applicationContext as? MusicTrackerApplication)?.appContainer?.let { container ->
+                    container.applicationScope.launch(container.ioDispatcher) {
+                        runCatching {
+                            container.trackingHealthPreferencesStore.markNotificationAccessGranted()
+                            container.trackingHealthPreferencesStore.clearDisconnectAlertCooldown()
+                        }
+                    }
+                }
             } catch (e: SecurityException) {
                 isListenerActive = false
                 if (activeInstance === this) activeInstance = null
@@ -156,6 +166,11 @@ class MusicNotificationListenerService : NotificationListenerService() {
             }
         }
         requestRebindWithCooldown(componentName)
+        com.musictracker.app.worker.TrackingWatchdogScheduler.scheduleImmediateVerify(
+            context = this,
+            delaySeconds = 10L,
+            forceRebindOnFailure = true
+        )
     }
 
     override fun onDestroy() {

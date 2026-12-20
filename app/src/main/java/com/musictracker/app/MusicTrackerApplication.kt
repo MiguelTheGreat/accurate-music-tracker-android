@@ -10,6 +10,8 @@ import coil.memory.MemoryCache
 import com.musictracker.app.di.AppContainer
 import com.musictracker.app.tracking.MusicNotificationListenerService
 import com.musictracker.app.worker.TrackingWatchdogScheduler
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import java.io.File
 
 class MusicTrackerApplication : Application(), ImageLoaderFactory {
@@ -22,8 +24,20 @@ class MusicTrackerApplication : Application(), ImageLoaderFactory {
         if (appContainer.systemPermissionHelper.isNotificationAccessGranted()) {
             TrackingWatchdogScheduler.schedule(this)
             MusicNotificationListenerService.ensureConnectedOrSync(this)
+            appContainer.applicationScope.launch(appContainer.ioDispatcher) {
+                runCatching {
+                    appContainer.trackingHealthPreferencesStore.markNotificationAccessGranted()
+                }
+            }
         } else {
-            TrackingWatchdogScheduler.cancel(this)
+            appContainer.applicationScope.launch(appContainer.ioDispatcher) {
+                val everGranted = runCatching {
+                    appContainer.trackingHealthPreferencesStore.hasEverGrantedNotificationAccess.first()
+                }.getOrDefault(false)
+                if (!everGranted) {
+                    TrackingWatchdogScheduler.cancel(this@MusicTrackerApplication)
+                }
+            }
         }
     }
 

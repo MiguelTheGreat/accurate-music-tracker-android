@@ -53,7 +53,9 @@ class SettingsViewModel(
     private val onWeeklyDigestToggle: suspend (Boolean) -> Unit = {},
     private val isListenerConnectedFlow: Flow<Boolean> = flowOf(true),
     private val onThemeModeChanged: () -> Unit = {},
-    private val onReduceTransparencyChanged: () -> Unit = {}
+    private val onReduceTransparencyChanged: () -> Unit = {},
+    private val disconnectAlertsEnabledFlow: Flow<Boolean> = flowOf(true),
+    private val onDisconnectAlertsToggle: suspend (Boolean) -> Unit = {}
 ) : ViewModel() {
 
     constructor(
@@ -71,7 +73,8 @@ class SettingsViewModel(
         weeklyDigestScheduler: WeeklyDigestScheduler? = null,
         isListenerConnectedFlow: Flow<Boolean> = flowOf(true),
         onThemeModeChanged: () -> Unit = {},
-        onReduceTransparencyChanged: () -> Unit = {}
+        onReduceTransparencyChanged: () -> Unit = {},
+        trackingHealthPreferencesStore: com.musictracker.app.data.preferences.TrackingHealthPreferencesStore? = null
     ) : this(
         systemPermissionHelper = systemPermissionHelper,
         allowlistRepository = allowlistRepository,
@@ -101,7 +104,11 @@ class SettingsViewModel(
         },
         isListenerConnectedFlow = isListenerConnectedFlow,
         onThemeModeChanged = onThemeModeChanged,
-        onReduceTransparencyChanged = onReduceTransparencyChanged
+        onReduceTransparencyChanged = onReduceTransparencyChanged,
+        disconnectAlertsEnabledFlow = trackingHealthPreferencesStore?.disconnectAlertsEnabled ?: flowOf(true),
+        onDisconnectAlertsToggle = { enabled ->
+            trackingHealthPreferencesStore?.setDisconnectAlertsEnabled(enabled)
+        }
     )
 
     private val isNotificationAccessGrantedFlow = MutableStateFlow(
@@ -161,7 +168,8 @@ class SettingsViewModel(
         val libraryCleanupFeedback: String?,
         val themeMode: ThemeMode,
         val weeklyDigestEnabled: Boolean,
-        val weeklyDigestPermissionDenied: Boolean
+        val weeklyDigestPermissionDenied: Boolean,
+        val disconnectAlertsEnabled: Boolean = true
     )
 
     private val systemStatusFlow = combine(
@@ -175,9 +183,10 @@ class SettingsViewModel(
 
     private val digestPreferencesFlow = combine(
         weeklyDigestEnabledFlow,
-        weeklyDigestPermissionDeniedFlow
-    ) { enabled, permissionDenied ->
-        enabled to permissionDenied
+        weeklyDigestPermissionDeniedFlow,
+        disconnectAlertsEnabledFlow
+    ) { enabled, permissionDenied, disconnectAlerts ->
+        Triple(enabled, permissionDenied, disconnectAlerts)
     }
 
     private val basePreferenceTogglesFlow = combine(
@@ -194,17 +203,19 @@ class SettingsViewModel(
             libraryCleanupFeedback = cleanupFeedback,
             themeMode = themeMode,
             weeklyDigestEnabled = false,
-            weeklyDigestPermissionDenied = false
+            weeklyDigestPermissionDenied = false,
+            disconnectAlertsEnabled = true
         )
     }
 
     private val preferenceTogglesFlow = combine(
         basePreferenceTogglesFlow,
         digestPreferencesFlow
-    ) { base, (digestEnabled, permissionDenied) ->
+    ) { base, (digestEnabled, permissionDenied, disconnectAlerts) ->
         base.copy(
             weeklyDigestEnabled = digestEnabled,
-            weeklyDigestPermissionDenied = permissionDenied
+            weeklyDigestPermissionDenied = permissionDenied,
+            disconnectAlertsEnabled = disconnectAlerts
         )
     }
 
@@ -240,7 +251,8 @@ class SettingsViewModel(
             libraryCleanupFeedback = toggles.libraryCleanupFeedback,
             themeMode = toggles.themeMode,
             weeklyDigestEnabled = toggles.weeklyDigestEnabled,
-            weeklyDigestPermissionDenied = toggles.weeklyDigestPermissionDenied
+            weeklyDigestPermissionDenied = toggles.weeklyDigestPermissionDenied,
+            disconnectAlertsEnabled = toggles.disconnectAlertsEnabled
         )
     }.stateIn(
         scope = viewModelScope,
@@ -500,6 +512,12 @@ class SettingsViewModel(
         }
     }
 
+    fun onToggleDisconnectAlerts(enabled: Boolean) {
+        viewModelScope.launch(ioDispatcher) {
+            onDisconnectAlertsToggle(enabled)
+        }
+    }
+
     fun reportImportError(format: ImportFormat, message: String) {
         importStateFlow.value = ImportUiState.Error(
             format = format,
@@ -527,7 +545,8 @@ class SettingsViewModel(
                         weeklyDigestScheduler = appContainer.weeklyDigestScheduler,
                         isListenerConnectedFlow = appContainer.isListenerConnected,
                         onThemeModeChanged = { appContainer.widgetUpdater.requestUpdate() },
-                        onReduceTransparencyChanged = { appContainer.widgetUpdater.requestUpdate() }
+                        onReduceTransparencyChanged = { appContainer.widgetUpdater.requestUpdate() },
+                        trackingHealthPreferencesStore = appContainer.trackingHealthPreferencesStore
                     ) as T
                 }
             }

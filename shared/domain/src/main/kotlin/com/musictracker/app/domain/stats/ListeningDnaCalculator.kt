@@ -30,7 +30,8 @@ object ListeningDnaCalculator {
         windowEndEpochMs: Long = Long.MAX_VALUE,
         topGenres: List<GenreStat> = emptyList(),
         longestStreakDays: Int = 0,
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        precomputedEarliestByTrack: Map<Long, Long>? = null
     ): ListeningDnaProfile? {
         val windowEvents = allEvents.filter {
             it.startedAtEpoch >= timeframeSinceEpochMs && it.startedAtEpoch < windowEndEpochMs
@@ -44,11 +45,12 @@ object ListeningDnaCalculator {
             .coerceIn(0, 100)
 
         // All-time earliest play per track for true Discovery Rate
-        val earliestByTrack = HashMap<Long, Long>()
-        for (e in allEvents) {
-            val prev = earliestByTrack[e.trackId]
-            if (prev == null || e.startedAtEpoch < prev) {
-                earliestByTrack[e.trackId] = e.startedAtEpoch
+        val earliestByTrack: Map<Long, Long> = precomputedEarliestByTrack ?: HashMap<Long, Long>().apply {
+            for (e in allEvents) {
+                val prev = this[e.trackId]
+                if (prev == null || e.startedAtEpoch < prev) {
+                    this[e.trackId] = e.startedAtEpoch
+                }
             }
         }
         val uniqueTrackIds = windowEvents.asSequence().map { it.trackId }.toHashSet()

@@ -29,14 +29,29 @@ object ListeningInsightsCalculator {
     const val WEEKLY_10H_TARGET_MS: Long = 10L * 3_600_000L
     private const val ROLLING_WEEK_DAYS_SPAN: Long = 6L // inclusive 7-day window [d, d + 6]
 
-    fun computeAll(
+    private val COMBINING_MARKS_REGEX = Regex("\\p{Mn}+")
+    private val NON_ALNUM_REGEX = Regex("[^a-z0-9]+")
+
+    /**
+     * Precomputed all-time insights that do not depend on the selected stats timeframe
+     * (Today / 7D / 30D / All Time). Computing these once per DB change avoids re-scanning
+     * the entire listening history on every timeframe tap.
+     */
+    data class AllTimeInsightsCache(
+        val streak: ListeningStreak = ListeningStreak(),
+        val milestones: List<CollectorMilestone> = emptyList(),
+        val recentActivitySparkline: List<com.musictracker.app.domain.model.SparklineDayPoint> = emptyList(),
+        val secretTrophies: List<com.musictracker.app.domain.model.UnlockedSecretTrophy> = emptyList(),
+        val earliestByTrack: Map<Long, Long> = emptyMap(),
+        val completedAlbumRecords: Map<String, com.musictracker.app.domain.model.CompletedAlbumRecord> = emptyMap()
+    )
+
+    fun computeAllTime(
         allEvents: List<ListenEventInsightSample>,
-        timeframeSinceEpochMs: Long,
         nowEpochMs: Long,
         zoneId: ZoneId = ZoneId.systemDefault(),
-        topGenres: List<com.musictracker.app.domain.model.GenreStat> = emptyList(),
         unlockedTactileSecrets: Set<String> = emptySet()
-    ): ListeningInsights {
+    ): AllTimeInsightsCache {
         val streak = computeStreak(
             events = allEvents,
             nowEpochMs = nowEpochMs,
@@ -45,23 +60,6 @@ object ListeningInsightsCalculator {
         val milestones = computeMilestones(
             events = allEvents,
             streak = streak,
-            zoneId = zoneId
-        )
-        val rhythm = computeListeningRhythm(
-            events = allEvents,
-            sinceEpochMs = timeframeSinceEpochMs,
-            zoneId = zoneId
-        )
-        val dna = ListeningDnaCalculator.computeDna(
-            allEvents = allEvents,
-            timeframeSinceEpochMs = timeframeSinceEpochMs,
-            topGenres = topGenres,
-            longestStreakDays = streak.longestStreakDays,
-            zoneId = zoneId
-        )
-        val weekdayBuckets = ListeningDnaCalculator.computeWeekdayBuckets(
-            allEvents = allEvents,
-            timeframeSinceEpochMs = timeframeSinceEpochMs,
             zoneId = zoneId
         )
         val sparkline = ListeningDnaCalculator.computeRecentSparkline(
@@ -75,14 +73,80 @@ object ListeningInsightsCalculator {
             unlockedTactileIds = unlockedTactileSecrets,
             zoneId = zoneId
         )
-        return ListeningInsights(
+        val earliestByTrack = HashMap<Long, Long>(allEvents.size.coerceAtMost(2048))
+        for (e in allEvents) {
+            val prev = earliestByTrack[e.trackId]
+            if (prev == null || e.startedAtEpoch < prev) {
+                earliestByTrack[e.trackId] = e.startedAtEpoch
+            }
+        }
+        val completedAlbumRecords = findCompletedAlbumRecords(allEvents)
+        return AllTimeInsightsCache(
             streak = streak,
             milestones = milestones,
+            recentActivitySparkline = sparkline,
+            secretTrophies = secretTrophies,
+            earliestByTrack = earliestByTrack,
+            completedAlbumRecords = completedAlbumRecords
+        )
+    }
+
+    fun computeTimeframeInsights(
+        allEvents: List<ListenEventInsightSample>,
+        allTime: AllTimeInsightsCache,
+        timeframeSinceEpochMs: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        topGenres: List<com.musictracker.app.domain.model.GenreStat> = emptyList()
+    ): ListeningInsights {
+        val rhythm = computeListeningRhythm(
+            events = allEvents,
+            sinceEpochMs = timeframeSinceEpochMs,
+            zoneId = zoneId
+        )
+        val dna = ListeningDnaCalculator.computeDna(
+            allEvents = allEvents,
+            timeframeSinceEpochMs = timeframeSinceEpochMs,
+            topGenres = topGenres,
+            longestStreakDays = allTime.streak.longestStreakDays,
+            zoneId = zoneId,
+            precomputedEarliestByTrack = allTime.earliestByTrack
+        )
+        val weekdayBuckets = ListeningDnaCalculator.computeWeekdayBuckets(
+            allEvents = allEvents,
+            timeframeSinceEpochMs = timeframeSinceEpochMs,
+            zoneId = zoneId
+        )
+        return ListeningInsights(
+            streak = allTime.streak,
+            milestones = allTime.milestones,
             rhythm = rhythm,
             dna = dna,
             weekdayBuckets = weekdayBuckets,
-            recentActivitySparkline = sparkline,
-            secretTrophies = secretTrophies
+            recentActivitySparkline = allTime.recentActivitySparkline,
+            secretTrophies = allTime.secretTrophies
+        )
+    }
+
+    fun computeAll(
+        allEvents: List<ListenEventInsightSample>,
+        timeframeSinceEpochMs: Long,
+        nowEpochMs: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        topGenres: List<com.musictracker.app.domain.model.GenreStat> = emptyList(),
+        unlockedTactileSecrets: Set<String> = emptySet()
+    ): ListeningInsights {
+        val allTime = computeAllTime(
+            allEvents = allEvents,
+            nowEpochMs = nowEpochMs,
+            zoneId = zoneId,
+            unlockedTactileSecrets = unlockedTactileSecrets
+        )
+        return computeTimeframeInsights(
+            allEvents = allEvents,
+            allTime = allTime,
+            timeframeSinceEpochMs = timeframeSinceEpochMs,
+            zoneId = zoneId,
+            topGenres = topGenres
         )
     }
 
@@ -166,9 +230,9 @@ object ListeningInsightsCalculator {
      */
     fun albumKey(artistKey: String, album: String): String {
         val canonicalArtist = java.text.Normalizer.normalize(artistKey.trim(), java.text.Normalizer.Form.NFD)
-            .replace(Regex("\\p{Mn}+"), "")
+            .replace(COMBINING_MARKS_REGEX, "")
             .lowercase(java.util.Locale.ROOT)
-            .replace(Regex("[^a-z0-9]+"), " ")
+            .replace(NON_ALNUM_REGEX, " ")
             .trim()
         val canonicalAlbum = album.trim().lowercase(java.util.Locale.ROOT)
         return "$canonicalArtist::$canonicalAlbum"
