@@ -87,7 +87,7 @@ import kotlin.math.sin
 
 private val AppleSilkOpenEasing = CubicBezierEasing(0.16f, 1.0f, 0.30f, 1.0f)
 private val AppleSilkSubtleOpenEasing = CubicBezierEasing(0.18f, 1.0f, 0.32f, 1.0f)
-private val AppleSilkCloseEasing = CubicBezierEasing(0.32f, 0.72f, 0.0f, 1.0f)
+private val AppleSilkCloseEasing = CubicBezierEasing(0.28f, 0.0f, 0.20f, 1.0f)
 
 /**
  * Captured root-space origin geometry from which a [LiquidWaterModal] expands like water
@@ -311,8 +311,8 @@ private fun LiquidWaterModalOverlay(
     }
     val closeSpec = remember(feel) {
         when (feel) {
-            MotionFeel.EXPRESSIVE -> tween<Float>(durationMillis = 360, easing = AppleSilkCloseEasing)
-            MotionFeel.SUBTLE -> tween<Float>(durationMillis = 300, easing = AppleSilkCloseEasing)
+            MotionFeel.EXPRESSIVE -> tween<Float>(durationMillis = 430, easing = AppleSilkCloseEasing)
+            MotionFeel.SUBTLE -> tween<Float>(durationMillis = 370, easing = AppleSilkCloseEasing)
             MotionFeel.REDUCED -> tween(durationMillis = 90)
         }
     }
@@ -328,8 +328,9 @@ private fun LiquidWaterModalOverlay(
         if (usesNavbarHandoff && portal != null) {
             portal.navbarMorphProgress.floatValue = clamped
         }
-        if (usesCardHandoff && portal != null && sourceCardKey != null) {
-            portal.setCardMorphProgress(sourceCardKey, clamped, isClosing = closing)
+        val cardKey = sourceCardKey
+        if (originPolicy == LiquidWaterOriginPolicy.SOURCE_CARD && portal != null && cardKey != null) {
+            portal.setCardMorphProgress(cardKey, clamped, isClosing = closing)
         }
     }
 
@@ -339,8 +340,9 @@ private fun LiquidWaterModalOverlay(
             if (usesNavbarHandoff && portal != null) {
                 portal.navbarMorphProgress.floatValue = 0f
             }
-            if (usesCardHandoff && portal != null && sourceCardKey != null) {
-                portal.clearCardMorphProgress(sourceCardKey)
+            val cardKey = sourceCardKey
+            if (originPolicy == LiquidWaterOriginPolicy.SOURCE_CARD && portal != null && cardKey != null) {
+                portal.clearCardMorphProgress(cardKey)
             }
         }
     }
@@ -367,7 +369,9 @@ private fun LiquidWaterModalOverlay(
         }
     }
 
-    val requestDismiss: () -> Unit = remember(isReduced, feel) {
+    val dragDismissRangePx = with(density) { 300.dp.toPx() }
+
+    val requestDismiss: () -> Unit = remember(isReduced, feel, dragDismissRangePx) {
         {
             if (!isDismissing) {
                 isDismissing = true
@@ -379,8 +383,20 @@ private fun LiquidWaterModalOverlay(
                     } else {
                         setAnimatingMorph(true)
                         try {
+                            // If dismissing from a vertical drag, fold the current drag shrink
+                            // cleanly into morphProgress so release glides straight from the
+                            // user's finger into the origin with zero upward snap.
+                            val startDrag = dragDownPx.value
+                            if (startDrag > 0f) {
+                                val shrink = (startDrag / dragDismissRangePx).coerceIn(0f, 0.82f)
+                                val effectiveP = (morphProgress.value * (1f - shrink * 0.70f)).coerceIn(0f, 1f)
+                                morphProgress.snapTo(effectiveP)
+                                dragDownPx.snapTo(0f)
+                            }
                             coroutineScope {
-                                launch { dragDownPx.animateTo(0f, tween(durationMillis = 140)) }
+                                if (dragDownPx.value != 0f) {
+                                    launch { dragDownPx.animateTo(0f, closeSpec) }
+                                }
                                 launch {
                                     morphProgress.animateTo(0f, closeSpec) {
                                         publishHandoff(value, closing = true)
@@ -430,7 +446,6 @@ private fun LiquidWaterModalOverlay(
     val fallbackOriginW = with(density) { 244.dp.toPx() }
     val fallbackOriginH = with(density) { 60.dp.toPx() }
     val fallbackOriginBottom = with(density) { (navBarBottomPadding + 12.dp).toPx() }
-    val dragDismissRangePx = with(density) { 300.dp.toPx() }
     val dragThresholdPx = with(density) { 88.dp.toPx() }
     val upwardRubberLimitPx = with(density) { 48.dp.toPx() }
     val contentSettleOffsetPx = with(density) { 5.dp.toPx() }
@@ -524,18 +539,18 @@ private fun LiquidWaterModalOverlay(
             else -> smoothstep(0.00f, 0.08f, p)
         }
 
-        // Gentle mid-glide reveal on open (0.28..0.90) + instant early dissolve on close (0.74..0.98).
+        // Gentle mid-glide reveal on open (0.28..0.90) + smooth early dissolve on close (0.56..0.96).
         val contentAlpha = if (isReduced) {
             reducedAlpha.value
         } else if (isDismissing) {
-            smoothstep(0.74f, 0.98f, p)
+            smoothstep(0.56f, 0.96f, p)
         } else {
             smoothstep(0.28f, 0.90f, p)
         }
         val contentScale = if (isReduced) {
             1f
         } else if (isDismissing) {
-            lerp(0.98f, 1f, smoothstep(0.72f, 1f, p))
+            lerp(0.965f, 1f, smoothstep(0.56f, 1f, p))
         } else {
             lerp(0.97f, 1f, smoothstep(0.26f, 0.92f, p))
         }
