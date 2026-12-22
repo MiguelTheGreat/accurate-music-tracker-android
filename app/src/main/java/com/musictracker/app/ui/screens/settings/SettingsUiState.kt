@@ -51,7 +51,9 @@ data class SettingsUiState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val weeklyDigestEnabled: Boolean = false,
     val weeklyDigestPermissionDenied: Boolean = false,
-    val disconnectAlertsEnabled: Boolean = true
+    val disconnectAlertsEnabled: Boolean = true,
+    val isRefreshingArtworkCache: Boolean = false,
+    val artworkCacheFeedback: String? = null
 ) {
     val isExporting: Boolean
         get() = exportState is ExportUiState.InProgress

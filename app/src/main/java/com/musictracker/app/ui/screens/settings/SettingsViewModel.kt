@@ -55,7 +55,8 @@ class SettingsViewModel(
     private val onThemeModeChanged: () -> Unit = {},
     private val onReduceTransparencyChanged: () -> Unit = {},
     private val disconnectAlertsEnabledFlow: Flow<Boolean> = flowOf(true),
-    private val onDisconnectAlertsToggle: suspend (Boolean) -> Unit = {}
+    private val onDisconnectAlertsToggle: suspend (Boolean) -> Unit = {},
+    private val onClearArtworkCache: suspend () -> Int = { 0 }
 ) : ViewModel() {
 
     constructor(
@@ -74,7 +75,8 @@ class SettingsViewModel(
         isListenerConnectedFlow: Flow<Boolean> = flowOf(true),
         onThemeModeChanged: () -> Unit = {},
         onReduceTransparencyChanged: () -> Unit = {},
-        trackingHealthPreferencesStore: com.musictracker.app.data.preferences.TrackingHealthPreferencesStore? = null
+        trackingHealthPreferencesStore: com.musictracker.app.data.preferences.TrackingHealthPreferencesStore? = null,
+        onClearArtworkCache: suspend () -> Int = { 0 }
     ) : this(
         systemPermissionHelper = systemPermissionHelper,
         allowlistRepository = allowlistRepository,
@@ -108,7 +110,8 @@ class SettingsViewModel(
         disconnectAlertsEnabledFlow = trackingHealthPreferencesStore?.disconnectAlertsEnabled ?: flowOf(true),
         onDisconnectAlertsToggle = { enabled ->
             trackingHealthPreferencesStore?.setDisconnectAlertsEnabled(enabled)
-        }
+        },
+        onClearArtworkCache = onClearArtworkCache
     )
 
     private val isNotificationAccessGrantedFlow = MutableStateFlow(
@@ -125,6 +128,8 @@ class SettingsViewModel(
     private val isCleaningLibraryFlow = MutableStateFlow(false)
     private val libraryCleanupFeedbackFlow = MutableStateFlow<String?>(null)
     private val weeklyDigestPermissionDeniedFlow = MutableStateFlow(false)
+    private val isRefreshingArtworkCacheFlow = MutableStateFlow(false)
+    private val artworkCacheFeedbackFlow = MutableStateFlow<String?>(null)
 
     private val filteredAppsFlow = combine(
         installedAppsFlow,
@@ -169,7 +174,9 @@ class SettingsViewModel(
         val themeMode: ThemeMode,
         val weeklyDigestEnabled: Boolean,
         val weeklyDigestPermissionDenied: Boolean,
-        val disconnectAlertsEnabled: Boolean = true
+        val disconnectAlertsEnabled: Boolean = true,
+        val isRefreshingArtworkCache: Boolean = false,
+        val artworkCacheFeedback: String? = null
     )
 
     private val systemStatusFlow = combine(
@@ -184,9 +191,22 @@ class SettingsViewModel(
     private val digestPreferencesFlow = combine(
         weeklyDigestEnabledFlow,
         weeklyDigestPermissionDeniedFlow,
-        disconnectAlertsEnabledFlow
-    ) { enabled, permissionDenied, disconnectAlerts ->
-        Triple(enabled, permissionDenied, disconnectAlerts)
+        disconnectAlertsEnabledFlow,
+        isRefreshingArtworkCacheFlow,
+        artworkCacheFeedbackFlow
+    ) { enabled, permissionDenied, disconnectAlerts, isRefreshingArtwork, artworkFeedback ->
+        PreferenceTogglesSnapshot(
+            reduceTransparency = false,
+            onlineArtworkEnabled = true,
+            isCleaningLibrary = false,
+            libraryCleanupFeedback = null,
+            themeMode = ThemeMode.SYSTEM,
+            weeklyDigestEnabled = enabled,
+            weeklyDigestPermissionDenied = permissionDenied,
+            disconnectAlertsEnabled = disconnectAlerts,
+            isRefreshingArtworkCache = isRefreshingArtwork,
+            artworkCacheFeedback = artworkFeedback
+        )
     }
 
     private val basePreferenceTogglesFlow = combine(
@@ -211,11 +231,13 @@ class SettingsViewModel(
     private val preferenceTogglesFlow = combine(
         basePreferenceTogglesFlow,
         digestPreferencesFlow
-    ) { base, (digestEnabled, permissionDenied, disconnectAlerts) ->
+    ) { base, extra ->
         base.copy(
-            weeklyDigestEnabled = digestEnabled,
-            weeklyDigestPermissionDenied = permissionDenied,
-            disconnectAlertsEnabled = disconnectAlerts
+            weeklyDigestEnabled = extra.weeklyDigestEnabled,
+            weeklyDigestPermissionDenied = extra.weeklyDigestPermissionDenied,
+            disconnectAlertsEnabled = extra.disconnectAlertsEnabled,
+            isRefreshingArtworkCache = extra.isRefreshingArtworkCache,
+            artworkCacheFeedback = extra.artworkCacheFeedback
         )
     }
 
@@ -252,7 +274,9 @@ class SettingsViewModel(
             themeMode = toggles.themeMode,
             weeklyDigestEnabled = toggles.weeklyDigestEnabled,
             weeklyDigestPermissionDenied = toggles.weeklyDigestPermissionDenied,
-            disconnectAlertsEnabled = toggles.disconnectAlertsEnabled
+            disconnectAlertsEnabled = toggles.disconnectAlertsEnabled,
+            isRefreshingArtworkCache = toggles.isRefreshingArtworkCache,
+            artworkCacheFeedback = toggles.artworkCacheFeedback
         )
     }.stateIn(
         scope = viewModelScope,
@@ -518,6 +542,28 @@ class SettingsViewModel(
         }
     }
 
+    fun refreshArtworkCache(onAfterClear: () -> Unit = {}) {
+        if (isRefreshingArtworkCacheFlow.value) return
+        viewModelScope.launch {
+            isRefreshingArtworkCacheFlow.value = true
+            artworkCacheFeedbackFlow.value = null
+            try {
+                withContext(ioDispatcher) {
+                    onClearArtworkCache()
+                    runCatching { onAfterClear() }
+                }
+                artworkCacheFeedbackFlow.value =
+                    "Artwork cache cleared — covers will re-fetch automatically."
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+                artworkCacheFeedbackFlow.value = "Could not clear artwork cache."
+            } finally {
+                isRefreshingArtworkCacheFlow.value = false
+            }
+        }
+    }
+
     fun reportImportError(format: ImportFormat, message: String) {
         importStateFlow.value = ImportUiState.Error(
             format = format,
@@ -546,7 +592,8 @@ class SettingsViewModel(
                         isListenerConnectedFlow = appContainer.isListenerConnected,
                         onThemeModeChanged = { appContainer.widgetUpdater.requestUpdate() },
                         onReduceTransparencyChanged = { appContainer.widgetUpdater.requestUpdate() },
-                        trackingHealthPreferencesStore = appContainer.trackingHealthPreferencesStore
+                        trackingHealthPreferencesStore = appContainer.trackingHealthPreferencesStore,
+                        onClearArtworkCache = { appContainer.artworkRepository.clearAllCachedArtwork() }
                     ) as T
                 }
             }

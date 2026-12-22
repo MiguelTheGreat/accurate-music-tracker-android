@@ -253,6 +253,16 @@ fun SettingsRoute(
                 viewModel.onToggleDisconnectAlerts(true)
             }
         },
+        onRefreshArtworkCache = {
+            viewModel.refreshArtworkCache {
+                @OptIn(coil.annotation.ExperimentalCoilApi::class)
+                runCatching {
+                    val loader = coil.Coil.imageLoader(context)
+                    loader.memoryCache?.clear()
+                    loader.diskCache?.clear()
+                }
+            }
+        },
         modifier = modifier
     )
 
@@ -312,6 +322,7 @@ fun SettingsScreenContent(
     onToggleWeeklyDigest: (Boolean) -> Unit = {},
     onDismissWeeklyDigestPermissionBanner: () -> Unit = {},
     onToggleDisconnectAlerts: (Boolean) -> Unit = {},
+    onRefreshArtworkCache: () -> Unit = {},
     onOpenDesktopSync: () -> Unit = {}
 ) {
     val colors = LiquidGlassTheme.colors
@@ -847,6 +858,45 @@ fun SettingsScreenContent(
                         onCheckedChange = onToggleOnlineArtwork,
                         modifier = Modifier.testTag("settings_online_artwork_switch")
                     )
+                }
+
+                HorizontalDivider(
+                    color = colors.standardCardBorder,
+                    modifier = Modifier.padding(vertical = 14.dp)
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Refresh Artwork Cache",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.labelPrimary
+                        )
+                        Text(
+                            text = uiState.artworkCacheFeedback
+                                ?: "Clear saved covers and re-fetch clean artwork if any tracks show wrong or missing images.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (uiState.artworkCacheFeedback != null) colors.accentBlue else colors.labelSecondary
+                        )
+                    }
+                    LiquidGlassButton(
+                        onClick = onRefreshArtworkCache,
+                        enabled = !uiState.isRefreshingArtworkCache,
+                        modifier = Modifier.testTag("settings_refresh_artwork_cache_btn")
+                    ) {
+                        Text(
+                            text = if (uiState.isRefreshingArtworkCache) "Clearing…" else "Refresh",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.labelPrimary
+                        )
+                    }
                 }
             }
         }

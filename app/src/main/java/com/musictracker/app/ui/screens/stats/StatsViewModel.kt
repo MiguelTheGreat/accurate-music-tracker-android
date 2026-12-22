@@ -491,6 +491,30 @@ class StatsViewModel(
         )
     }
 
+    init {
+        val repo = artworkRepository
+        if (repo != null) {
+            viewModelScope.launch(ioDispatcher) {
+                var lastClearRev = repo.artworkCacheClearRevision.value
+                repo.artworkCacheClearRevision.collect { clearRev ->
+                    if (clearRev != lastClearRev) {
+                        lastClearRev = clearRev
+                        attemptedEnrichKeys.clear()
+                        attemptedTracklistKeys.clear()
+                        val current = uiState.value
+                        prefetchArtwork(
+                            topTracks = current.topTracks,
+                            topArtists = current.topArtists,
+                            topAlbums = current.topAlbums,
+                            artistTopTracks = current.selectedArtistTopTracks,
+                            completedAlbumKeys = current.completedAlbumKeys
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun prefetchArtwork(
         topTracks: List<TopTrackStat>,
         topArtists: List<TopArtistStat>,
@@ -512,7 +536,8 @@ class StatsViewModel(
                         dedupKey = dedupKey,
                         artist = track.artist,
                         title = track.title,
-                        rawArtworkUri = track.artworkUri
+                        rawArtworkUri = track.artworkUri,
+                        album = track.album
                     )
                 }
             }
@@ -545,10 +570,10 @@ class StatsViewModel(
             val albumKey = MusicMetadataNormalizer.buildDedupKey(album.artist, album.album)
             if (repo.getCachedTrackArtworkFile(albumKey) == null) {
                 viewModelScope.launch {
-                    repo.resolveTrackArtwork(
+                    repo.resolveAlbumArtwork(
                         dedupKey = albumKey,
                         artist = album.artist,
-                        title = album.album,
+                        album = album.album,
                         rawArtworkUri = album.artworkUri
                     )
                 }

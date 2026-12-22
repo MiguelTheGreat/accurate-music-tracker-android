@@ -98,7 +98,9 @@ object AdAndPlaceholderFilter {
         "loading",
         "loading...",
         "buffering",
-        "buffering..."
+        "buffering...",
+        "dj",
+        "dj x"
     )
 
     private val EXACT_AD_ALBUMS: Set<String> = setOf(

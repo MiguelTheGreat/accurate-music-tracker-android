@@ -231,6 +231,26 @@ class HomeViewModel(
             )
         )
 
+    init {
+        val repo = artworkRepository
+        if (repo != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                var lastClearRev = repo.artworkCacheClearRevision.value
+                repo.artworkCacheClearRevision.collect { clearRev ->
+                    if (clearRev != lastClearRev) {
+                        lastClearRev = clearRev
+                        val current = uiState.value
+                        prefetchHomeArtwork(
+                            nowTracking = current.nowTracking,
+                            recentHistory = current.recentHistory
+                        )
+                        prefetchAlbumArtwork(current.recentAlbums)
+                    }
+                }
+            }
+        }
+    }
+
     private fun prefetchHomeArtwork(
         nowTracking: NowTrackingState?,
         recentHistory: List<RecentListenItem>
@@ -247,12 +267,14 @@ class HomeViewModel(
                         dedupKey = dedupKey,
                         artist = nowTracking.normalizedArtist,
                         title = nowTracking.normalizedTitle,
-                        rawArtworkUri = nowTracking.artworkUri
+                        rawArtworkUri = nowTracking.artworkUri,
+                        album = nowTracking.album
                     )
                 }
             }
         }
-        for (item in recentHistory.take(INITIAL_RECENT_HISTORY_LIMIT)) {
+        val historyPrefetchCap = if (isFullHistoryUnlockedFlow.value) 30 else INITIAL_RECENT_HISTORY_LIMIT
+        for (item in recentHistory.take(historyPrefetchCap)) {
             val dedupKey = MusicMetadataNormalizer.buildDedupKey(item.artist, item.title)
             if (repo.getCachedTrackArtworkFile(dedupKey) == null) {
                 viewModelScope.launch {
@@ -260,7 +282,8 @@ class HomeViewModel(
                         dedupKey = dedupKey,
                         artist = item.artist,
                         title = item.title,
-                        rawArtworkUri = item.artworkUri
+                        rawArtworkUri = item.artworkUri,
+                        album = item.album
                     )
                 }
             }
@@ -276,10 +299,10 @@ class HomeViewModel(
             )
             if (repo.getCachedTrackArtworkFile(albumKey) == null) {
                 viewModelScope.launch {
-                    repo.resolveTrackArtwork(
+                    repo.resolveAlbumArtwork(
                         dedupKey = albumKey,
                         artist = albumItem.stat.artist,
-                        title = albumItem.stat.album,
+                        album = albumItem.stat.album,
                         rawArtworkUri = albumItem.stat.artworkUri
                     )
                 }

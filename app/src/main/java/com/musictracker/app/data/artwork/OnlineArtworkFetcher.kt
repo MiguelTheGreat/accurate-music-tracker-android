@@ -53,19 +53,43 @@ class OnlineArtworkFetcher(
     }
 
     suspend fun findTrackCoverUrl(artist: String, title: String): String? {
-        val query = buildTrackQuery(artist = artist, title = title) ?: return null
+        return fetchTrackMetadata(artist = artist, title = title)?.coverUrl
+    }
+
+    suspend fun fetchAlbumCoverUrl(
+        artist: String,
+        album: String
+    ): String? {
+        val cleanAlbum = album.trim()
+        if (cleanAlbum.isEmpty()) return null
+        val cleanArtist = artist.trim()
+        val useArtist = cleanArtist.isNotEmpty() &&
+            cleanArtist.lowercase(Locale.ROOT) !in GENERIC_ARTISTS
+        val query = if (useArtist) "${extractPrimaryArtist(cleanArtist)} $cleanAlbum" else cleanAlbum
         val encoded = encodeQuery(query)
 
-        val deezerJson = httpClient.getText("$DEEZER_TRACK_SEARCH_URL?q=$encoded&limit=10")
-        val deezerUrl = deezerJson?.let { parseDeezerTrackSearchHit(it, targetArtist = artist)?.coverUrl }
-        if (deezerUrl != null) {
-            return deezerUrl
+        val deezerSearchJson = httpClient.getText("$DEEZER_ALBUM_SEARCH_URL?q=$encoded&limit=10")
+        val deezerCover = deezerSearchJson?.let {
+            parseBestDeezerAlbumCoverUrl(
+                jsonText = it,
+                targetArtist = if (useArtist) cleanArtist else "",
+                targetAlbum = cleanAlbum
+            )
+        }
+        if (deezerCover != null) {
+            return deezerCover
         }
 
-        val itunesJson = httpClient.getText(
-            "$ITUNES_TRACK_SEARCH_URL?term=$encoded&entity=song&limit=10"
+        val itunesSearchJson = httpClient.getText(
+            "$ITUNES_TRACK_SEARCH_URL?term=$encoded&entity=album&limit=10"
         )
-        return itunesJson?.let { parseItunesTrackMetadata(it, targetArtist = artist)?.coverUrl }
+        return itunesSearchJson?.let {
+            parseBestItunesAlbumCoverUrl(
+                jsonText = it,
+                targetArtist = if (useArtist) cleanArtist else "",
+                targetAlbum = cleanAlbum
+            )
+        }
     }
 
     suspend fun fetchTrackMetadata(
@@ -73,7 +97,34 @@ class OnlineArtworkFetcher(
         title: String,
         album: String = ""
     ): TrackOnlineMetadata? {
-        val query = buildTrackQuery(artist = artist, title = title) ?: return null
+        val primaryQuery = buildTrackQuery(artist = artist, title = title) ?: return null
+        fetchTrackMetadataForQuery(
+            query = primaryQuery,
+            artist = artist,
+            title = title,
+            album = album
+        )?.let { return it }
+
+        // Stage 2: retry with primary artist + cleaned base title (strips Spotify "(with ...)",
+        // "(feat. ...)", "- Remastered", and comma-separated collab lists that can return 0 hits).
+        val fallbackQuery = buildCleanedFallbackTrackQuery(artist = artist, title = title)
+        if (fallbackQuery != null && !fallbackQuery.equals(primaryQuery, ignoreCase = true)) {
+            return fetchTrackMetadataForQuery(
+                query = fallbackQuery,
+                artist = artist,
+                title = title,
+                album = album
+            )
+        }
+        return null
+    }
+
+    private suspend fun fetchTrackMetadataForQuery(
+        query: String,
+        artist: String,
+        title: String,
+        album: String
+    ): TrackOnlineMetadata? {
         val encoded = encodeQuery(query)
 
         val deezerJson = httpClient.getText("$DEEZER_TRACK_SEARCH_URL?q=$encoded&limit=10")
@@ -304,14 +355,26 @@ class OnlineArtworkFetcher(
         }.getOrNull()
     }
 
-    private fun scoreArtistMatch(candArtist: String, targetArtist: String?): Int {
-        if (targetArtist.isNullOrEmpty()) return 0
-        if (candArtist.isEmpty()) return -200
-        return when {
-            candArtist == targetArtist -> 120
-            candArtist.contains(targetArtist) || targetArtist.contains(candArtist) -> 60
-            else -> -200
+    internal fun scoreArtistMatch(candArtist: String, targetArtist: String?): Int {
+        if (targetArtist.isNullOrEmpty() || candArtist.isEmpty()) return 0
+        if (candArtist == targetArtist) return 120
+        if (candArtist.contains(targetArtist) || targetArtist.contains(candArtist)) return 60
+
+        val candTokens = extractArtistTokens(candArtist)
+        val targetTokens = extractArtistTokens(targetArtist)
+        if (candTokens.isEmpty() || targetTokens.isEmpty()) return -200
+
+        // Exact token overlap handles Spotify comma lists ("ROSÉ, Bruno Mars") vs iTunes ("Bruno Mars & ROSÉ")
+        // or Deezer returning only the primary artist ("ROSÉ").
+        val exactOverlap = candTokens.intersect(targetTokens)
+        if (exactOverlap.isNotEmpty()) {
+            val primaryTarget = targetTokens.first()
+            return if (primaryTarget in exactOverlap) 80 else 55
         }
+        val fuzzyOverlap = candTokens.any { c ->
+            c.length >= 3 && targetTokens.any { t -> t.length >= 3 && (c.contains(t) || t.contains(c)) }
+        }
+        return if (fuzzyOverlap) 40 else -200
     }
 
     private fun scoreAlbumCandidate(candidateAlbum: String, targetAlbum: String): Int {
@@ -599,8 +662,113 @@ class OnlineArtworkFetcher(
         }.getOrNull()
     }
 
-    private fun normalizeTitleForMatch(title: String): String =
-        title.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")
+    internal fun parseBestDeezerAlbumCoverUrl(
+        jsonText: String,
+        targetArtist: String,
+        targetAlbum: String
+    ): String? {
+        return runCatching {
+            val root = JSONObject(jsonText)
+            val data = root.optJSONArray("data") ?: return null
+            if (data.length() == 0) return null
+            val normTargetArtist = normalizeTitleForMatch(targetArtist)
+                .takeIf { it.isNotEmpty() && it !in GENERIC_ARTISTS }
+            var bestUrl: String? = null
+            var bestScore = Int.MIN_VALUE
+            for (i in 0 until data.length()) {
+                val item = data.optJSONObject(i) ?: continue
+                val coverUrl = firstValidHttpUrl(
+                    item.optString("cover_xl"),
+                    item.optString("cover_big"),
+                    item.optString("cover_medium")
+                ) ?: continue
+                val candArtist = normalizeTitleForMatch(
+                    item.optJSONObject("artist")?.optString("name").orEmpty()
+                )
+                val artistScore = scoreArtistMatch(candArtist, normTargetArtist)
+                if (normTargetArtist != null && artistScore < 0) continue
+                val title = item.optString("title").orEmpty()
+                val score = scoreAlbumCandidate(title, targetAlbum) + artistScore
+                if (score > bestScore) {
+                    bestScore = score
+                    bestUrl = coverUrl
+                }
+            }
+            bestUrl
+        }.getOrNull()
+    }
+
+    internal fun parseBestItunesAlbumCoverUrl(
+        jsonText: String,
+        targetArtist: String,
+        targetAlbum: String
+    ): String? {
+        return runCatching {
+            val root = JSONObject(jsonText)
+            val results = root.optJSONArray("results") ?: return null
+            if (results.length() == 0) return null
+            val normTargetArtist = normalizeTitleForMatch(targetArtist)
+                .takeIf { it.isNotEmpty() && it !in GENERIC_ARTISTS }
+            var bestUrl: String? = null
+            var bestScore = Int.MIN_VALUE
+            for (i in 0 until results.length()) {
+                val item = results.optJSONObject(i) ?: continue
+                val rawUrl = item.optString("artworkUrl100").trim()
+                if (!isHttpUrl(rawUrl)) continue
+                val candArtist = normalizeTitleForMatch(item.optString("artistName").orEmpty())
+                val artistScore = scoreArtistMatch(candArtist, normTargetArtist)
+                if (normTargetArtist != null && artistScore < 0) continue
+                val title = item.optString("collectionName").orEmpty()
+                val score = scoreAlbumCandidate(title, targetAlbum) + artistScore
+                if (score > bestScore) {
+                    bestScore = score
+                    bestUrl = rawUrl.replace("100x100bb", "600x600bb")
+                }
+            }
+            bestUrl
+        }.getOrNull()
+    }
+
+    internal fun normalizeTitleForMatch(title: String): String {
+        val decomposed = java.text.Normalizer.normalize(title.trim(), java.text.Normalizer.Form.NFD)
+        return COMBINING_MARKS_REGEX.replace(decomposed, "")
+            .lowercase(Locale.ROOT)
+            .replace(WHITESPACE_REGEX, " ")
+            .trim()
+    }
+
+    internal fun extractArtistTokens(normalizedArtist: String): LinkedHashSet<String> {
+        val tokens = LinkedHashSet<String>()
+        for (part in ARTIST_SPLIT_REGEX.split(normalizedArtist)) {
+            val cleaned = NON_ALNUM_REGEX.replace(part, " ")
+                .replace(WHITESPACE_REGEX, " ")
+                .trim()
+            if (cleaned.isNotEmpty() && cleaned !in GENERIC_ARTISTS) {
+                tokens.add(cleaned)
+            }
+        }
+        return tokens
+    }
+
+    internal fun extractPrimaryArtist(rawArtist: String): String {
+        val trimmed = rawArtist.trim()
+        if (trimmed.isEmpty()) return ""
+        val first = ARTIST_SPLIT_REGEX.split(trimmed, limit = 2).firstOrNull()?.trim().orEmpty()
+        return first.ifEmpty { trimmed }
+    }
+
+    private fun stripTrackQuerySuffixes(rawTitle: String): String {
+        var cleaned = rawTitle.trim()
+        cleaned = TITLE_COLLAB_BRACKET_REGEX.replace(cleaned, "")
+        cleaned = TITLE_DASH_EDITION_REGEX.replace(cleaned, "")
+        return cleaned.replace(WHITESPACE_REGEX, " ").trim().ifEmpty { rawTitle.trim() }
+    }
+
+    private fun buildCleanedFallbackTrackQuery(artist: String, title: String): String? {
+        val cleanTitle = stripTrackQuerySuffixes(title)
+        val primaryArtist = extractPrimaryArtist(artist)
+        return buildTrackQuery(artist = primaryArtist, title = cleanTitle)
+    }
 
     private fun buildTrackQuery(artist: String, title: String): String? {
         val cleanTitle = title.trim()
@@ -654,6 +822,19 @@ class OnlineArtworkFetcher(
         private const val DEEZER_ALBUM_URL = "https://api.deezer.com/album"
         private const val ITUNES_TRACK_SEARCH_URL = "https://itunes.apple.com/search"
         private const val ITUNES_LOOKUP_URL = "https://itunes.apple.com/lookup"
+
+        private val COMBINING_MARKS_REGEX = Regex("\\p{Mn}+")
+        private val WHITESPACE_REGEX = Regex("\\s+")
+        private val NON_ALNUM_REGEX = Regex("[^\\p{L}\\p{N}]+")
+        private val ARTIST_SPLIT_REGEX = Regex(
+            "(?i)\\s*(?:,|;|&|/|\\b(?:feat\\.?|ft\\.?|featuring|with|and|x)\\b)\\s*"
+        )
+        private val TITLE_COLLAB_BRACKET_REGEX = Regex(
+            "(?i)\\s*[\\(\\[]\\s*(?:feat\\.?|ft\\.?|featuring|with|from\\b|remaster(?:ed)?|radio\\s+edit|bonus\\s+track)[^\\)\\]]*[\\)\\]]"
+        )
+        private val TITLE_DASH_EDITION_REGEX = Regex(
+            "(?i)\\s*[-–—]\\s*(?:remaster(?:ed)?|from\\b|radio\\s+edit|single\\s+version|album\\s+version|live\\b).*$"
+        )
 
         private val GENERIC_ARTISTS = setOf(
             "",

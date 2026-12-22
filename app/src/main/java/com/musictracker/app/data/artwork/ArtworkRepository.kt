@@ -44,6 +44,9 @@ class ArtworkRepository(
     private val _artworkRevision = MutableStateFlow(0)
     val artworkRevision: StateFlow<Int> = _artworkRevision.asStateFlow()
 
+    private val _artworkCacheClearRevision = MutableStateFlow(0)
+    val artworkCacheClearRevision: StateFlow<Int> = _artworkCacheClearRevision.asStateFlow()
+
     fun getCachedTrackArtworkFile(dedupKey: String): File? =
         cacheManager.getTrackFile(dedupKey)
 
@@ -56,6 +59,17 @@ class ArtworkRepository(
 
     suspend fun loadCachedArtistBitmap(artistKey: String): Bitmap? = withContext(ioDispatcher) {
         cacheManager.getCachedArtistBitmap(artistKey)
+    }
+
+    fun computeVisualFingerprint(bitmap: Bitmap): Long? =
+        cacheManager.computeVisualFingerprint(bitmap)
+
+    suspend fun clearAllCachedArtwork(): Int = withContext(ioDispatcher) {
+        val deleted = cacheManager.clearAllCachedArtwork()
+        attemptedAlbumSyncsThisSession.clear()
+        _artworkCacheClearRevision.update { it + 1 }
+        notifyArtworkUpdated()
+        deleted
     }
 
     suspend fun saveTrackArtworkBitmap(
@@ -75,6 +89,78 @@ class ArtworkRepository(
             saved
         }
 
+    suspend fun resolveAlbumArtwork(
+        dedupKey: String,
+        artist: String,
+        album: String,
+        rawArtworkUri: String?
+    ): File? {
+        if (dedupKey.isBlank() || album.isBlank()) return null
+
+        // 1. Offline-first: return local WebP cache immediately if present.
+        cacheManager.getTrackFile(dedupKey)?.let { return it }
+
+        val cacheKey = ArtworkCacheManager.trackCacheKey(dedupKey)
+        return cacheManager.getOrFetch(cacheKey) {
+            withContext(ioDispatcher) {
+                cacheManager.getTrackFile(dedupKey)?.let { return@withContext it }
+
+                // 2. Try raw artwork URI from MediaMetadata (local file, content://, spotify:image:, or http/https).
+                val rawTrimmed = rawArtworkUri?.trim().orEmpty()
+                if (rawTrimmed.isNotEmpty()) {
+                    val fromRaw = fetchFromRawUri(dedupKey = dedupKey, rawUri = rawTrimmed)
+                    if (fromRaw != null) {
+                        return@withContext fromRaw
+                    }
+                }
+
+                // 3. Reuse an already-cached track cover from any track on this album (zero network call).
+                val albumLower = album.trim().lowercase(Locale.ROOT)
+                val targetArtistCanonical = canonicalMatchText(artist)
+                val localAlbumTracks = runCatching { trackDao?.findByAlbumLower(albumLower).orEmpty() }
+                    .getOrDefault(emptyList())
+                val matchingTrack = localAlbumTracks.firstOrNull { track ->
+                    val artistMatches = targetArtistCanonical.isEmpty() ||
+                        canonicalMatchText(track.albumArtist.orEmpty()) == targetArtistCanonical ||
+                        canonicalMatchText(track.normalizedArtist) == targetArtistCanonical ||
+                        canonicalMatchText(track.normalizedArtist).contains(targetArtistCanonical)
+                    artistMatches && cacheManager.getTrackFile(track.dedupKey) != null
+                } ?: localAlbumTracks.firstOrNull { cacheManager.getTrackFile(it.dedupKey) != null }
+
+                if (matchingTrack != null) {
+                    val existingTrackFile = cacheManager.getTrackFile(matchingTrack.dedupKey)
+                    val copiedBytes = existingTrackFile?.let { runCatching { it.readBytes() }.getOrNull() }
+                    val saved = copiedBytes?.let { cacheManager.saveTrackBytes(dedupKey, it) }
+                    if (saved != null) {
+                        notifyArtworkUpdated()
+                        return@withContext saved
+                    }
+                }
+
+                // 4. Online Deezer / iTunes album endpoint fallback.
+                if (!isOnlineArtworkEnabled() || cacheManager.isNegativelyCached(cacheKey)) {
+                    return@withContext null
+                }
+
+                val coverUrl = onlineFetcher.fetchAlbumCoverUrl(
+                    artist = artist,
+                    album = album
+                )
+                val fetchedBytes = coverUrl?.let { onlineFetcher.downloadImageBytes(it) }
+                if (fetchedBytes != null) {
+                    val saved = cacheManager.saveTrackBytes(dedupKey, fetchedBytes)
+                    if (saved != null) {
+                        notifyArtworkUpdated()
+                        return@withContext saved
+                    }
+                }
+
+                cacheManager.recordNegativeMiss(cacheKey)
+                null
+            }
+        }
+    }
+
     suspend fun resolveTrackArtwork(
         dedupKey: String,
         artist: String,
@@ -92,7 +178,7 @@ class ArtworkRepository(
             withContext(ioDispatcher) {
                 cacheManager.getTrackFile(dedupKey)?.let { return@withContext it }
 
-                // 2. Try raw artwork URI from MediaMetadata (local file, content://, or http/https).
+                // 2. Try raw artwork URI from MediaMetadata (local file, content://, spotify:image:, or http/https).
                 val rawTrimmed = rawArtworkUri?.trim().orEmpty()
                 if (rawTrimmed.isNotEmpty()) {
                     val fromRaw = fetchFromRawUri(dedupKey = dedupKey, rawUri = rawTrimmed)
@@ -596,6 +682,19 @@ class ArtworkRepository(
                 saved
             }
 
+            rawUri.startsWith(SPOTIFY_IMAGE_URI_PREFIX, ignoreCase = true) -> {
+                if (!isOnlineArtworkEnabled()) return null
+                val imageId = rawUri.substring(SPOTIFY_IMAGE_URI_PREFIX.length).trim()
+                if (imageId.isEmpty() || !SPOTIFY_IMAGE_ID_REGEX.matches(imageId)) return null
+                val cdnUrl = "https://i.scdn.co/image/$imageId"
+                val bytes = onlineFetcher.downloadImageBytes(cdnUrl) ?: return null
+                val saved = cacheManager.saveTrackBytes(dedupKey, bytes)
+                if (saved != null) {
+                    notifyArtworkUpdated()
+                }
+                saved
+            }
+
             rawUri.startsWith("http://", ignoreCase = true) ||
                 rawUri.startsWith("https://", ignoreCase = true) -> {
                 if (!isOnlineArtworkEnabled()) return null
@@ -636,6 +735,8 @@ class ArtworkRepository(
     }
 
     companion object {
+        private const val SPOTIFY_IMAGE_URI_PREFIX = "spotify:image:"
+        private val SPOTIFY_IMAGE_ID_REGEX = Regex("^[A-Za-z0-9_-]{8,128}$")
         private const val METADATA_CACHE_KEY_PREFIX = "meta:"
         private const val ALBUM_SYNC_KEY_PREFIX = "album_sync:"
         private const val ARTIST_METADATA_TTL_MS = 30L * 24L * 60L * 60L * 1000L

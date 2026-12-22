@@ -151,6 +151,71 @@ class ArtworkCacheManager(
         memoryCache.evictAll()
     }
 
+    /**
+     * Clears all cached track and artist artwork files on disk, evicts the in-memory LRU cache,
+     * and resets negative miss timestamps so broken/stale covers can be cleanly re-fetched.
+     */
+    fun clearAllCachedArtwork(): Int {
+        memoryCache.evictAll()
+        negativeMissTimestamps.clear()
+        var deleted = 0
+        for (dir in listOf(tracksDir, artistsDir)) {
+            if (!dir.exists() || !dir.isDirectory) continue
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile && runCatching { file.delete() }.getOrDefault(false)) {
+                    deleted++
+                }
+            }
+        }
+        return deleted
+    }
+
+    /**
+     * Computes a lightweight deterministic visual fingerprint over a 9x9 grid of sampled pixels.
+     * Used off the main thread to detect identical stale bitmaps during Spotify DJ / track transitions.
+     */
+    fun computeVisualFingerprint(bitmap: Bitmap): Long? {
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
+        val readable = ensureSoftwareReadableBitmap(bitmap) ?: return null
+        val isTempCopy = readable !== bitmap
+        return try {
+            val w = readable.width
+            val h = readable.height
+            var hash = -3750763034362895579L // FNV-1a 64-bit offset basis
+            hash = (hash xor w.toLong()) * 1099511628211L
+            hash = (hash xor h.toLong()) * 1099511628211L
+            val grid = 9
+            for (gy in 0 until grid) {
+                val y = ((gy + 0.5f) * h / grid).toInt().coerceIn(0, h - 1)
+                for (gx in 0 until grid) {
+                    val x = ((gx + 0.5f) * w / grid).toInt().coerceIn(0, w - 1)
+                    val pixel = readable.getPixel(x, y)
+                    // Quantize slightly to tolerate minor scaling/encoding differences while remaining distinct per cover
+                    val qr = (Color.red(pixel) ushr 3) and 0x1F
+                    val qg = (Color.green(pixel) ushr 3) and 0x1F
+                    val qb = (Color.blue(pixel) ushr 3) and 0x1F
+                    val packed = ((qr shl 10) or (qg shl 5) or qb).toLong()
+                    hash = (hash xor packed) * 1099511628211L
+                }
+            }
+            hash
+        } catch (_: Throwable) {
+            null
+        } finally {
+            if (isTempCopy) {
+                runCatching { readable.recycle() }
+            }
+        }
+    }
+
+    private fun ensureSoftwareReadableBitmap(source: Bitmap): Bitmap? {
+        if (source.isRecycled) return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && source.config == Bitmap.Config.HARDWARE) {
+            return runCatching { source.copy(Bitmap.Config.ARGB_8888, false) }.getOrNull()
+        }
+        return source
+    }
+
     private fun getOrLoadBitmap(cacheKey: String, file: File?): Bitmap? {
         val inMemory = memoryCache.get(cacheKey)
         if (inMemory != null && !inMemory.isRecycled) {
@@ -212,10 +277,20 @@ class ArtworkCacheManager(
         source: Bitmap,
         putInMemoryCache: Boolean = true
     ): File? {
-        val trimmed = trimBlackPillarbox(source)
+        val readable = ensureSoftwareReadableBitmap(source) ?: return null
+        val copiedHardware = readable !== source
+        val trimmed = try {
+            trimBlackPillarbox(readable)
+        } catch (_: Throwable) {
+            readable
+        }
         val scaled = downscaleIfNeeded(trimmed, maxDimensionPx)
-        val parentDir = target.parentFile ?: return null
+        val parentDir = target.parentFile ?: run {
+            if (copiedHardware && scaled !== readable) runCatching { readable.recycle() }
+            return null
+        }
         if (!parentDir.exists() && !parentDir.mkdirs()) {
+            if (copiedHardware && scaled !== readable) runCatching { readable.recycle() }
             return null
         }
 
@@ -242,12 +317,19 @@ class ArtworkCacheManager(
 
             if (putInMemoryCache) {
                 memoryCache.put(cacheKey, scaled)
+            } else {
+                // Evict any previously cached in-memory bitmap for this key so overwrites take effect immediately
+                memoryCache.remove(cacheKey)
             }
             negativeMissTimestamps.remove(cacheKey)
             target
         } catch (_: Throwable) {
             runCatching { tmpFile.delete() }
             null
+        } finally {
+            if (copiedHardware && (!putInMemoryCache || scaled !== readable)) {
+                runCatching { readable.recycle() }
+            }
         }
     }
 
