@@ -38,7 +38,7 @@ const THEME_MODES: { id: ThemeMode; label: string }[] = [
 const SURFACE_SKINS: { id: SurfaceSkin; label: string; desc: string }[] = [
   { id: "SILK", label: "Silk", desc: "Weightless open editorial sheen" },
   { id: "GOUACHE", label: "Gouache", desc: "Tactile matte tonal pigment" },
-  { id: "SOFT_GLASS", label: "Soft Glass", desc: "Tahoe optical liquid glass" },
+  { id: "SOFT_GLASS", label: "Soft Glass", desc: "Optical frosted translucent glass" },
 ];
 
 const TYPOGRAPHY_STYLES: { id: TypographyStyle; label: string; sample: string }[] = [

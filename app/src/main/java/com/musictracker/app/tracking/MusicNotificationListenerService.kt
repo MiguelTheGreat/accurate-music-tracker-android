@@ -126,6 +126,9 @@ class MusicNotificationListenerService : NotificationListenerService() {
                 (applicationContext as? MusicTrackerApplication)?.appContainer?.let { container ->
                     container.applicationScope.launch(container.ioDispatcher) {
                         runCatching {
+                            com.musictracker.app.worker.TrackingWatchdogScheduler.schedule(
+                                this@MusicNotificationListenerService
+                            )
                             container.trackingHealthPreferencesStore.markNotificationAccessGranted()
                             container.trackingHealthPreferencesStore.clearDisconnectAlertCooldown()
                         }
@@ -287,7 +290,7 @@ class MusicNotificationListenerService : NotificationListenerService() {
             val nowMs = android.os.SystemClock.elapsedRealtime()
             val shouldEscalateToForce = lastRebindAttemptMs > 0L &&
                 (nowMs - lastRebindAttemptMs) >= FORCE_ESCALATION_DELAY_MS &&
-                (nowMs - lastForceRebindMs) >= FORCE_REBIND_COOLDOWN_MS
+                (lastForceRebindMs == 0L || (nowMs - lastForceRebindMs) >= FORCE_REBIND_COOLDOWN_MS)
 
             if (shouldEscalateToForce) {
                 lastForceRebindMs = nowMs
@@ -311,38 +314,45 @@ class MusicNotificationListenerService : NotificationListenerService() {
          * NotificationListenerService by toggling its component state via PackageManager,
          * calling requestRebind, and immediately syncing active media sessions on a background thread.
          */
-        fun forceRebind(context: Context) {
+        fun forceRebind(
+            context: Context,
+            onComplete: (() -> Unit)? = null
+        ) {
             val appContext = context.applicationContext ?: context
             val componentName = ComponentName(appContext, MusicNotificationListenerService::class.java)
             fallbackHandler.post {
-                runCatching {
-                    val pm = appContext.packageManager
-                    try {
-                        pm.setComponentEnabledSetting(
-                            componentName,
-                            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                            PackageManager.DONT_KILL_APP
-                        )
-                    } finally {
-                        runCatching {
+                try {
+                    runCatching {
+                        val pm = appContext.packageManager
+                        try {
                             pm.setComponentEnabledSetting(
                                 componentName,
-                                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                                 PackageManager.DONT_KILL_APP
                             )
+                        } finally {
+                            runCatching {
+                                pm.setComponentEnabledSetting(
+                                    componentName,
+                                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                                    PackageManager.DONT_KILL_APP
+                                )
+                            }
                         }
+                    }.onFailure { e ->
+                        Log.w(TAG, "Failed to toggle NotificationListenerService component for rebind", e)
                     }
-                }.onFailure { e ->
-                    Log.w(TAG, "Failed to toggle NotificationListenerService component for rebind", e)
-                }
 
-                runCatching {
-                    requestRebind(componentName)
-                }.onFailure { e ->
-                    Log.w(TAG, "Failed to request NotificationListenerService rebind", e)
-                }
+                    runCatching {
+                        requestRebind(componentName)
+                    }.onFailure { e ->
+                        Log.w(TAG, "Failed to request NotificationListenerService rebind", e)
+                    }
 
-                syncSessionsDirectlyInternal(appContext, componentName)
+                    syncSessionsDirectlyInternal(appContext, componentName)
+                } finally {
+                    runCatching { onComplete?.invoke() }
+                }
             }
         }
 

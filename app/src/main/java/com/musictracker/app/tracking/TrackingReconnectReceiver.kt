@@ -14,13 +14,24 @@ class TrackingReconnectReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != ACTION_RECONNECT) return
         val appContext = context.applicationContext ?: context
-        runCatching {
-            MusicNotificationListenerService.forceRebind(appContext)
-            TrackingWatchdogScheduler.scheduleImmediateVerify(
-                context = appContext,
-                delaySeconds = 6L,
-                forceRebindOnFailure = false
-            )
+        val pendingResult = goAsync()
+        var handedOff = false
+        try {
+            MusicNotificationListenerService.forceRebind(appContext) {
+                runCatching { pendingResult.finish() }
+            }
+            handedOff = true
+            runCatching {
+                TrackingWatchdogScheduler.scheduleImmediateVerify(
+                    context = appContext,
+                    delaySeconds = 6L,
+                    forceRebindOnFailure = false
+                )
+            }
+        } catch (_: Throwable) {
+            if (!handedOff) {
+                runCatching { pendingResult.finish() }
+            }
         }
     }
 

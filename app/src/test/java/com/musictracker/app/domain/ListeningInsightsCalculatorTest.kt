@@ -588,6 +588,19 @@ class ListeningInsightsCalculatorTest {
         assertEquals(10L, milestones2.getValue(MilestoneType.EARLY_BIRD).currentValue)
     }
 
+    @Test
+    fun albumKey_preservesNonLatinUnicodeArtistsWithoutCollision() {
+        val kenshiKey = ListeningInsightsCalculator.albumKey("米津玄師", "STRAY SHEEP")
+        val yorushikaKey = ListeningInsightsCalculator.albumKey("ヨルシカ", "STRAY SHEEP")
+        assertTrue(
+            "Expected distinct CJK album keys, got $kenshiKey vs $yorushikaKey",
+            kenshiKey != yorushikaKey
+        )
+        assertEquals("米津玄師::stray sheep", kenshiKey)
+        assertEquals("ヨルシカ::stray sheep", yorushikaKey)
+        assertEquals("кино::группа крови", ListeningInsightsCalculator.albumKey("Кино", "Группа крови"))
+    }
+
     private fun albumEvent(
         startedAtEpoch: Long,
         trackId: Long,

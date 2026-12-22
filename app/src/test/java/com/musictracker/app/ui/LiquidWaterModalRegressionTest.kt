@@ -399,4 +399,82 @@ class LiquidWaterModalRegressionTest {
         assertTrue("Expected partial alpha during close melt, got ${midClose.first}", midClose.first in 0.1f..0.9f)
         assertEquals("Expected calm 1.0 scale with zero bounce on close melt", 1f, midClose.second, 0.0001f)
     }
+
+    @Test
+    fun tappingNonInteractiveModalContent_doesNotDismissModal() {
+        var dismissed = false
+        composeRule.setContent {
+            MusicTrackerTheme(darkTheme = true) {
+                LiquidGlassBackdropHost(
+                    modifier = Modifier.fillMaxSize(),
+                    overlay = {}
+                ) {
+                    com.musictracker.app.ui.components.glass.LiquidWaterModal(
+                        onDismiss = { dismissed = true }
+                    ) {
+                        androidx.compose.material3.Text("Non-interactive Sheet Title")
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Non-interactive Sheet Title").performClick()
+        composeRule.waitForIdle()
+
+        assertTrue("Tapping non-interactive modal content must not dismiss the modal", !dismissed)
+        composeRule.onNodeWithText("Non-interactive Sheet Title").assertIsDisplayed()
+    }
+
+    @Test
+    fun doubleBackPressDuringClose_doesNotDismissUnderlyingModal() {
+        var outerOpen by mutableStateOf(true)
+        var innerOpen by mutableStateOf(true)
+        var backDispatcher: androidx.activity.OnBackPressedDispatcher? = null
+
+        composeRule.setContent {
+            backDispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            MusicTrackerTheme(darkTheme = true) {
+                LiquidGlassBackdropHost(
+                    modifier = Modifier.fillMaxSize(),
+                    overlay = {}
+                ) {
+                    if (outerOpen) {
+                        com.musictracker.app.ui.components.glass.LiquidWaterModal(
+                            onDismiss = { outerOpen = false }
+                        ) {
+                            androidx.compose.material3.Text("Outer Sheet Content")
+                        }
+                    }
+                    if (innerOpen) {
+                        com.musictracker.app.ui.components.glass.LiquidWaterModal(
+                            onDismiss = { innerOpen = false }
+                        ) {
+                            androidx.compose.material3.Text("Inner Sheet Content")
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.runOnIdle {
+                backDispatcher?.onBackPressed()
+            }
+            composeRule.mainClock.advanceTimeBy(120L)
+            // Second Back press mid-close must be absorbed by the closing inner modal
+            composeRule.runOnIdle {
+                backDispatcher?.onBackPressed()
+            }
+            composeRule.mainClock.advanceTimeBy(600L)
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+
+        assertTrue("Expected inner modal to dismiss", !innerOpen)
+        assertTrue("Double-Back during inner close must NOT dismiss underlying outer modal", outerOpen)
+    }
 }

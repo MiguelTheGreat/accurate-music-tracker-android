@@ -262,7 +262,7 @@ class HomeViewModel(
                 nowTracking.normalizedTitle
             )
             if (repo.getCachedTrackArtworkFile(dedupKey) == null) {
-                viewModelScope.launch {
+                viewModelScope.launch(Dispatchers.IO) {
                     repo.resolveTrackArtwork(
                         dedupKey = dedupKey,
                         artist = nowTracking.normalizedArtist,
@@ -277,7 +277,7 @@ class HomeViewModel(
         for (item in recentHistory.take(historyPrefetchCap)) {
             val dedupKey = MusicMetadataNormalizer.buildDedupKey(item.artist, item.title)
             if (repo.getCachedTrackArtworkFile(dedupKey) == null) {
-                viewModelScope.launch {
+                viewModelScope.launch(Dispatchers.IO) {
                     repo.resolveTrackArtwork(
                         dedupKey = dedupKey,
                         artist = item.artist,
@@ -298,7 +298,7 @@ class HomeViewModel(
                 albumItem.stat.album
             )
             if (repo.getCachedTrackArtworkFile(albumKey) == null) {
-                viewModelScope.launch {
+                viewModelScope.launch(Dispatchers.IO) {
                     repo.resolveAlbumArtwork(
                         dedupKey = albumKey,
                         artist = albumItem.stat.artist,
@@ -308,7 +308,7 @@ class HomeViewModel(
                 }
             }
             if (!albumItem.completedInOrder && albumItem.stat.album.isNotBlank()) {
-                viewModelScope.launch {
+                viewModelScope.launch(Dispatchers.IO) {
                     repo.syncAlbumTracklist(
                         artist = albumItem.stat.artist,
                         album = albumItem.stat.album,

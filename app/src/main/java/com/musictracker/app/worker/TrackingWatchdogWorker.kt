@@ -113,7 +113,8 @@ class TrackingWatchdogWorker(
 
         val nowMs = nowEpochMsProvider()
         val lastAlertMs = prefs?.lastDisconnectAlertEpochMs?.first() ?: 0L
-        if (lastAlertMs > 0L && (nowMs - lastAlertMs) < ALERT_COOLDOWN_MS) {
+        val elapsed = nowMs - lastAlertMs
+        if (lastAlertMs > 0L && elapsed in 0L until ALERT_COOLDOWN_MS) {
             return
         }
 

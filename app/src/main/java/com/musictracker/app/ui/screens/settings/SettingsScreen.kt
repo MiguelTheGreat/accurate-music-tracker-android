@@ -97,11 +97,14 @@ fun SettingsRoute(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resumeScope = androidx.compose.runtime.rememberCoroutineScope()
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        viewModel.refreshSystemStatus()
-        if (systemPermissionHelper.isNotificationAccessGranted()) {
-            com.musictracker.app.tracking.MusicNotificationListenerService.ensureConnectedOrSync(context)
+        resumeScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            viewModel.refreshSystemStatus()
+            if (systemPermissionHelper.isNotificationAccessGranted()) {
+                com.musictracker.app.tracking.MusicNotificationListenerService.ensureConnectedOrSync(context)
+            }
         }
     }
 
@@ -353,7 +356,7 @@ fun SettingsScreenContent(
             item(key = "settings_weekly_digest_permission_banner") {
                 LiquidGlassBanner(
                     title = "Notifications Disabled",
-                    subtitle = "Enable notifications for Collecto in system settings to receive your Sunday Weekly Digest.",
+                    subtitle = "Enable notifications for Collecto in system settings to receive Disconnect Alerts and your Sunday Weekly Digest.",
                     onDismiss = onDismissWeeklyDigestPermissionBanner,
                     dismissContentDescription = "Dismiss notification permission banner",
                     modifier = Modifier.testTag("settings_weekly_digest_permission_banner")
@@ -1102,7 +1105,7 @@ private fun SettingsVersionFooter() {
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = "Collecto 6.0.0",
+            text = "Collecto 6.1.0",
             style = MaterialTheme.typography.labelSmall,
             color = colors.labelTertiary
         )

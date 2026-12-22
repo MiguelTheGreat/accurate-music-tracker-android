@@ -90,31 +90,15 @@ fun LiquidGlassSwitch(
         !accessibility.reduceTransparency
 
     val targetFraction = if (isDragging) dragFraction else if (checked) 1f else 0f
-    val animatedFraction by animateFloatAsState(
+    val animatedFractionState = animateFloatAsState(
         targetValue = targetFraction,
         animationSpec = snapDetentSpring(feel),
         label = "switch_thumb_fraction"
     )
-
-    val travelStretch = abs(animatedFraction - targetFraction).coerceIn(0f, 1f)
-    val velocitySignal = (if (isDragging) dragVelocityNorm else travelStretch * 0.9f).coerceIn(0f, 1.2f)
-    val deform = calculateDropletDeformation(
-        velocityNormalized = velocitySignal,
-        baseScaleX = if (isLifted) 1.22f else 1f,
-        baseScaleY = if (isLifted) 1.10f else 1f,
-        maxStretch = 0.18f,
-        feel = feel
-    )
-
-    val thumbScaleX by animateFloatAsState(
-        targetValue = deform.scaleX,
+    val liftProgressState = animateFloatAsState(
+        targetValue = if (isLifted) 1f else 0f,
         animationSpec = dropletSpring(feel),
-        label = "switch_thumb_scale_x"
-    )
-    val thumbScaleY by animateFloatAsState(
-        targetValue = deform.scaleY,
-        animationSpec = dropletSpring(feel),
-        label = "switch_thumb_scale_y"
+        label = "switch_thumb_lift"
     )
 
     val trackColor by animateColorAsState(
@@ -239,11 +223,23 @@ fun LiquidGlassSwitch(
 
         Box(
             modifier = Modifier
-                .offset { IntOffset(x = (animatedFraction * travelPx).roundToInt(), y = 0) }
+                .offset { IntOffset(x = (animatedFractionState.value * travelPx).roundToInt(), y = 0) }
                 .size(26.dp)
                 .graphicsLayer {
-                    scaleX = thumbScaleX
-                    scaleY = thumbScaleY
+                    val fraction = animatedFractionState.value
+                    val travelStretch = abs(fraction - targetFraction).coerceIn(0f, 1f)
+                    val velocitySignal = (if (isDragging) dragVelocityNorm else travelStretch * 0.9f)
+                        .coerceIn(0f, 1.2f)
+                    val lift = liftProgressState.value
+                    val deform = calculateDropletDeformation(
+                        velocityNormalized = velocitySignal,
+                        baseScaleX = 1f + 0.22f * lift,
+                        baseScaleY = 1f + 0.10f * lift,
+                        maxStretch = 0.18f,
+                        feel = feel
+                    )
+                    scaleX = deform.scaleX
+                    scaleY = deform.scaleY
                 }
                 .then(thumbShadowModifier)
                 .clip(CircleShape)

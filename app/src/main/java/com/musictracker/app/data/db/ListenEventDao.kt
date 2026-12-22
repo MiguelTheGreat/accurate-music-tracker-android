@@ -388,13 +388,14 @@ interface ListenEventDao {
         WHERE TRIM(t.album) != ''
         GROUP BY
             LOWER(TRIM(t.album)),
-            COALESCE(
-                NULLIF(LOWER(TRIM(t.album_artist)), ''),
-                CASE WHEN INSTR(t.dedup_key, '::') > 1
-                    THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
-                    ELSE LOWER(TRIM(t.normalized_artist))
-                END
-            )
+            CASE
+                WHEN NULLIF(LOWER(TRIM(t.album_artist)), '') IS NOT NULL
+                     AND LOWER(TRIM(t.album_artist)) != LOWER(TRIM(t.normalized_artist))
+                THEN LOWER(TRIM(t.album_artist))
+                WHEN INSTR(t.dedup_key, '::') > 1
+                THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
+                ELSE LOWER(TRIM(t.normalized_artist))
+            END
         ORDER BY totalListenedMs DESC, playCount DESC, album ASC
         LIMIT :limit
         """
@@ -426,13 +427,14 @@ interface ListenEventDao {
         WHERE TRIM(t.album) != ''
         GROUP BY
             LOWER(TRIM(t.album)),
-            COALESCE(
-                NULLIF(LOWER(TRIM(t.album_artist)), ''),
-                CASE WHEN INSTR(t.dedup_key, '::') > 1
-                    THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
-                    ELSE LOWER(TRIM(t.normalized_artist))
-                END
-            )
+            CASE
+                WHEN NULLIF(LOWER(TRIM(t.album_artist)), '') IS NOT NULL
+                     AND LOWER(TRIM(t.album_artist)) != LOWER(TRIM(t.normalized_artist))
+                THEN LOWER(TRIM(t.album_artist))
+                WHEN INSTR(t.dedup_key, '::') > 1
+                THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
+                ELSE LOWER(TRIM(t.normalized_artist))
+            END
         ORDER BY totalListenedMs DESC, playCount DESC, album ASC
         LIMIT :limit
         """
@@ -539,13 +541,14 @@ interface ListenEventDao {
         WHERE TRIM(t.album) != ''
         GROUP BY
             LOWER(TRIM(t.album)),
-            COALESCE(
-                NULLIF(LOWER(TRIM(t.album_artist)), ''),
-                CASE WHEN INSTR(t.dedup_key, '::') > 1
-                    THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
-                    ELSE LOWER(TRIM(t.normalized_artist))
-                END
-            )
+            CASE
+                WHEN NULLIF(LOWER(TRIM(t.album_artist)), '') IS NOT NULL
+                     AND LOWER(TRIM(t.album_artist)) != LOWER(TRIM(t.normalized_artist))
+                THEN LOWER(TRIM(t.album_artist))
+                WHEN INSTR(t.dedup_key, '::') > 1
+                THEN LOWER(TRIM(SUBSTR(t.dedup_key, 1, INSTR(t.dedup_key, '::') - 1)))
+                ELSE LOWER(TRIM(t.normalized_artist))
+            END
         ORDER BY lastPlayedEpochMs DESC, totalListenedMs DESC, album ASC
         LIMIT :limit
         """

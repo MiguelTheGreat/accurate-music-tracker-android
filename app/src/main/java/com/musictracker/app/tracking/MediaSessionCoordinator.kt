@@ -251,18 +251,40 @@ class MediaSessionCoordinator(
     private val stateLock = Any()
     private val persistenceMutex = Mutex()
     private val artworkCaptureLock = Any()
+    private val artworkCaptureMutex = Mutex()
     private val inFlightArtworkCaptures = ConcurrentHashMap.newKeySet<String>()
+    private val pendingArtworkCaptures = ConcurrentHashMap<String, PendingArtworkCapture>()
+
+    private data class PendingArtworkCapture(
+        val bitmap: android.graphics.Bitmap,
+        val albumLower: String,
+        val artistLower: String
+    )
 
     private data class CapturedBitmapRecord(
         val dedupKey: String,
         val albumLower: String,
+        val artistLower: String,
         val fingerprint: Long
     )
 
-    @Volatile
-    private var lastPlaceholderBitmapFingerprint: Long? = null
+    private val recentPlaceholderFingerprints = ArrayDeque<Long>()
+
     @Volatile
     private var lastCapturedTrackBitmap: CapturedBitmapRecord? = null
+
+    private fun recordPlaceholderFingerprint(fp: Long) {
+        synchronized(artworkCaptureLock) {
+            recentPlaceholderFingerprints.remove(fp)
+            recentPlaceholderFingerprints.addLast(fp)
+            while (recentPlaceholderFingerprints.size > MAX_RECENT_PLACEHOLDER_FINGERPRINTS) {
+                recentPlaceholderFingerprints.removeFirst()
+            }
+        }
+    }
+
+    private fun isRecentPlaceholderFingerprint(fp: Long): Boolean =
+        synchronized(artworkCaptureLock) { fp in recentPlaceholderFingerprints }
 
     private val _isListenerConnected = MutableStateFlow(false)
     val isListenerConnected: StateFlow<Boolean> = _isListenerConnected.asStateFlow()
@@ -353,9 +375,12 @@ class MediaSessionCoordinator(
         // Spotify emits the next real song before swapping out the DJ orb bitmap, we reject it.
         if (snapshot.title.isBlank() || AdAndPlaceholderFilter.isAdOrPlaceholder(snapshot)) {
             scope.launch(ioDispatcher) {
-                val fp = repo.computeVisualFingerprint(bitmap)
-                if (fp != null) {
-                    lastPlaceholderBitmapFingerprint = fp
+                artworkCaptureMutex.withLock {
+                    if (bitmap.isRecycled) return@withLock
+                    val fp = repo.computeVisualFingerprint(bitmap)
+                    if (fp != null) {
+                        recordPlaceholderFingerprint(fp)
+                    }
                 }
             }
             return
@@ -363,49 +388,38 @@ class MediaSessionCoordinator(
 
         val dedupKey = metadataNormalizer.normalize(snapshot.title, snapshot.artist).dedupKey
         if (dedupKey.isBlank()) return
-        if (!inFlightArtworkCaptures.add(dedupKey)) return
 
         val albumLower = snapshot.album.trim().lowercase(java.util.Locale.ROOT)
+        val artistLower = snapshot.artist.trim().lowercase(java.util.Locale.ROOT)
+        // Coalesce latest bitmap so late real-cover upgrades arriving while an earlier capture is
+        // in flight are never silently dropped.
+        pendingArtworkCaptures[dedupKey] = PendingArtworkCapture(
+            bitmap = bitmap,
+            albumLower = albumLower,
+            artistLower = artistLower
+        )
+        if (!inFlightArtworkCaptures.add(dedupKey)) return
+        launchTrackArtworkDrain(repo = repo, dedupKey = dedupKey)
+    }
+
+    private fun launchTrackArtworkDrain(
+        repo: ArtworkRepository,
+        dedupKey: String
+    ) {
         scope.launch(ioDispatcher) {
             try {
-                val fingerprint = repo.computeVisualFingerprint(bitmap)
-                if (fingerprint != null) {
-                    // 1. Reject stale ad / Spotify DJ orb bitmap carried over into a new song.
-                    if (fingerprint == lastPlaceholderBitmapFingerprint) {
-                        return@launch
-                    }
-                    val prev = synchronized(artworkCaptureLock) { lastCapturedTrackBitmap }
-                    if (prev != null) {
-                        // 2. Reject stale previous-song bitmap when transitioning to a different album.
-                        val isDifferentTrack = prev.dedupKey != dedupKey
-                        val isDifferentAlbum = albumLower.isNotEmpty() &&
-                            prev.albumLower.isNotEmpty() &&
-                            prev.albumLower != albumLower
-                        if (isDifferentTrack && isDifferentAlbum && fingerprint == prev.fingerprint) {
-                            return@launch
-                        }
-                        // 3. Same active track delivering a late, updated real cover bitmap -> allow overwrite!
-                        val isLateCoverUpgrade = !isDifferentTrack && fingerprint != prev.fingerprint
-                        if (!isLateCoverUpgrade && repo.getCachedTrackArtworkFile(dedupKey) != null) {
-                            synchronized(artworkCaptureLock) {
-                                lastCapturedTrackBitmap = CapturedBitmapRecord(dedupKey, albumLower, fingerprint)
-                            }
-                            return@launch
-                        }
-                    } else if (repo.getCachedTrackArtworkFile(dedupKey) != null) {
-                        synchronized(artworkCaptureLock) {
-                            lastCapturedTrackBitmap = CapturedBitmapRecord(dedupKey, albumLower, fingerprint)
-                        }
-                        return@launch
-                    }
-                } else if (repo.getCachedTrackArtworkFile(dedupKey) != null) {
-                    return@launch
-                }
-
-                val saved = repo.saveTrackArtworkBitmap(dedupKey, bitmap, putInMemoryCache = false)
-                if (saved != null && fingerprint != null) {
-                    synchronized(artworkCaptureLock) {
-                        lastCapturedTrackBitmap = CapturedBitmapRecord(dedupKey, albumLower, fingerprint)
+                while (true) {
+                    val pending = pendingArtworkCaptures.remove(dedupKey) ?: break
+                    if (pending.bitmap.isRecycled) continue
+                    artworkCaptureMutex.withLock {
+                        if (pending.bitmap.isRecycled) return@withLock
+                        processTrackArtworkCaptureLocked(
+                            repo = repo,
+                            dedupKey = dedupKey,
+                            bitmap = pending.bitmap,
+                            albumLower = pending.albumLower,
+                            artistLower = pending.artistLower
+                        )
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -416,6 +430,65 @@ class MediaSessionCoordinator(
                 }
             } finally {
                 inFlightArtworkCaptures.remove(dedupKey)
+                val late = pendingArtworkCaptures.remove(dedupKey)
+                if (late != null && !late.bitmap.isRecycled) {
+                    pendingArtworkCaptures[dedupKey] = late
+                    if (inFlightArtworkCaptures.add(dedupKey)) {
+                        launchTrackArtworkDrain(repo = repo, dedupKey = dedupKey)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun processTrackArtworkCaptureLocked(
+        repo: ArtworkRepository,
+        dedupKey: String,
+        bitmap: android.graphics.Bitmap,
+        albumLower: String,
+        artistLower: String
+    ) {
+        val fingerprint = repo.computeVisualFingerprint(bitmap)
+        if (fingerprint != null) {
+            // 1. Reject stale ad / Spotify DJ orb bitmap carried over into a new song.
+            if (isRecentPlaceholderFingerprint(fingerprint)) {
+                return
+            }
+            val prev = synchronized(artworkCaptureLock) { lastCapturedTrackBitmap }
+            if (prev != null) {
+                // 2. Reject stale previous-song bitmap when transitioning to a different album
+                //    (or a blank-album track by a different artist).
+                val isDifferentTrack = prev.dedupKey != dedupKey
+                val isDifferentAlbum = albumLower.isNotEmpty() &&
+                    prev.albumLower.isNotEmpty() &&
+                    prev.albumLower != albumLower
+                val isBlankAlbumDifferentArtist = (albumLower.isEmpty() || prev.albumLower.isEmpty()) &&
+                    prev.artistLower != artistLower
+                if (isDifferentTrack && (isDifferentAlbum || isBlankAlbumDifferentArtist) && fingerprint == prev.fingerprint) {
+                    return
+                }
+                // 3. Same active track delivering a late, updated real cover bitmap -> allow overwrite!
+                val isLateCoverUpgrade = !isDifferentTrack && fingerprint != prev.fingerprint
+                if (!isLateCoverUpgrade && repo.getCachedTrackArtworkFile(dedupKey) != null) {
+                    synchronized(artworkCaptureLock) {
+                        lastCapturedTrackBitmap = CapturedBitmapRecord(dedupKey, albumLower, artistLower, fingerprint)
+                    }
+                    return
+                }
+            } else if (repo.getCachedTrackArtworkFile(dedupKey) != null) {
+                synchronized(artworkCaptureLock) {
+                    lastCapturedTrackBitmap = CapturedBitmapRecord(dedupKey, albumLower, artistLower, fingerprint)
+                }
+                return
+            }
+        } else if (repo.getCachedTrackArtworkFile(dedupKey) != null) {
+            return
+        }
+
+        val saved = repo.saveTrackArtworkBitmap(dedupKey, bitmap, putInMemoryCache = false)
+        if (saved != null && fingerprint != null) {
+            synchronized(artworkCaptureLock) {
+                lastCapturedTrackBitmap = CapturedBitmapRecord(dedupKey, albumLower, artistLower, fingerprint)
             }
         }
     }
@@ -1103,5 +1176,6 @@ class MediaSessionCoordinator(
         const val MIN_LIVENESS_CHECK_INTERVAL_MS = 15_000L
         const val PAUSED_WIDGET_STALENESS_MS = 2L * 3_600_000L
         private const val LIVENESS_TRACK_END_BUFFER_MS = 5_000L
+        private const val MAX_RECENT_PLACEHOLDER_FINGERPRINTS = 8
     }
 }

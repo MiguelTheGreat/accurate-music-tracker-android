@@ -95,6 +95,9 @@ class LiquidOverlayPortalState {
     /** 0f = normal floating Navbar, 1f = fully expanded Navbar-origin water modal. */
     val navbarMorphProgress = mutableFloatStateOf(0f)
 
+    /** Per-modal navbar morph progress so stacked NAVBAR modals don't clobber each other. */
+    private val navbarMorphProgressById = HashMap<Any, Float>()
+
     /** Per-source-key morph state supporting stacked modals without clobbering. */
     val cardMorphStateByKey = mutableStateMapOf<String, LiquidSourceHandoffState>()
 
@@ -103,6 +106,22 @@ class LiquidOverlayPortalState {
     val isAnimatingMorph: Boolean get() = activeMorphAnimationCount > 0
 
     private var nextId = 1L
+
+    fun setNavbarMorphProgress(ownerKey: Any, progress: Float) {
+        val clamped = progress.coerceIn(0f, 1f)
+        if (clamped <= 0.0005f) {
+            navbarMorphProgressById.remove(ownerKey)
+        } else {
+            navbarMorphProgressById[ownerKey] = clamped
+        }
+        navbarMorphProgress.floatValue = navbarMorphProgressById.values.maxOrNull() ?: 0f
+    }
+
+    fun clearNavbarMorphProgress(ownerKey: Any) {
+        if (navbarMorphProgressById.remove(ownerKey) != null) {
+            navbarMorphProgress.floatValue = navbarMorphProgressById.values.maxOrNull() ?: 0f
+        }
+    }
 
     fun setCardMorphProgress(key: String, progress: Float, isClosing: Boolean = false) {
         val clamped = progress.coerceIn(0f, 1f)

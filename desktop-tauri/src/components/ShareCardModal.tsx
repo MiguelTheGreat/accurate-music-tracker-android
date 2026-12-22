@@ -230,7 +230,7 @@ export const ShareCardModal: React.FC<ShareCardModalProps> = ({
       // Footer
       ctx.fillStyle = inkSecondary;
       ctx.font = '500 20px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText("Generated locally by Collecto PC v5.5", pad, height - pad);
+      ctx.fillText("Generated locally by Collecto PC v6.1", pad, height - pad);
     };
 
     const artSrc = normalizeArtworkSrc(spotlight?.artworkBase64);

@@ -89,6 +89,8 @@ class ArtworkRepository(
             saved
         }
 
+    private val onlineFetchSemaphore = Semaphore(permits = 4)
+
     suspend fun resolveAlbumArtwork(
         dedupKey: String,
         artist: String,
@@ -97,8 +99,9 @@ class ArtworkRepository(
     ): File? {
         if (dedupKey.isBlank() || album.isBlank()) return null
 
-        // 1. Offline-first: return local WebP cache immediately if present.
-        cacheManager.getTrackFile(dedupKey)?.let { return it }
+        // 1. Offline-first: return local WebP cache immediately if present (strictly on ioDispatcher).
+        val cached = withContext(ioDispatcher) { cacheManager.getTrackFile(dedupKey) }
+        if (cached != null) return cached
 
         val cacheKey = ArtworkCacheManager.trackCacheKey(dedupKey)
         return cacheManager.getOrFetch(cacheKey) {
@@ -115,17 +118,27 @@ class ArtworkRepository(
                 }
 
                 // 3. Reuse an already-cached track cover from any track on this album (zero network call).
+                //    Never cross-contaminate same-title albums across unrelated artists.
                 val albumLower = album.trim().lowercase(Locale.ROOT)
                 val targetArtistCanonical = canonicalMatchText(artist)
                 val localAlbumTracks = runCatching { trackDao?.findByAlbumLower(albumLower).orEmpty() }
                     .getOrDefault(emptyList())
                 val matchingTrack = localAlbumTracks.firstOrNull { track ->
+                    val trackAlbumArtist = canonicalMatchText(track.albumArtist.orEmpty())
+                    val trackArtist = canonicalMatchText(track.normalizedArtist)
                     val artistMatches = targetArtistCanonical.isEmpty() ||
-                        canonicalMatchText(track.albumArtist.orEmpty()) == targetArtistCanonical ||
-                        canonicalMatchText(track.normalizedArtist) == targetArtistCanonical ||
-                        canonicalMatchText(track.normalizedArtist).contains(targetArtistCanonical)
+                        (trackAlbumArtist.isNotEmpty() && (
+                            trackAlbumArtist == targetArtistCanonical ||
+                                trackAlbumArtist.contains(targetArtistCanonical) ||
+                                targetArtistCanonical.contains(trackAlbumArtist)
+                            )) ||
+                        (trackArtist.isNotEmpty() && (
+                            trackArtist == targetArtistCanonical ||
+                                trackArtist.contains(targetArtistCanonical) ||
+                                targetArtistCanonical.contains(trackArtist)
+                            ))
                     artistMatches && cacheManager.getTrackFile(track.dedupKey) != null
-                } ?: localAlbumTracks.firstOrNull { cacheManager.getTrackFile(it.dedupKey) != null }
+                }
 
                 if (matchingTrack != null) {
                     val existingTrackFile = cacheManager.getTrackFile(matchingTrack.dedupKey)
@@ -142,11 +155,13 @@ class ArtworkRepository(
                     return@withContext null
                 }
 
-                val coverUrl = onlineFetcher.fetchAlbumCoverUrl(
-                    artist = artist,
-                    album = album
-                )
-                val fetchedBytes = coverUrl?.let { onlineFetcher.downloadImageBytes(it) }
+                val fetchedBytes = onlineFetchSemaphore.withPermit {
+                    val coverUrl = onlineFetcher.fetchAlbumCoverUrl(
+                        artist = artist,
+                        album = album
+                    )
+                    coverUrl?.let { onlineFetcher.downloadImageBytes(it) }
+                }
                 if (fetchedBytes != null) {
                     val saved = cacheManager.saveTrackBytes(dedupKey, fetchedBytes)
                     if (saved != null) {
@@ -170,8 +185,9 @@ class ArtworkRepository(
     ): File? {
         if (dedupKey.isBlank()) return null
 
-        // 1. Offline-first: return local WebP cache immediately if present.
-        cacheManager.getTrackFile(dedupKey)?.let { return it }
+        // 1. Offline-first: return local WebP cache immediately if present (strictly on ioDispatcher).
+        val cached = withContext(ioDispatcher) { cacheManager.getTrackFile(dedupKey) }
+        if (cached != null) return cached
 
         val cacheKey = ArtworkCacheManager.trackCacheKey(dedupKey)
         return cacheManager.getOrFetch(cacheKey) {
@@ -195,18 +211,21 @@ class ArtworkRepository(
                 val resolvedAlbum = album.ifBlank {
                     trackDao?.findByDedupKey(dedupKey)?.album.orEmpty()
                 }
-                val metadata = onlineFetcher.fetchTrackMetadata(
-                    artist = artist,
-                    title = title,
-                    album = resolvedAlbum
-                )
+                val (metadata, fetchedBytes) = onlineFetchSemaphore.withPermit {
+                    val fetchedMeta = onlineFetcher.fetchTrackMetadata(
+                        artist = artist,
+                        title = title,
+                        album = resolvedAlbum
+                    )
+                    val bytes = fetchedMeta?.coverUrl?.let { onlineFetcher.downloadImageBytes(it) }
+                    fetchedMeta to bytes
+                }
                 if (metadata != null) {
                     persistOnlineMetadata(
                         dedupKey = dedupKey,
                         artist = artist,
                         metadata = metadata
                     )
-                    val fetchedBytes = metadata.coverUrl?.let { onlineFetcher.downloadImageBytes(it) }
                     if (fetchedBytes != null) {
                         val saved = cacheManager.saveTrackBytes(dedupKey, fetchedBytes)
                         if (saved != null) {
@@ -248,11 +267,13 @@ class ArtworkRepository(
             }
 
             val resolvedAlbum = album.ifBlank { existing?.album.orEmpty() }
-            val metadata = onlineFetcher.fetchTrackMetadata(
-                artist = artist,
-                title = title,
-                album = resolvedAlbum
-            )
+            val metadata = onlineFetchSemaphore.withPermit {
+                onlineFetcher.fetchTrackMetadata(
+                    artist = artist,
+                    title = title,
+                    album = resolvedAlbum
+                )
+            }
             val hasAnyMetadata = metadata != null && (
                 !metadata.genre.isNullOrBlank() ||
                     (metadata.albumTrackCount ?: 0) > 0 ||
@@ -558,11 +579,14 @@ class ArtworkRepository(
         fallbackTrackDedupKey: String? = null
     ): File? {
         if (artistKey.isBlank()) {
-            return fallbackTrackDedupKey?.let { cacheManager.getTrackFile(it) }
+            return withContext(ioDispatcher) {
+                fallbackTrackDedupKey?.let { cacheManager.getTrackFile(it) }
+            }
         }
 
-        // 1. Offline-first: return local WebP artist portrait immediately if present.
-        cacheManager.getArtistFile(artistKey)?.let { return it }
+        // 1. Offline-first: return local WebP artist portrait immediately if present (strictly on ioDispatcher).
+        val cached = withContext(ioDispatcher) { cacheManager.getArtistFile(artistKey) }
+        if (cached != null) return cached
 
         val cacheKey = ArtworkCacheManager.artistCacheKey(artistKey)
         val fetched = cacheManager.getOrFetch(cacheKey) {
@@ -574,7 +598,9 @@ class ArtworkRepository(
                     return@withContext null
                 }
 
-                val fetchedBytes = onlineFetcher.fetchArtistPhotoBytes(artistName)
+                val fetchedBytes = onlineFetchSemaphore.withPermit {
+                    onlineFetcher.fetchArtistPhotoBytes(artistName)
+                }
                 if (fetchedBytes != null) {
                     val saved = cacheManager.saveArtistBytes(artistKey, fetchedBytes)
                     if (saved != null) {
@@ -593,9 +619,11 @@ class ArtworkRepository(
         }
 
         // 3. Fallback to cached track album art for this artist if available.
-        return fallbackTrackDedupKey
-            ?.takeIf { it.isNotBlank() }
-            ?.let { cacheManager.getTrackFile(it) }
+        return withContext(ioDispatcher) {
+            fallbackTrackDedupKey
+                ?.takeIf { it.isNotBlank() }
+                ?.let { cacheManager.getTrackFile(it) }
+        }
     }
 
     private suspend fun persistOnlineMetadata(

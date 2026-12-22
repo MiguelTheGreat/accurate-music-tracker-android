@@ -21,6 +21,7 @@ import com.musictracker.app.ui.common.computePreviousPeriodWindow
 import com.musictracker.app.ui.common.computeTimeframeSinceEpochMs
 import com.musictracker.app.ui.common.startOfTodayEpochMs
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -29,9 +30,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -43,8 +44,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.ZoneId
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StatsViewModel(
@@ -200,13 +201,21 @@ class StatsViewModel(
             .mapNotNull { stat ->
                 val key = ListeningInsightsCalculator.albumKey(stat.artist, stat.album)
                 val record = completedRecords[key] ?: return@mapNotNull null
-                com.musictracker.app.ui.screens.home.RecentAlbumItem(
+                key to com.musictracker.app.ui.screens.home.RecentAlbumItem(
                     stat = stat,
                     completedInOrder = true,
                     artworkFile = null,
                     completedAtEpochMs = record.firstCompletedAtEpochMs,
                     completionCount = record.completionCount,
                     catalogNumber = record.catalogNumber
+                )
+            }
+            .groupBy({ it.first }, { it.second })
+            .values
+            .map { entries ->
+                entries.maxWith(
+                    compareBy<com.musictracker.app.ui.screens.home.RecentAlbumItem> { it.stat.lastPlayedEpochMs }
+                        .thenBy { it.stat.totalListenedMs }
                 )
             }
             .sortedByDescending { it.completedAtEpochMs ?: it.stat.lastPlayedEpochMs }
@@ -225,7 +234,8 @@ class StatsViewModel(
 
     private fun buildTimeframePeriodFlow(
         timeframe: StatsTimeframe,
-        anchor: TimeAnchor
+        anchor: TimeAnchor,
+        scope: CoroutineScope
     ): SharedFlow<TimeframePeriodData> {
         val window = TimeframeWindow(
             timeframe = timeframe,
@@ -298,32 +308,33 @@ class StatsViewModel(
         }
             .flowOn(ioDispatcher)
             .shareIn(
-                scope = viewModelScope,
+                scope = scope,
                 started = SharingStarted.Lazily,
                 replay = 1
             )
     }
 
     private val activePeriodFlow: Flow<TimeframePeriodData> = timeAnchorFlow.flatMapLatest { anchor ->
-        val cache = ConcurrentHashMap<StatsTimeframe, SharedFlow<TimeframePeriodData>>()
-        fun getOrCreate(tf: StatsTimeframe): SharedFlow<TimeframePeriodData> =
-            cache.computeIfAbsent(tf) { buildTimeframePeriodFlow(it, anchor) }
+        channelFlow {
+            val anchorScope = this
+            val cache = ConcurrentHashMap<StatsTimeframe, SharedFlow<TimeframePeriodData>>()
+            fun getOrCreate(tf: StatsTimeframe): SharedFlow<TimeframePeriodData> =
+                cache.computeIfAbsent(tf) { buildTimeframePeriodFlow(it, anchor, anchorScope) }
 
-        if (prewarmDelayMs >= 0L && prewarmDelayMs < Long.MAX_VALUE) {
-            viewModelScope.launch(ioDispatcher) {
-                delay(prewarmDelayMs)
-                if (timeAnchorFlow.value != anchor) return@launch
-                for (tf in StatsTimeframe.entries) {
-                    if (timeAnchorFlow.value != anchor) return@launch
-                    if (tf != selectedTimeframeFlow.value) {
-                        runCatching { getOrCreate(tf).first() }
+            if (prewarmDelayMs >= 0L && prewarmDelayMs < Long.MAX_VALUE) {
+                anchorScope.launch(ioDispatcher) {
+                    delay(prewarmDelayMs)
+                    for (tf in StatsTimeframe.entries) {
+                        if (tf != selectedTimeframeFlow.value) {
+                            runCatching { getOrCreate(tf).first() }
+                        }
                     }
                 }
             }
-        }
 
-        selectedTimeframeFlow.flatMapLatest { tf ->
-            getOrCreate(tf)
+            selectedTimeframeFlow.flatMapLatest { tf ->
+                getOrCreate(tf)
+            }.collect { send(it) }
         }
     }
 
@@ -531,7 +542,7 @@ class StatsViewModel(
         for (track in combinedTracks) {
             val dedupKey = MusicMetadataNormalizer.buildDedupKey(track.artist, track.title)
             if (repo.getCachedTrackArtworkFile(dedupKey) == null) {
-                viewModelScope.launch {
+                viewModelScope.launch(ioDispatcher) {
                     repo.resolveTrackArtwork(
                         dedupKey = dedupKey,
                         artist = track.artist,
@@ -542,7 +553,7 @@ class StatsViewModel(
                 }
             }
             if (attemptedEnrichKeys.add(dedupKey)) {
-                viewModelScope.launch {
+                viewModelScope.launch(ioDispatcher) {
                     repo.enrichTrackMetadataIfMissing(
                         dedupKey = dedupKey,
                         artist = track.artist,
@@ -556,7 +567,7 @@ class StatsViewModel(
             val artistKey = normalizeArtistKey(artist.artist)
             if (repo.getCachedArtistArtworkFile(artistKey) == null) {
                 val fallbackDedupKey = findFallbackTrackDedupKey(artist.artist, combinedTracks)
-                viewModelScope.launch {
+                viewModelScope.launch(ioDispatcher) {
                     repo.resolveArtistArtwork(
                         artistKey = artistKey,
                         artistName = artist.artist,
@@ -569,7 +580,7 @@ class StatsViewModel(
         for (album in topAlbums) {
             val albumKey = MusicMetadataNormalizer.buildDedupKey(album.artist, album.album)
             if (repo.getCachedTrackArtworkFile(albumKey) == null) {
-                viewModelScope.launch {
+                viewModelScope.launch(ioDispatcher) {
                     repo.resolveAlbumArtwork(
                         dedupKey = albumKey,
                         artist = album.artist,
@@ -584,7 +595,7 @@ class StatsViewModel(
                 insightAlbumKey !in completedAlbumKeys &&
                 attemptedTracklistKeys.add(insightAlbumKey)
             ) {
-                viewModelScope.launch {
+                viewModelScope.launch(ioDispatcher) {
                     repo.syncAlbumTracklist(
                         artist = album.artist,
                         album = album.album,
@@ -636,7 +647,7 @@ class StatsViewModel(
     }
 
     private fun normalizeArtistKey(artistName: String): String =
-        artistName.trim().lowercase(Locale.ROOT)
+        MusicMetadataNormalizer.buildDedupKey(artistName, "").substringBefore("::")
 
     fun selectTimeframe(timeframe: StatsTimeframe) {
         selectedTimeframeFlow.value = timeframe
@@ -659,7 +670,7 @@ class StatsViewModel(
         val now = clock.currentTimeMillis()
         val prev = timeAnchorFlow.value
         val newDayStart = startOfTodayEpochMs(now, zoneId)
-        if (newDayStart != prev.dayStartEpochMs || (now - prev.nowEpochMs) >= REFRESH_ANCHOR_MIN_INTERVAL_MS) {
+        if (newDayStart != prev.dayStartEpochMs || abs(now - prev.nowEpochMs) >= REFRESH_ANCHOR_MIN_INTERVAL_MS) {
             timeAnchorFlow.value = TimeAnchor(
                 dayStartEpochMs = newDayStart,
                 nowEpochMs = now

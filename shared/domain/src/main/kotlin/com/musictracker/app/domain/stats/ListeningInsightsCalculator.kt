@@ -30,7 +30,7 @@ object ListeningInsightsCalculator {
     private const val ROLLING_WEEK_DAYS_SPAN: Long = 6L // inclusive 7-day window [d, d + 6]
 
     private val COMBINING_MARKS_REGEX = Regex("\\p{Mn}+")
-    private val NON_ALNUM_REGEX = Regex("[^a-z0-9]+")
+    private val NON_ALNUM_REGEX = Regex("[^\\p{L}\\p{N}]+")
 
     /**
      * Precomputed all-time insights that do not depend on the selected stats timeframe
@@ -57,10 +57,12 @@ object ListeningInsightsCalculator {
             nowEpochMs = nowEpochMs,
             zoneId = zoneId
         )
+        val completedAlbumRecords = findCompletedAlbumRecords(allEvents)
         val milestones = computeMilestones(
             events = allEvents,
             streak = streak,
-            zoneId = zoneId
+            zoneId = zoneId,
+            precomputedCompletedAlbumsCount = completedAlbumRecords.size.toLong()
         )
         val sparkline = ListeningDnaCalculator.computeRecentSparkline(
             allEvents = allEvents,
@@ -80,7 +82,6 @@ object ListeningInsightsCalculator {
                 earliestByTrack[e.trackId] = e.startedAtEpoch
             }
         }
-        val completedAlbumRecords = findCompletedAlbumRecords(allEvents)
         return AllTimeInsightsCache(
             streak = streak,
             milestones = milestones,
@@ -229,11 +230,13 @@ object ListeningInsightsCalculator {
      * Canonical lowercase key identifying an album by its artist key and album title.
      */
     fun albumKey(artistKey: String, album: String): String {
-        val canonicalArtist = java.text.Normalizer.normalize(artistKey.trim(), java.text.Normalizer.Form.NFD)
+        val lowerArtist = java.text.Normalizer.normalize(artistKey.trim(), java.text.Normalizer.Form.NFD)
             .replace(COMBINING_MARKS_REGEX, "")
             .lowercase(java.util.Locale.ROOT)
+        val canonicalArtist = lowerArtist
             .replace(NON_ALNUM_REGEX, " ")
             .trim()
+            .ifEmpty { lowerArtist.trim() }
         val canonicalAlbum = album.trim().lowercase(java.util.Locale.ROOT)
         return "$canonicalArtist::$canonicalAlbum"
     }
@@ -351,13 +354,14 @@ object ListeningInsightsCalculator {
     fun computeMilestones(
         events: List<ListenEventInsightSample>,
         streak: ListeningStreak,
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        precomputedCompletedAlbumsCount: Long? = null
     ): List<CollectorMilestone> {
         val totalPlays = events.size.toLong()
         val uniqueTrackCount = events.asSequence().map { it.trackId }.toHashSet().size.toLong()
         val maxArtistPlays = events
             .asSequence()
-            .map { it.artistKey.trim().lowercase() }
+            .map { it.artistKey.trim().lowercase(java.util.Locale.ROOT) }
             .filter { it.isNotEmpty() && it != "unknown artist" }
             .groupingBy { it }
             .eachCount()
@@ -368,10 +372,11 @@ object ListeningInsightsCalculator {
         val max7DayListenedMs = computeMaxRolling7DayListenedMs(events, zoneId)
         val bestStreakDays = maxOf(streak.currentStreakDays, streak.longestStreakDays).toLong()
 
-        val completedAlbumsCount = findCompletedAlbumsInOrder(events).size.toLong()
+        val completedAlbumsCount = precomputedCompletedAlbumsCount
+            ?: findCompletedAlbumsInOrder(events).size.toLong()
         val distinctGenreCount = events
             .asSequence()
-            .mapNotNull { it.genre?.trim()?.lowercase() }
+            .mapNotNull { it.genre?.trim()?.lowercase(java.util.Locale.ROOT) }
             .filter { it.isNotEmpty() }
             .toHashSet()
             .size

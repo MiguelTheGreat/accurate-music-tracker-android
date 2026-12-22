@@ -431,6 +431,61 @@ class ArtworkRepositoryTest {
         }
     }
 
+    @Test
+    fun resolveAlbumArtwork_doesNotCrossContaminateSameTitleAlbumAcrossDifferentArtists() = runTest {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.musictracker.app.data.db.MusicTrackerDatabase::class.java
+        ).allowMainThreadQueries().build()
+
+        try {
+            val artistATrackKey = "queen::bohemian rhapsody"
+            db.trackDao().insertIgnore(
+                com.musictracker.app.data.db.TrackEntity(
+                    dedupKey = artistATrackKey,
+                    normalizedTitle = "Bohemian Rhapsody",
+                    normalizedArtist = "Queen",
+                    album = "Greatest Hits",
+                    albumArtist = "Queen",
+                    rawTitle = "Bohemian Rhapsody",
+                    rawArtist = "Queen"
+                )
+            )
+            // Cache Artist A's track artwork locally
+            cacheManager.saveTrackBytes(artistATrackKey, createSamplePngBytes(Color.RED))
+
+            onlineEnabled.value = false
+            val repoWithDb = ArtworkRepository(
+                cacheManager = cacheManager,
+                onlineFetcher = OnlineArtworkFetcher(fakeHttpClient),
+                onlineArtworkEnabledFlow = onlineEnabled,
+                contentResolver = null,
+                ioDispatcher = Dispatchers.Unconfined,
+                trackDao = db.trackDao(),
+                artistMetadataDao = db.artistMetadataDao(),
+                nowMsProvider = { currentTimeMs }
+            )
+
+            // Artist B shares the album title "Greatest Hits" -> must NOT copy Queen's cover!
+            val artistBAlbumKey = "tupac::greatest hits"
+            val resolved = repoWithDb.resolveAlbumArtwork(
+                dedupKey = artistBAlbumKey,
+                artist = "2Pac",
+                album = "Greatest Hits",
+                rawArtworkUri = null
+            )
+
+            org.junit.Assert.assertNull(
+                "Cross-artist same-title album must not copy another artist's cached cover",
+                resolved
+            )
+            org.junit.Assert.assertNull(cacheManager.getTrackFile(artistBAlbumKey))
+        } finally {
+            db.close()
+        }
+    }
+
     private fun createSampleBitmap(color: Int): Bitmap {
         return Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply {
             eraseColor(color)

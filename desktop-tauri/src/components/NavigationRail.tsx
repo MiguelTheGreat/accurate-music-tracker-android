@@ -25,20 +25,27 @@ export const NAV_ITEMS: NavItem[] = [
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
+import { motion } from "motion/react";
+import type { MotionLevel } from "../api/tauri";
+import { dropletSpring } from "./motion/FluidMotionEngine";
+
 interface NavigationRailProps {
   activeTab: NavTab;
   onSelect: (tab: NavTab) => void;
+  motionLevel?: MotionLevel;
 }
 
-import { motion } from "motion/react";
-import { dropletSpring } from "./motion/FluidMotionEngine";
-
-export const NavigationRail: React.FC<NavigationRailProps> = ({ activeTab, onSelect }) => {
+export const NavigationRail: React.FC<NavigationRailProps> = ({
+  activeTab,
+  onSelect,
+  motionLevel = "EXPRESSIVE",
+}) => {
   const activeIndex = Math.max(
     0,
     NAV_ITEMS.findIndex((item) => item.id === activeTab)
   );
   const indicatorOffset = activeIndex * 66;
+  const springTransition = dropletSpring(motionLevel);
 
   return (
     <aside className="nav-rail" aria-label="Main navigation">
@@ -49,7 +56,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({ activeTab, onSel
           <motion.div
             className="nav-indicator"
             animate={{ y: indicatorOffset }}
-            transition={dropletSpring("EXPRESSIVE")}
+            transition={springTransition}
             aria-hidden="true"
           />
           {NAV_ITEMS.map((item) => {
@@ -59,8 +66,8 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({ activeTab, onSel
               <motion.button
                 key={item.id}
                 type="button"
-                whileTap={{ scale: 0.94 }}
-                transition={dropletSpring("EXPRESSIVE")}
+                whileTap={motionLevel === "REDUCED" ? undefined : { scale: 0.94 }}
+                transition={springTransition}
                 className={`nav-item ${isActive ? "active" : ""}`}
                 onClick={() => onSelect(item.id)}
                 aria-current={isActive ? "page" : undefined}

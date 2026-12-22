@@ -137,4 +137,99 @@ class StatsViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `refresh across 6-minute rollovers cancels old anchor flows and bounds active collectors`() = runTest {
+        val nowMs = Instant.parse("2025-03-15T12:00:00Z").toEpochMilli()
+        val baseRepo = FakeListeningRepository()
+        val activeCollectors = java.util.concurrent.atomic.AtomicInteger(0)
+
+        val trackingRepo = object : com.musictracker.app.data.repository.ListeningRepository by baseRepo {
+            override fun observeTopTracks(sinceEpochMs: Long, limit: Int) =
+                kotlinx.coroutines.flow.flow {
+                    activeCollectors.incrementAndGet()
+                    try {
+                        baseRepo.observeTopTracks(sinceEpochMs, limit).collect { emit(it) }
+                    } finally {
+                        activeCollectors.decrementAndGet()
+                    }
+                }
+        }
+
+        val clock = FakeTrackerClock(epochMs = nowMs)
+        val viewModel = StatsViewModel(
+            listeningRepository = trackingRepo,
+            clock = clock,
+            zoneId = ZoneOffset.UTC,
+            prewarmDelayMs = 10L,
+            ioDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)
+        )
+
+        viewModel.uiState.test {
+            expectMostRecentItem()
+            testScheduler.advanceTimeBy(50L)
+            testScheduler.runCurrent()
+            org.junit.Assert.assertTrue(
+                "Expected <= 4 active collectors initially, was ${activeCollectors.get()}",
+                activeCollectors.get() <= 4
+            )
+
+            repeat(3) {
+                clock.epochMs += 6L * 60_000L
+                viewModel.refresh()
+                testScheduler.advanceTimeBy(50L)
+                testScheduler.runCurrent()
+                org.junit.Assert.assertTrue(
+                    "Active collectors leaked to ${activeCollectors.get()} after rollover #${it + 1}",
+                    activeCollectors.get() <= 4
+                )
+            }
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `openArtistDetail for punctuated artist resolves firstListenEpoch and discoveryTag`() = runTest {
+        val nowMs = Instant.parse("2025-03-15T12:00:00Z").toEpochMilli()
+        val listenEpoch = nowMs - 3_600_000L
+        val baseRepo = FakeListeningRepository()
+        val artistStat = TopArtistStat("Tyler, The Creator", 400_000L, 2, 2)
+        val eventsFlow = MutableStateFlow(
+            listOf(
+                com.musictracker.app.domain.model.ListenEventInsightSample(
+                    startedAtEpoch = listenEpoch,
+                    actualListenedMs = 200_000L,
+                    trackId = 10L,
+                    artistKey = "tyler the creator",
+                    wasSkipped = false,
+                    album = "IGOR"
+                )
+            )
+        )
+        val repo = object : com.musictracker.app.data.repository.ListeningRepository by baseRepo {
+            override fun observeAllListenEventTimestamps() = eventsFlow
+        }
+
+        val clock = FakeTrackerClock(epochMs = nowMs)
+        val viewModel = StatsViewModel(
+            listeningRepository = repo,
+            clock = clock,
+            zoneId = ZoneOffset.UTC,
+            prewarmDelayMs = Long.MAX_VALUE,
+            ioDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)
+        )
+
+        viewModel.uiState.test {
+            expectMostRecentItem()
+            viewModel.openArtistDetail(artistStat)
+            val state = expectMostRecentItem()
+            assertEquals(listenEpoch, state.selectedDrillDownFirstListenEpoch)
+            assertEquals(
+                com.musictracker.app.domain.model.DiscoveryTag.NEW_DISCOVERY,
+                state.selectedDrillDownDiscoveryTag
+            )
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }

@@ -8,6 +8,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -54,6 +55,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -62,6 +64,7 @@ import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -190,6 +193,12 @@ internal fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
     return t * t * (3f - 2f * t)
 }
 
+private class FrozenBackdropCaptureState {
+    var captured: Boolean = false
+    var size: Size = Size.Unspecified
+    var effect: RenderEffect? = null
+}
+
 /**
  * Collecto's same-window Water-Morph Origin Modal:
  * - Renders inside [LiquidGlassBackdropHost]'s same-window [LiquidOverlayPortalState] (zero
@@ -198,8 +207,8 @@ internal fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
  *   swaps shaders at the end of the animation, so arrival at full size is instant with zero lag).
  * - Waits one warm-up frame (`withFrameNanos`) before gliding so Frame 0 finishes composing,
  *   measuring, and pre-blurring cleanly, and performs ZERO Compose `Layout` passes during motion.
- * - Uses calm, graceful zero-overshoot glide curves (450ms open / 360ms close), gentle mid-glide
- *   text reveal, instant early dissolve on close, and a pure calm melt back into the source.
+ * - Uses calm, graceful zero-overshoot glide curves (450ms open / 430ms close), gentle mid-glide
+ *   text reveal, smooth early dissolve on close, and a pure calm melt back into the source.
  */
 @Composable
 fun LiquidWaterModal(
@@ -269,24 +278,24 @@ private fun LiquidWaterModalOverlay(
     val feel = rememberEffectiveMotionFeel()
     val isReduced = feel == MotionFeel.REDUCED || accessibility.reduceMotion
 
-    val effectiveOrigin = remember(originPolicy, origin, portal) {
-        when (originPolicy) {
-            LiquidWaterOriginPolicy.SOURCE_CARD -> origin ?: portal?.currentNavbarOrigin()
-            LiquidWaterOriginPolicy.NAVBAR -> portal?.currentNavbarOrigin() ?: origin
-        }
+    fun resolveCurrentOrigin(): LiquidMorphOrigin? = when (originPolicy) {
+        LiquidWaterOriginPolicy.SOURCE_CARD -> origin ?: portal?.currentNavbarOrigin()
+        LiquidWaterOriginPolicy.NAVBAR -> portal?.currentNavbarOrigin() ?: origin
     }
     val usesNavbarHandoff = originPolicy == LiquidWaterOriginPolicy.NAVBAR ||
         (origin == null && portal?.navBarBoundsInRoot != null)
     val usesCardHandoff = originPolicy == LiquidWaterOriginPolicy.SOURCE_CARD && sourceCardKey != null
+    val navbarHandoffOwner = remember { Any() }
 
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     val scope = rememberCoroutineScope()
 
-    // Single synchronized morph progress + drag offset + reduced-motion alpha.
+    // Single synchronized morph progress + drag offset + release offset + reduced-motion alpha.
     // NEVER read `.value` in Composable scope or `layout {}` — strictly in graphicsLayer/draw!
     val morphProgress = remember { Animatable(if (isReduced) 1f else 0f) }
     val reducedAlpha = remember { Animatable(if (isReduced) 0f else 1f) }
     val dragDownPx = remember { Animatable(0f) }
+    val releaseOffsetY = remember { Animatable(0f) }
     var isDismissing by remember { mutableStateOf(false) }
     val hasFiredLandingHaptic = remember { booleanArrayOf(false) }
     val isCountingActiveMorph = remember { booleanArrayOf(false) }
@@ -306,14 +315,14 @@ private fun LiquidWaterModalOverlay(
         when (feel) {
             MotionFeel.EXPRESSIVE -> tween<Float>(durationMillis = 450, easing = AppleSilkOpenEasing)
             MotionFeel.SUBTLE -> tween<Float>(durationMillis = 380, easing = AppleSilkSubtleOpenEasing)
-            MotionFeel.REDUCED -> tween(durationMillis = 110)
+            MotionFeel.REDUCED -> tween(durationMillis = 120)
         }
     }
     val closeSpec = remember(feel) {
         when (feel) {
             MotionFeel.EXPRESSIVE -> tween<Float>(durationMillis = 430, easing = AppleSilkCloseEasing)
             MotionFeel.SUBTLE -> tween<Float>(durationMillis = 370, easing = AppleSilkCloseEasing)
-            MotionFeel.REDUCED -> tween(durationMillis = 90)
+            MotionFeel.REDUCED -> tween(durationMillis = 100)
         }
     }
     val dragReturnSpec = remember(feel) {
@@ -326,7 +335,7 @@ private fun LiquidWaterModalOverlay(
     fun publishHandoff(p: Float, closing: Boolean) {
         val clamped = p.coerceIn(0f, 1f)
         if (usesNavbarHandoff && portal != null) {
-            portal.navbarMorphProgress.floatValue = clamped
+            portal.setNavbarMorphProgress(navbarHandoffOwner, clamped)
         }
         val cardKey = sourceCardKey
         if (originPolicy == LiquidWaterOriginPolicy.SOURCE_CARD && portal != null && cardKey != null) {
@@ -334,11 +343,11 @@ private fun LiquidWaterModalOverlay(
         }
     }
 
-    DisposableEffect(usesNavbarHandoff, usesCardHandoff, sourceCardKey, portal) {
+    DisposableEffect(usesNavbarHandoff, usesCardHandoff, sourceCardKey, portal, navbarHandoffOwner) {
         onDispose {
             setAnimatingMorph(false)
             if (usesNavbarHandoff && portal != null) {
-                portal.navbarMorphProgress.floatValue = 0f
+                portal.clearNavbarMorphProgress(navbarHandoffOwner)
             }
             val cardKey = sourceCardKey
             if (originPolicy == LiquidWaterOriginPolicy.SOURCE_CARD && portal != null && cardKey != null) {
@@ -350,11 +359,12 @@ private fun LiquidWaterModalOverlay(
     LaunchedEffect(Unit) {
         if (isReduced) {
             publishHandoff(1f, closing = false)
-            reducedAlpha.animateTo(1f, tween(durationMillis = 120))
+            reducedAlpha.animateTo(1f, openSpec)
         } else {
             // Let Frame 0 finish composing, measuring, and caching the blurred backdrop before
             // starting the glide so zero opening frames are dropped.
             withFrameNanos {}
+            if (isDismissing) return@LaunchedEffect
             setAnimatingMorph(true)
             try {
                 morphProgress.animateTo(1f, openSpec) {
@@ -371,31 +381,45 @@ private fun LiquidWaterModalOverlay(
 
     val dragDismissRangePx = with(density) { 300.dp.toPx() }
 
-    val requestDismiss: () -> Unit = remember(isReduced, feel, dragDismissRangePx) {
+    val requestDismiss: () -> Unit = remember(
+        isReduced,
+        feel,
+        dragDismissRangePx,
+        portal,
+        originPolicy,
+        sourceCardKey,
+        usesNavbarHandoff,
+        navbarHandoffOwner
+    ) {
         {
             if (!isDismissing) {
                 isDismissing = true
                 hasFiredLandingHaptic[0] = false
                 scope.launch {
                     if (isReduced) {
-                        reducedAlpha.animateTo(0f, tween(durationMillis = 100))
+                        reducedAlpha.animateTo(0f, closeSpec)
                         publishHandoff(0f, closing = true)
                     } else {
                         setAnimatingMorph(true)
                         try {
                             // If dismissing from a vertical drag, fold the current drag shrink
-                            // cleanly into morphProgress so release glides straight from the
-                            // user's finger into the origin with zero upward snap.
+                            // cleanly into morphProgress and carry the vertical drag offset in
+                            // releaseOffsetY so release glides straight from the user's finger
+                            // into the origin with zero upward snap.
                             val startDrag = dragDownPx.value
                             if (startDrag > 0f) {
                                 val shrink = (startDrag / dragDismissRangePx).coerceIn(0f, 0.82f)
                                 val effectiveP = (morphProgress.value * (1f - shrink * 0.70f)).coerceIn(0f, 1f)
+                                releaseOffsetY.snapTo(startDrag * 0.22f)
                                 morphProgress.snapTo(effectiveP)
                                 dragDownPx.snapTo(0f)
                             }
                             coroutineScope {
                                 if (dragDownPx.value != 0f) {
                                     launch { dragDownPx.animateTo(0f, closeSpec) }
+                                }
+                                if (releaseOffsetY.value != 0f) {
+                                    launch { releaseOffsetY.animateTo(0f, closeSpec) }
                                 }
                                 launch {
                                     morphProgress.animateTo(0f, closeSpec) {
@@ -418,7 +442,7 @@ private fun LiquidWaterModalOverlay(
         }
     }
 
-    BackHandler(enabled = !isDismissing) {
+    BackHandler(enabled = true) {
         requestDismiss()
     }
 
@@ -433,7 +457,7 @@ private fun LiquidWaterModalOverlay(
             null
         }
     }
-    val hasCapturedFrozenBackdrop = remember { booleanArrayOf(false) }
+    val backdropCapture = remember { FrozenBackdropCaptureState() }
 
     val navBarBottomPadding = WindowInsets.navigationBars.union(WindowInsets.ime)
         .asPaddingValues()
@@ -447,9 +471,10 @@ private fun LiquidWaterModalOverlay(
     val fallbackOriginH = with(density) { 60.dp.toPx() }
     val fallbackOriginBottom = with(density) { (navBarBottomPadding + 12.dp).toPx() }
     val dragThresholdPx = with(density) { 88.dp.toPx() }
+    val flingDismissVelocityPx = with(density) { 900.dp.toPx() }
     val upwardRubberLimitPx = with(density) { 48.dp.toPx() }
     val contentSettleOffsetPx = with(density) { 5.dp.toPx() }
-    val originRadiusPx = with(density) { (effectiveOrigin?.cornerRadius ?: 32.dp).toPx() }
+    val originRadiusPx = with(density) { (resolveCurrentOrigin()?.cornerRadius ?: 32.dp).toPx() }
     val targetRadiusPx = with(density) { 28.dp.toPx() }
     val rimStrokePx = with(density) {
         if (accessibility.highContrast) LiquidGlassMetrics.RimWidthHighContrast.toPx() else 0.9.dp.toPx()
@@ -519,7 +544,8 @@ private fun LiquidWaterModalOverlay(
         val liveCenterX = lerp(localOriginRect.center.x, targetRect.center.x, effW)
         val liveCenterY = lerp(localOriginRect.center.y, targetRect.center.y, effH) +
             upwardRubberPx +
-            (if (rawDrag > 0f) rawDrag * 0.22f else 0f)
+            (if (rawDrag > 0f && !isReduced) rawDrag * 0.22f else 0f) +
+            (if (!isReduced) releaseOffsetY.value else 0f)
 
         val liveLeft = liveCenterX - liveW * 0.5f
         val liveTop = liveCenterY - liveH * 0.5f
@@ -626,18 +652,23 @@ private fun LiquidWaterModalOverlay(
                                     sheetBackdrop != null &&
                                     sheetBackdrop.hasRecordedContent
 
-                                // Record pre-blurred backdrop ONCE into an Offscreen GPU texture
-                                if (canSampleBackdrop && !hasCapturedFrozenBackdrop[0] && size.width >= 1f && size.height >= 1f) {
+                                // Record pre-blurred backdrop ONCE (re-recording only on size/effect change)
+                                val needsCapture = !backdropCapture.captured ||
+                                    backdropCapture.size != size ||
+                                    backdropCapture.effect != preBlurEffect
+                                if (canSampleBackdrop && needsCapture && size.width >= 1f && size.height >= 1f) {
                                     frozenBackdropLayer.compositingStrategy = CompositingStrategy.Offscreen
                                     frozenBackdropLayer.renderEffect = preBlurEffect
                                     frozenBackdropLayer.record {
                                         drawLayer(sheetBackdrop!!.graphicsLayer)
                                     }
-                                    hasCapturedFrozenBackdrop[0] = true
+                                    backdropCapture.captured = true
+                                    backdropCapture.size = size
+                                    backdropCapture.effect = preBlurEffect
                                 }
 
                                 val cr = CornerRadius(live.cornerRadiusPx, live.cornerRadiusPx)
-                                if (canSampleBackdrop && hasCapturedFrozenBackdrop[0]) {
+                                if (canSampleBackdrop && backdropCapture.captured) {
                                     shellClipPath.reset()
                                     shellClipPath.addRoundRect(
                                         RoundRect(
@@ -737,6 +768,9 @@ private fun LiquidWaterModalOverlay(
                                         this@drawWithContent.drawContent()
                                     }
                                 }
+                                .pointerInput(Unit) {
+                                    detectTapGestures {}
+                                }
                                 .padding(contentPadding),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -744,14 +778,20 @@ private fun LiquidWaterModalOverlay(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .pointerInput(isReduced) {
+                                    .pointerInput(isReduced, flingDismissVelocityPx) {
+                                        val velocityTracker = VelocityTracker()
                                         detectVerticalDragGestures(
                                             onDragStart = {
+                                                if (isDismissing) return@detectVerticalDragGestures
+                                                velocityTracker.resetTracking()
                                                 setAnimatingMorph(true)
                                             },
                                             onVerticalDrag = { change, dragAmount ->
+                                                if (isDismissing) return@detectVerticalDragGestures
                                                 change.consume()
+                                                velocityTracker.addPosition(change.uptimeMillis, change.position)
                                                 scope.launch {
+                                                    if (isDismissing) return@launch
                                                     val next = (dragDownPx.value + dragAmount)
                                                         .coerceIn(-120f, dragDismissRangePx * 1.15f)
                                                     dragDownPx.snapTo(next)
@@ -767,10 +807,15 @@ private fun LiquidWaterModalOverlay(
                                                 }
                                             },
                                             onDragEnd = {
-                                                if (dragDownPx.value >= dragThresholdPx) {
+                                                if (isDismissing) return@detectVerticalDragGestures
+                                                val velocityY = velocityTracker.calculateVelocity().y
+                                                if (dragDownPx.value >= dragThresholdPx ||
+                                                    (dragDownPx.value > 0f && velocityY > flingDismissVelocityPx)
+                                                ) {
                                                     requestDismiss()
                                                 } else {
                                                     scope.launch {
+                                                        if (isDismissing) return@launch
                                                         dragDownPx.animateTo(0f, dragReturnSpec)
                                                         publishHandoff(morphProgress.value, closing = false)
                                                         if (!isDismissing) {
@@ -780,7 +825,9 @@ private fun LiquidWaterModalOverlay(
                                                 }
                                             },
                                             onDragCancel = {
+                                                if (isDismissing) return@detectVerticalDragGestures
                                                 scope.launch {
+                                                    if (isDismissing) return@launch
                                                     dragDownPx.animateTo(0f, dragReturnSpec)
                                                     publishHandoff(morphProgress.value, closing = false)
                                                     if (!isDismissing) {
@@ -839,7 +886,8 @@ private fun LiquidWaterModalOverlay(
                 )
 
                 val hostRootOffset = sheetBackdrop?.hostPositionInRoot ?: Offset.Zero
-                val newOriginRect = effectiveOrigin?.boundsInRoot?.translate(
+                val currentOrigin = resolveCurrentOrigin()
+                val newOriginRect = currentOrigin?.boundsInRoot?.translate(
                     translateX = -hostRootOffset.x,
                     translateY = -hostRootOffset.y
                 ) ?: Rect(

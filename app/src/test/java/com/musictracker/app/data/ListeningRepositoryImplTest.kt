@@ -4,7 +4,9 @@ import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.musictracker.app.data.db.ListenEventEntity
 import com.musictracker.app.data.db.MusicTrackerDatabase
+import com.musictracker.app.data.db.TrackEntity
 import com.musictracker.app.data.repository.ListeningRepositoryImpl
 import com.musictracker.app.domain.model.CompletedListenSession
 import com.musictracker.app.domain.model.ListeningSummary
@@ -435,5 +437,68 @@ class ListeningRepositoryImplTest {
 
         // Second run must be idempotent
         assertEquals(0, upgradedRepo.renormalizeAllTracks())
+    }
+
+    @Test
+    fun observeTopAlbumsAndRecentAlbums_mergeMixedAlbumArtistForPunctuatedArtist() = runTest {
+        val track1Id = database.trackDao().insertIgnore(
+            TrackEntity(
+                dedupKey = "tyler the creator::earfquake",
+                normalizedTitle = "EARFQUAKE",
+                normalizedArtist = "Tyler, The Creator",
+                album = "IGOR",
+                albumArtist = "Tyler, The Creator",
+                rawTitle = "EARFQUAKE",
+                rawArtist = "Tyler, The Creator",
+                durationMs = 190_000L
+            )
+        )
+        val track2Id = database.trackDao().insertIgnore(
+            TrackEntity(
+                dedupKey = "tyler the creator::new magic wand",
+                normalizedTitle = "NEW MAGIC WAND",
+                normalizedArtist = "Tyler, The Creator",
+                album = "IGOR",
+                albumArtist = null,
+                rawTitle = "NEW MAGIC WAND",
+                rawArtist = "Tyler, The Creator",
+                durationMs = 200_000L
+            )
+        )
+        database.listenEventDao().insert(
+            ListenEventEntity(
+                trackId = track1Id,
+                sourcePackage = "com.spotify.music",
+                startedAtEpoch = 1_000_000L,
+                endedAtEpoch = 1_190_000L,
+                actualListenedMs = 190_000L,
+                completedRatio = 1f,
+                wasSkipped = false
+            )
+        )
+        database.listenEventDao().insert(
+            ListenEventEntity(
+                trackId = track2Id,
+                sourcePackage = "com.spotify.music",
+                startedAtEpoch = 1_200_000L,
+                endedAtEpoch = 1_400_000L,
+                actualListenedMs = 200_000L,
+                completedRatio = 1f,
+                wasSkipped = false
+            )
+        )
+
+        val repository = ListeningRepositoryImpl(database, MusicMetadataNormalizer())
+        val topAlbums = repository.observeTopAlbums(0L, limit = 10).first()
+        assertEquals(1, topAlbums.size)
+        assertEquals("IGOR", topAlbums[0].album)
+        assertEquals(390_000L, topAlbums[0].totalListenedMs)
+        assertEquals(2, topAlbums[0].playCount)
+
+        val recentAlbums = repository.observeRecentAlbums(limit = 10).first()
+        assertEquals(1, recentAlbums.size)
+        assertEquals("IGOR", recentAlbums[0].album)
+        assertEquals(390_000L, recentAlbums[0].totalListenedMs)
+        assertEquals(2, recentAlbums[0].playCount)
     }
 }
