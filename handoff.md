@@ -1,10 +1,10 @@
 # Collecto — Conversation Handoff
 
-> **Last updated:** 2026-12-20  
-> **Repository:** `MiguelTheGreat/accurate-music-tracker-android` (`main` at `12e027c`, **Collecto `v6.1.0-pre.7` in progress**)  
+> **Last updated:** 2026-12-24  
+> **Repository:** `MiguelTheGreat/accurate-music-tracker-android` (`main` at `ec49ed8`, **Collecto `v6.1.0-pre.9` published**)  
 > **Android App:** `v6.1.0` (`versionName = "6.1.0"`), Room Schema `4` (LOCKED — zero DB migrations), signed APK attached via `.github/workflows/release-apk.yml`  
 > **PC App (`desktop-tauri`):** Pure Rust + Tauri v2 + React (`v6.1.0`, dynamic `MAJOR.MINOR.<commit_count>` MSI + portable ZIP attached via `.github/workflows/release-desktop.yml`)  
-> **Current Status:** `v6.1.0-pre.7` published (`https://github.com/MiguelTheGreat/accurate-music-tracker-android/releases/tag/v6.1.0-pre.7`) and awaiting user's on-device test feedback before hardening & cutting **`v6.1.0` stable**.
+> **Current Status:** `v6.1.0-pre.9` published (`https://github.com/MiguelTheGreat/accurate-music-tracker-android/releases/tag/v6.1.0-pre.9`) with 5-challenger hardening fixes landed; awaiting final on-device feedback, `liquid-glass-design` skill sync, and cutting **`v6.1.0` stable**.
 
 ---
 
@@ -136,19 +136,20 @@ Before **every** push or release, verify:
 
 ---
 
-## 6. Next Steps to Ship `v6.1.0` Stable
-1. **Get user feedback on `v6.1.0-pre.7`** (`https://github.com/MiguelTheGreat/accurate-music-tracker-android/releases/tag/v6.1.0-pre.7`) — verify smoothness, 450ms/360ms pace, zero-lag lock-in, calm melt on buttons & Recent Albums, and Listening Lab Calendar vs Widget Calendar.
-2. **Apply any final feel/polish tweaks** requested from `pre.7` testing.
-3. **Pre-Stable Hardening Pass:**
-   - Clean up the 2 minor Kotlin compiler warnings in `LiquidWaterModal.kt:331,342` (`Condition is always 'true'` on `sourceCardKey != null`).
-   - Run **Pre-Push Performance Checker** + **Challenger** audit across `8e4bcd1..HEAD`.
-   - Run targeted Android UI tests + `desktop-tauri` `npm run build` check.
-4. **Update `README.md` for `v6.1.0`** (STRICTLY zero `"Liquid Glass"` / `"Prism Glass"` branding and zero mention of unlisted Easter eggs).
-5. **Cut & Publish `v6.1.0` Stable Release** on GitHub (`gh release create v6.1.0 --target main --title "Collecto v6.1.0" --notes-file - <<'EOF' ... EOF`) and verify both `release-apk.yml` and `release-desktop.yml` succeed.
+## 6. Post-`pre.7` Additions (`0eee64a` → `ec49ed8`, `v6.1.0-pre.8` & `pre.9` — DONE)
+- **Instant Stats Timeframe Switching (`0eee64a`, `ec49ed8`):** Pre-aggregated `ListenEventDao.kt` SQL queries (Schema `v4` locked), split all-time vs. timeframe insights (`ListeningInsightsCalculator.kt` / `ListeningDnaCalculator.kt`), hoisted all-time streams + in-memory 4-timeframe cache with gentle `200ms` warm-up in `StatsViewModel.kt`, and fixed anchor-rollover collector leak.
+- **Battery-Light NotificationListener Hardening & Disconnect Alerts (`0eee64a`, `ec49ed8`):** `TrackingHealthPreferencesStore`, `TrackingHealthNotifier`, `TrackingReconnectReceiver`, hardened `TrackingWatchdogWorker` (`<1ms` fast-path when connected, `setRequiresBatteryNotLow(true)`, Samsung + Xiaomi OEM tier, silent auto-reconnect + 6s verify, 12h cooldown, auto-clear on reconnect, tap → Notification Access + `"Reconnect"` button), Settings **Disconnect Alerts** switch, and one-time Android 13+ Home prompt.
+- **Spotify & Spotify DJ Artwork Fixes (`4f8d596`, `ec49ed8`):** Filtered `"DJ"` / `"DJ X"` voice clips, added hardware bitmap software-copy guard + 9×9 visual fingerprinting to reject stale DJ orb / previous-album bitmaps while allowing late real-cover upgrades, upgraded `OnlineArtworkFetcher` for Unicode diacritics & Spotify comma-separated collabs, added `spotify:image:` CDN translation & `resolveAlbumArtwork`, and added **Settings → Artwork & Photos → Refresh Artwork Cache**.
+- **Apple-Calibrated Smooth Closing Morph & 5-Challenger Hardening (`298a791`, `ec49ed8`):** Calibrated `LiquidWaterModal.kt` close glide (`430ms` / `370ms`, `CubicBezierEasing(0.28f, 0f, 0.20f, 1f)`), smooth closing text dissolve (`0.56..0.96`), seamless swipe-down release handoff, scrim tap-through & double-Back press fixes, cleaned 2 compiler warnings, cleaned Collecto PC branding/version alignment (`AppearanceStudioPanel.tsx`, `ShareCardModal.tsx`, `NavigationRail.tsx`), and updated `README.md` for `v6.1.0` (keeping `"Your Friends and You"` untouched).
+
+## 7. Next Steps to Ship `v6.1.0` Stable
+1. **Get on-device feedback on `v6.1.0-pre.9`** (`https://github.com/MiguelTheGreat/accurate-music-tracker-android/releases/tag/v6.1.0-pre.9`) — morph close feel, instant timeframe switching, disconnect alerts, and Spotify DJ artwork + Refresh Artwork Cache.
+2. **Verify/update the `liquid-glass-design` skill** (`lookup_skill` → `update_skill`) so it encodes our exact Collecto `v6.1.0` same-window `LiquidWaterModal` standard.
+3. **Cut & Publish `v6.1.0` Stable Release** on GitHub (`gh release create v6.1.0 --target main --title "Collecto v6.1.0" --notes-file - <<'EOF' ... EOF`) — strictly zero `"Liquid Glass"` / `"Prism Glass"` branding, zero mention of unlisted Easter eggs, keep `"Your Friends and You"` untouched — and verify both `release-apk.yml` and `release-desktop.yml` succeed.
 
 ---
 
-## 7. Future Roadmap Reference (Post-`v6.1.0`)
+## 8. Future Roadmap Reference (Post-`v6.1.0`)
 See [`COLLECTO_ROADMAP_BLUEPRINT.md`](COLLECTO_ROADMAP_BLUEPRINT.md) for the full **Two-Track Roadmap**:
 - **Track 1 (`v6.1`–`v6.4`, Schema `v4` Locked — Zero DB Migrations):** `v6.1` Housekeeping & Fluid Motion Engine (in progress) → `v6.2` Safety & Updates (scheduled SAF backups, GitHub update checker, Obtainium/`winget`, Tailscale/LAN resilience) → `v6.3` Library Control & Importers (edit/merge/delete plays with tombstones, Apple Music & YT Music Takeout) → `v6.4` Selective PC Catch-Up (PC Listening Lab + DNA, Keepsakes Vault, importers).
 - **Track 2 (`v7.0+`, Parked Vision — Unified Schema `v5`):** Music Journal & Collector's Shelves, MusicBrainz/Discogs Deep Metadata, Linux MPRIS2 + macOS, Sync Protocol v2, Group Blends & End-of-Year Collectozine.
