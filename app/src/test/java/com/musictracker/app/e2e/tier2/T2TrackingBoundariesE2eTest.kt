@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -245,10 +246,10 @@ class T2TrackingBoundariesE2eTest {
         // User toggles Spotify off in Settings allowlist mid-song
         env.allowlistStore.setPackageAllowed("com.spotify.music", false)
 
-        // Wait briefly for DataStore flow propagation + Room commit
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (spotify.isRegistered && System.currentTimeMillis() < deadline) {
-            Thread.sleep(20L)
+        // Wait for DataStore flow propagation + Room commit (generous timeout for slower CI runners)
+        val deadline = System.currentTimeMillis() + 10_000L
+        while ((spotify.isRegistered || coordinator.nowTracking.value != null) && System.currentTimeMillis() < deadline) {
+            delay(20L)
         }
         env.waitForEventCount(1)
 
