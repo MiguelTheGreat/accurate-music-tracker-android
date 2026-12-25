@@ -684,8 +684,10 @@ class ArtworkRepository(
         return when {
             rawUri.startsWith("/") || rawUri.startsWith("file://", ignoreCase = true) -> {
                 val localFile = resolveLocalFile(rawUri)
-                if (localFile != null && localFile.isFile && localFile.length() > 0L) {
-                    val bytes = runCatching { localFile.readBytes() }.getOrNull()
+                if (localFile != null && localFile.isFile && localFile.length() in 1L..MAX_LOCAL_ARTWORK_BYTES) {
+                    val bytes = runCatching {
+                        localFile.inputStream().use { readBoundedBytes(it, MAX_LOCAL_ARTWORK_BYTES) }
+                    }.getOrNull()
                     val saved = bytes?.let { cacheManager.saveTrackBytes(dedupKey, it) }
                     if (saved != null) {
                         notifyArtworkUpdated()
@@ -701,7 +703,9 @@ class ArtworkRepository(
             rawUri.startsWith("content://", ignoreCase = true) -> {
                 val resolver = contentResolver ?: return null
                 val bytes = runCatching {
-                    resolver.openInputStream(Uri.parse(rawUri))?.use { it.readBytes() }
+                    resolver.openInputStream(Uri.parse(rawUri))?.use {
+                        readBoundedBytes(it, MAX_LOCAL_ARTWORK_BYTES)
+                    }
                 }.getOrNull() ?: return null
                 val saved = cacheManager.saveTrackBytes(dedupKey, bytes)
                 if (saved != null) {
@@ -748,6 +752,20 @@ class ArtworkRepository(
         }
     }
 
+    private fun readBoundedBytes(stream: java.io.InputStream, maxBytes: Long): ByteArray? {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var total = 0L
+        while (true) {
+            val read = stream.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) return null
+            output.write(buffer, 0, read)
+        }
+        return if (total > 0L) output.toByteArray() else null
+    }
+
     private suspend fun isOnlineArtworkEnabled(): Boolean {
         return try {
             onlineArtworkEnabledFlow.first()
@@ -763,6 +781,7 @@ class ArtworkRepository(
     }
 
     companion object {
+        private const val MAX_LOCAL_ARTWORK_BYTES = 10L * 1024L * 1024L
         private const val SPOTIFY_IMAGE_URI_PREFIX = "spotify:image:"
         private val SPOTIFY_IMAGE_ID_REGEX = Regex("^[A-Za-z0-9_-]{8,128}$")
         private const val METADATA_CACHE_KEY_PREFIX = "meta:"

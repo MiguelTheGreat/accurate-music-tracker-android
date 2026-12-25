@@ -270,10 +270,16 @@ class RecommendationRepository(
     }.getOrDefault(emptyList())
 
     private fun firstValidHttpUrl(vararg candidates: String?): String? {
-        return candidates
-            .asSequence()
-            .mapNotNull { it?.trim() }
-            .firstOrNull { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
+        for (candidate in candidates) {
+            val trimmed = candidate?.trim().orEmpty()
+            if (trimmed.startsWith("https://", ignoreCase = true)) {
+                return trimmed
+            }
+            if (trimmed.startsWith("http://", ignoreCase = true)) {
+                return "https://" + trimmed.substring("http://".length)
+            }
+        }
+        return null
     }
 
     private data class DeezerArtist(val id: Long, val name: String)

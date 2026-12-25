@@ -108,8 +108,15 @@ fun TopAlbumsCard(
         albums.forEachIndexed { index, album ->
             val ratio = (album.totalListenedMs.toFloat() / maxListenedMs.toFloat())
                 .coerceIn(0.04f, 1f)
-            val resolvedFile = remember(album.artist, album.album, artworkResolver) {
-                runCatching { artworkResolver(album.artist, album.album) }.getOrNull()
+            val resolvedFile by androidx.compose.runtime.produceState<File?>(
+                initialValue = null,
+                album.artist,
+                album.album,
+                artworkResolver
+            ) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching { artworkResolver(album.artist, album.album) }.getOrNull()
+                }
             }
             TopAlbumRow(
                 rank = index + 1,

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Exclude Room database from Auto Backup on API <= 30 so 256-bit LAN sync secrets are never uploaded -->
+    <exclude domain="database" path="music_tracker.db" />
+    <exclude domain="database" path="music_tracker.db-wal" />
+    <exclude domain="database" path="music_tracker.db-shm" />
+</full-backup-content>

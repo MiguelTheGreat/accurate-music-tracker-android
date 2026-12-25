@@ -31,14 +31,10 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,7 +80,6 @@ data class ShareSheetInitialConfig(
     val artistTopTracks: List<TopTrackStat> = emptyList()
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShareCardSheet(
     initialConfig: ShareSheetInitialConfig,
@@ -117,7 +112,6 @@ fun ShareCardSheet(
     val context = LocalContext.current
     val colors = LiquidGlassTheme.colors
     val coroutineScope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var selectedMode by remember(initialConfig) { mutableStateOf(initialConfig.mode) }
     var selectedTemplate by remember(initialTemplate) { mutableStateOf(initialTemplate) }

@@ -40,6 +40,7 @@ import com.musictracker.app.e2e.harness.FakeActivityResultRegistryOwner
 import com.musictracker.app.e2e.harness.FakeSystemPermissionHelper
 import com.musictracker.app.e2e.harness.FakeTrackerClock
 import com.musictracker.app.e2e.harness.scrollToTag
+import com.musictracker.app.e2e.harness.scrollToText
 import com.musictracker.app.e2e.harness.setLiquidGlassContent
 import com.musictracker.app.e2e.harness.waitUntilIdle
 import com.musictracker.app.tracking.InstalledAppInfo
@@ -454,7 +455,7 @@ class T5UiAdversarialTest {
         assertTrue(secError.message.contains("SAF permission revoked"))
 
         // Empty launchable apps fallback text is shown after PackageManager exception.
-        composeRule.scrollToTag(TestTags.SETTINGS_ALLOWLIST_SEARCH)
+        composeRule.scrollToText("No launchable apps found.")
         composeRule.onNodeWithText("No launchable apps found.").assertIsDisplayed()
     }
 
@@ -541,7 +542,7 @@ class T5UiAdversarialTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Top 5 Artists").performClick()
+        composeRule.onNodeWithText("Artists").performClick()
         composeRule.waitForIdle()
         // Full emoji code point (not broken high surrogate) and "?" fallback for blank artist.
         composeRule.onNodeWithText("🎵").assertIsDisplayed()

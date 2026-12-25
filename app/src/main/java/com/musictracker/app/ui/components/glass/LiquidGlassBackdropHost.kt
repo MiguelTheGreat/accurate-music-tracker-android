@@ -27,6 +27,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.musictracker.app.ui.theme.LiquidGlassMetrics
@@ -236,9 +240,18 @@ fun LiquidGlassBackdropHost(
                 backdropState.hostPositionInRoot = coordinates.positionInRoot()
             }
     ) {
+        val hasActiveModal = overlayPortal.entries.isNotEmpty()
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(
+                    if (hasActiveModal) {
+                        Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                    } else {
+                        Modifier
+                    }
+                )
                 .drawWithContent {
                     if (shouldRecord && size.width >= 1f && size.height >= 1f) {
                         if (overlayPortal.isAnimatingMorph && backdropState.hasRecordedContent) {
@@ -302,7 +315,19 @@ fun LiquidGlassBackdropHost(
             LocalContentMaterialBackdrop provides backdropState,
             LocalLiquidOverlayPortal provides overlayPortal
         ) {
-            overlay()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (hasActiveModal) {
+                            Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                overlay()
+            }
             LiquidOverlayHost(portalState = overlayPortal)
         }
     }
@@ -313,10 +338,24 @@ private fun LiquidOverlayHost(
     portalState: LiquidOverlayPortalState
 ) {
     if (portalState.entries.isEmpty()) return
+    val lastIndex = portalState.entries.lastIndex
     Box(modifier = Modifier.fillMaxSize()) {
-        portalState.entries.forEach { entry ->
+        portalState.entries.forEachIndexed { index, entry ->
+            val isTopmost = index == lastIndex
             androidx.compose.runtime.key(entry.id) {
-                entry.contentState.value()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (isTopmost) {
+                                Modifier.semantics { isTraversalGroup = true }
+                            } else {
+                                Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                            }
+                        )
+                ) {
+                    entry.contentState.value()
+                }
             }
         }
     }

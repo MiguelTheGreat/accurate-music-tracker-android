@@ -37,7 +37,8 @@ class HomeViewModelTest {
             playSessionEngine = engine,
             systemPermissionHelper = permissions,
             clock = clock,
-            zoneId = ZoneOffset.UTC
+            zoneId = ZoneOffset.UTC,
+            ioDispatcher = mainDispatcherRule.dispatcher
         )
 
         viewModel.uiState.test {
@@ -105,7 +106,14 @@ class HomeViewModelTest {
         val permissions = FakeSystemPermissionHelper(notificationAccessGranted = false)
         val clock = FakeTrackerClock()
 
-        val viewModel = HomeViewModel(repo, engine, permissions, clock, ZoneOffset.UTC)
+        val viewModel = HomeViewModel(
+            listeningRepository = repo,
+            playSessionEngine = engine,
+            systemPermissionHelper = permissions,
+            clock = clock,
+            zoneId = ZoneOffset.UTC,
+            ioDispatcher = mainDispatcherRule.dispatcher
+        )
 
         viewModel.uiState.test {
             val first = awaitItem()
@@ -129,7 +137,14 @@ class HomeViewModelTest {
             epochMs = Instant.parse("2025-02-10T23:59:00Z").toEpochMilli()
         )
 
-        val viewModel = HomeViewModel(repo, engine, permissions, clock, ZoneOffset.UTC)
+        val viewModel = HomeViewModel(
+            listeningRepository = repo,
+            playSessionEngine = engine,
+            systemPermissionHelper = permissions,
+            clock = clock,
+            zoneId = ZoneOffset.UTC,
+            ioDispatcher = mainDispatcherRule.dispatcher
+        )
 
         viewModel.uiState.test {
             awaitItem()

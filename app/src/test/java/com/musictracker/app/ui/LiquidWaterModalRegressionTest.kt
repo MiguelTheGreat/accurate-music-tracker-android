@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.musictracker.app.domain.model.RecentAlbumStat
@@ -476,5 +477,109 @@ class LiquidWaterModalRegressionTest {
 
         assertTrue("Expected inner modal to dismiss", !innerOpen)
         assertTrue("Double-Back during inner close must NOT dismiss underlying outer modal", outerOpen)
+    }
+
+    @Test
+    fun activeModal_exposesCloseSheetScrimLabelAndHidesBackgroundFromAccessibility() {
+        var modalOpen by mutableStateOf(true)
+
+        composeRule.setContent {
+            MusicTrackerTheme(darkTheme = true) {
+                LiquidGlassBackdropHost(
+                    modifier = Modifier.fillMaxSize(),
+                    overlay = {}
+                ) {
+                    Text("Background Screen Label")
+                    if (modalOpen) {
+                        LiquidWaterModal(
+                            onDismiss = { modalOpen = false }
+                        ) {
+                            Text("Foreground Modal Content")
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Foreground Modal Content").assertIsDisplayed()
+
+        // Scrim must carry "Close sheet" click label for TalkBack users and dismiss on click
+        val scrimNode = composeRule.onNode(
+            androidx.compose.ui.test.SemanticsMatcher("has Close sheet onClick label") { node ->
+                node.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null }
+                    ?.label == "Close sheet"
+            }
+        )
+        scrimNode.assertExists()
+
+        // Background descendants must be completely unreachable in the merged semantics tree while modal is open
+        val bgNodesWhileOpen = composeRule.onAllNodesWithText("Background Screen Label").fetchSemanticsNodes()
+        assertTrue(
+            "Expected 'Background Screen Label' to be hidden from accessibility semantics while modal is open",
+            bgNodesWhileOpen.isEmpty()
+        )
+
+        val hiddenNodes = composeRule.onAllNodes(
+            androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(
+                androidx.compose.ui.semantics.SemanticsProperties.HideFromAccessibility
+            )
+        ).fetchSemanticsNodes()
+        assertTrue(
+            "Expected background content/overlay containers to have HideFromAccessibility set while modal is open",
+            hiddenNodes.isNotEmpty()
+        )
+
+        // After dismissal, Background Screen Label must reappear in semantics
+        modalOpen = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Background Screen Label").assertIsDisplayed()
+    }
+
+    @Test
+    fun stackedModal_hidesLowerModalTextFromAccessibilityWhileTopModalIsOpen() {
+        var outerOpen by mutableStateOf(true)
+        var innerOpen by mutableStateOf(true)
+
+        composeRule.setContent {
+            MusicTrackerTheme(darkTheme = true) {
+                LiquidGlassBackdropHost(
+                    modifier = Modifier.fillMaxSize(),
+                    overlay = {}
+                ) {
+                    Text("Background Screen Label")
+                    if (outerOpen) {
+                        LiquidWaterModal(onDismiss = { outerOpen = false }) {
+                            Text("Lower Modal Label")
+                            if (innerOpen) {
+                                LiquidWaterModal(onDismiss = { innerOpen = false }) {
+                                    Text("Top Modal Label")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Top Modal Label").assertIsDisplayed()
+        assertTrue(
+            "Expected lower modal text to be hidden from accessibility while top modal is stacked above it",
+            composeRule.onAllNodesWithText("Lower Modal Label").fetchSemanticsNodes().isEmpty()
+        )
+        assertTrue(
+            "Expected background screen text to be hidden while stacked modals are open",
+            composeRule.onAllNodesWithText("Background Screen Label").fetchSemanticsNodes().isEmpty()
+        )
+
+        // Closing top modal restores lower modal accessibility while keeping background hidden
+        innerOpen = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Lower Modal Label").assertIsDisplayed()
+        assertTrue(
+            "Expected background screen text to remain hidden while lower modal is still open",
+            composeRule.onAllNodesWithText("Background Screen Label").fetchSemanticsNodes().isEmpty()
+        )
     }
 }

@@ -542,13 +542,17 @@ class SettingsViewModel(
         }
     }
 
-    fun refreshArtworkCache(onAfterClear: () -> Unit = {}) {
+    fun refreshArtworkCache(
+        onBeforeClear: () -> Unit = {},
+        onAfterClear: () -> Unit = {}
+    ) {
         if (isRefreshingArtworkCacheFlow.value) return
+        isRefreshingArtworkCacheFlow.value = true
+        artworkCacheFeedbackFlow.value = null
         viewModelScope.launch {
-            isRefreshingArtworkCacheFlow.value = true
-            artworkCacheFeedbackFlow.value = null
             try {
                 withContext(ioDispatcher) {
+                    runCatching { onBeforeClear() }
                     onClearArtworkCache()
                     runCatching { onAfterClear() }
                 }

@@ -139,4 +139,63 @@ class SettingsViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `onToggleDisconnectAlerts and refreshArtworkCache enforce ordering, double-tap guard, and error feedback`() = runTest {
+        val disconnectAlerts = MutableStateFlow(true)
+        val clearGate = CompletableDeferred<Unit>()
+        val events = mutableListOf<String>()
+        var clearCalls = 0
+        var shouldFail = false
+
+        val viewModel = SettingsViewModel(
+            systemPermissionHelper = FakeSystemPermissionHelper(),
+            allowlistRepository = FakeAllowlistRepository(),
+            reduceTransparencyFlow = MutableStateFlow(false),
+            setReduceTransparency = {},
+            dataExporter = FakeDataExporter(),
+            disconnectAlertsEnabledFlow = disconnectAlerts,
+            onDisconnectAlertsToggle = { enabled -> disconnectAlerts.value = enabled },
+            onClearArtworkCache = {
+                clearCalls++
+                events += "repo_clear"
+                if (shouldFail) throw IllegalStateException("disk error")
+                clearGate.await()
+                1
+            },
+            ioDispatcher = mainDispatcherRule.dispatcher
+        )
+
+        viewModel.uiState.test {
+            assertTrue(expectMostRecentItem().disconnectAlertsEnabled)
+            viewModel.onToggleDisconnectAlerts(false)
+            assertFalse(expectMostRecentItem().disconnectAlertsEnabled)
+
+            // Double-tap while refresh is in flight must be ignored synchronously
+            viewModel.refreshArtworkCache(
+                onBeforeClear = { events += "coil_clear" },
+                onAfterClear = { events += "after_clear" }
+            )
+            viewModel.refreshArtworkCache(
+                onBeforeClear = { events += "duplicate_coil_clear" }
+            )
+            assertTrue(expectMostRecentItem().isRefreshingArtworkCache)
+            assertEquals(1, clearCalls)
+
+            clearGate.complete(Unit)
+            val finished = expectMostRecentItem()
+            assertFalse(finished.isRefreshingArtworkCache)
+            assertEquals(listOf("coil_clear", "repo_clear", "after_clear"), events)
+            assertTrue(finished.artworkCacheFeedback?.contains("Artwork cache cleared") == true)
+
+            // Error path surfaces user-facing message cleanly
+            shouldFail = true
+            viewModel.refreshArtworkCache()
+            val errorState = expectMostRecentItem()
+            assertFalse(errorState.isRefreshingArtworkCache)
+            assertEquals("Could not clear artwork cache.", errorState.artworkCacheFeedback)
+
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
 }

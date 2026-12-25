@@ -247,7 +247,9 @@ class T2UiAccessibilityBoundariesE2eTest {
         // 3. Settings screen
         composeRule.onNodeWithTag(TestTags.NAV_TAB_SETTINGS).performClick()
         composeRule.waitForIdle()
+        composeRule.scrollToTag(TestTags.SETTINGS_NOTIF_STATUS)
         composeRule.onNodeWithTag(TestTags.SETTINGS_NOTIF_STATUS).assertIsDisplayed()
+        composeRule.scrollToTag(TestTags.SETTINGS_BATTERY_STATUS)
         composeRule.onNodeWithTag(TestTags.SETTINGS_BATTERY_STATUS).assertIsDisplayed()
     }
 

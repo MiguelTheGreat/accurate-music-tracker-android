@@ -146,7 +146,7 @@ fun LiquidGlassSlider(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.45f)
             .fillMaxWidth()
-            .height(36.dp)
+            .height(48.dp)
             .semantics(mergeDescendants = true) {
                 progressBarRangeInfo = ProgressBarRangeInfo(
                     current = coercedValue,

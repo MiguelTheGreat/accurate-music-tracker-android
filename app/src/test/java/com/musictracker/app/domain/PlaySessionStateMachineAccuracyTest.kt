@@ -706,4 +706,624 @@ class PlaySessionStateMachineAccuracyTest {
         assertEquals(10_000L, emitted[0].actualListenedMs)
         assertNull(engine.nowTracking.value)
     }
+
+    @Test
+    fun frozenPlayerWithZeroUpdateTime_triggersOverrunAndDoesNotCreditDoubleDuration() {
+        val clock = FakeClock(elapsedMs = 1_000L)
+        val engine = PlaySessionStateMachine(clock = clock, normalizer = MusicMetadataNormalizer())
+        val track = MediaMetadataSnapshot(
+            title = "Frozen Track",
+            artist = "Artist",
+            album = "Album",
+            durationMs = 180_000L
+        )
+
+        engine.onPlaybackEvent(PlaybackEvent.MetadataChanged(pkg, track))
+        engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(
+                    status = PlaybackStatus.PLAYING,
+                    positionMs = 0L,
+                    playbackSpeed = 1.0f,
+                    lastPositionUpdateTimeMs = 0L
+                )
+            )
+        )
+
+        // Advance to pos=60s at t=61_000L; projected track end = 61_000 + 120_000 + 15_000 = 196_000L.
+        clock.advanceBy(60_000L)
+        engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(
+                    status = PlaybackStatus.PLAYING,
+                    positionMs = 60_000L,
+                    playbackSpeed = 1.0f,
+                    lastPositionUpdateTimeMs = 0L
+                )
+            )
+        )
+
+        // Emit repeated frozen PLAYING(pos=60_000L, updateTime=0L) every 10s up to t=191_000L (still within grace).
+        repeat(13) {
+            clock.advanceBy(10_000L)
+            engine.onPlaybackEvent(
+                PlaybackEvent.StateChanged(
+                    pkg,
+                    PlaybackStateSnapshot(
+                        status = PlaybackStatus.PLAYING,
+                        positionMs = 60_000L,
+                        playbackSpeed = 1.0f,
+                        lastPositionUpdateTimeMs = 0L
+                    )
+                )
+            )
+        }
+        assertEquals(191_000L, clock.elapsedMs)
+        assertTrue("Track should still be playing before projected end (196_000L)", engine.nowTracking.value!!.isPlaying)
+
+        // At t=201_000L (> 196_000L), overrun must pause the frozen session at 195_000ms.
+        clock.advanceBy(10_000L)
+        engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(
+                    status = PlaybackStatus.PLAYING,
+                    positionMs = 60_000L,
+                    playbackSpeed = 1.0f,
+                    lastPositionUpdateTimeMs = 0L
+                )
+            )
+        )
+        val afterOverrun = engine.nowTracking.value
+        assertNotNull(afterOverrun)
+        assertFalse("Frozen player must be paused by overrun guard", afterOverrun!!.isPlaying)
+        assertEquals(195_000L, afterOverrun.accumulatedMs)
+
+        // Subsequent repeated frozen PLAYING callbacks at the same position must NOT resume or credit extra time.
+        repeat(3) {
+            clock.advanceBy(10_000L)
+            engine.onPlaybackEvent(
+                PlaybackEvent.StateChanged(
+                    pkg,
+                    PlaybackStateSnapshot(
+                        status = PlaybackStatus.PLAYING,
+                        positionMs = 60_000L,
+                        playbackSpeed = 1.0f,
+                        lastPositionUpdateTimeMs = 0L
+                    )
+                )
+            )
+            assertFalse("Frozen player must remain paused after overrun", engine.nowTracking.value!!.isPlaying)
+            assertEquals(195_000L, engine.nowTracking.value!!.accumulatedMs)
+        }
+
+        val emitted = engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(pkg, PlaybackStateSnapshot(PlaybackStatus.STOPPED))
+        )
+        assertEquals(1, emitted.size)
+        assertEquals(195_000L, emitted[0].actualListenedMs)
+        assertTrue(
+            "Credited duration must not reach 2x track duration (360_000ms)",
+            emitted[0].actualListenedMs < track.durationMs * 2L
+        )
+    }
+
+    @Test
+    fun mixedZeroAndNonZeroUpdateTime_unchangedPositionDoesNotSuppressStall() {
+        val clock = FakeClock(elapsedMs = 1_000L)
+        val engine = PlaySessionStateMachine(clock = clock, normalizer = MusicMetadataNormalizer())
+
+        engine.onPlaybackEvent(PlaybackEvent.MetadataChanged(pkg, blindingLights))
+        engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(
+                    status = PlaybackStatus.PLAYING,
+                    positionMs = 0L,
+                    playbackSpeed = 1.0f,
+                    lastPositionUpdateTimeMs = 1_000L
+                )
+            )
+        )
+
+        // Progress to pos=30s at t=31_000L.
+        clock.advanceBy(30_000L)
+        engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(
+                    status = PlaybackStatus.PLAYING,
+                    positionMs = 30_000L,
+                    playbackSpeed = 1.0f,
+                    lastPositionUpdateTimeMs = 31_000L
+                )
+            )
+        )
+
+        // 21s later (>= STALL_THRESHOLD_MS = 20s), unchanged-position event with updateTime=0L arrives.
+        clock.advanceBy(21_000L) // t = 52_000L
+        engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(
+                    status = PlaybackStatus.PLAYING,
+                    positionMs = 30_000L,
+                    playbackSpeed = 1.0f,
+                    lastPositionUpdateTimeMs = 0L
+                )
+            )
+        )
+
+        // 50ms later, real PlaybackState arrives with updateTime=51_900L (minor 150ms delivery lag).
+        clock.advanceBy(50L) // t = 52_050L
+        engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(
+                    status = PlaybackStatus.PLAYING,
+                    positionMs = 30_000L,
+                    playbackSpeed = 1.0f,
+                    lastPositionUpdateTimeMs = 51_900L
+                )
+            )
+        )
+
+        val stalled = engine.nowTracking.value
+        assertNotNull(stalled)
+        assertFalse("Unchanged updateTime=0L event must not suppress subsequent stall detection", stalled!!.isPlaying)
+        assertEquals(30_000L, stalled.accumulatedMs)
+
+        val emitted = engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(pkg, PlaybackStateSnapshot(PlaybackStatus.STOPPED))
+        )
+        assertEquals(1, emitted.size)
+        assertEquals(30_000L, emitted[0].actualListenedMs)
+    }
+
+    @Test
+    fun pauseAndResumeAtSamePositionWithZeroUpdateTime_doesNotFalseTriggerOverrun() {
+        val clock = FakeClock(elapsedMs = 1_000L)
+        val engine = PlaySessionStateMachine(
+            clock = clock,
+            normalizer = MusicMetadataNormalizer(),
+            idlePauseTimeoutMs = 5L * 60L * 1_000L
+        )
+        val track = MediaMetadataSnapshot(
+            title = "Paused Track",
+            artist = "Artist",
+            album = "Album",
+            durationMs = 180_000L
+        )
+
+        engine.onPlaybackEvent(PlaybackEvent.MetadataChanged(pkg, track))
+        engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(
+                    status = PlaybackStatus.PLAYING,
+                    positionMs = 0L,
+                    playbackSpeed = 1.0f,
+                    lastPositionUpdateTimeMs = 0L
+                )
+            )
+        )
+
+        // Play to pos=60s, then pause at pos=60s.
+        clock.advanceBy(60_000L) // t = 61_000L
+        engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(
+                    status = PlaybackStatus.PLAYING,
+                    positionMs = 60_000L,
+                    playbackSpeed = 1.0f,
+                    lastPositionUpdateTimeMs = 0L
+                )
+            )
+        )
+        engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(
+                    status = PlaybackStatus.PAUSED,
+                    positionMs = 60_000L,
+                    playbackSpeed = 0f,
+                    lastPositionUpdateTimeMs = 0L
+                )
+            )
+        )
+        assertFalse(engine.nowTracking.value!!.isPlaying)
+
+        // Pause for 3m10s (past old projectedTrackEndMs of 196_000L, within 5m idlePauseTimeoutMs).
+        clock.advanceBy(3L * 60L * 1_000L + 10_000L) // t = 251_000L
+
+        // Resume at exact same pos=60_000L with updateTime=0L.
+        engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(
+                    status = PlaybackStatus.PLAYING,
+                    positionMs = 60_000L,
+                    playbackSpeed = 1.0f,
+                    lastPositionUpdateTimeMs = 0L
+                )
+            )
+        )
+        assertTrue("Resumed session must be actively playing", engine.nowTracking.value!!.isPlaying)
+
+        // Tick and same-position heartbeat 1s after resume must NOT false-trigger isTrackOverrun.
+        clock.advanceBy(1_000L) // t = 252_000L
+        assertTrue(engine.onTick().isEmpty())
+        assertTrue("Tick after pause-resume must not false-trigger overrun", engine.nowTracking.value!!.isPlaying)
+
+        engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(
+                    status = PlaybackStatus.PLAYING,
+                    positionMs = 60_000L,
+                    playbackSpeed = 1.0f,
+                    lastPositionUpdateTimeMs = 0L
+                )
+            )
+        )
+        assertTrue("Heartbeat after pause-resume must not false-trigger overrun", engine.nowTracking.value!!.isPlaying)
+
+        // Play remaining 119s and stop -> full 180_000ms credited.
+        clock.advanceBy(119_000L)
+        val emitted = engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(pkg, PlaybackStateSnapshot(PlaybackStatus.STOPPED))
+        )
+        assertEquals(1, emitted.size)
+        assertEquals(180_000L, emitted[0].actualListenedMs)
+        assertFalse(emitted[0].wasSkipped)
+    }
+
+    @Test
+    fun repeatOneLoopWithZeroUpdateTime_emitsMultipleFullListens() {
+        val clock = FakeClock(elapsedMs = 1_000L)
+        val engine = PlaySessionStateMachine(clock = clock, normalizer = MusicMetadataNormalizer())
+
+        engine.onPlaybackEvent(PlaybackEvent.MetadataChanged(pkg, blindingLights))
+        engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(
+                    status = PlaybackStatus.PLAYING,
+                    positionMs = 0L,
+                    playbackSpeed = 1.0f,
+                    lastPositionUpdateTimeMs = 0L
+                )
+            )
+        )
+
+        // First listen: 0 -> 197s -> wrap to 200ms at 200s.
+        clock.advanceBy(197_000L)
+        engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(PlaybackStatus.PLAYING, 197_000L, 1.0f, 0L)
+            )
+        )
+        clock.advanceBy(3_000L)
+        val loop1 = engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(PlaybackStatus.PLAYING, 200L, 1.0f, 0L)
+            )
+        )
+        assertEquals(1, loop1.size)
+        assertEquals(200_000L, loop1[0].actualListenedMs)
+        assertFalse(loop1[0].wasSkipped)
+
+        // Second listen: 200ms -> 197s -> wrap to 200ms at 200s.
+        clock.advanceBy(197_000L)
+        engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(PlaybackStatus.PLAYING, 197_000L, 1.0f, 0L)
+            )
+        )
+        clock.advanceBy(3_000L)
+        val loop2 = engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(PlaybackStatus.PLAYING, 200L, 1.0f, 0L)
+            )
+        )
+        assertEquals(1, loop2.size)
+        assertEquals(200_000L, loop2[0].actualListenedMs)
+        assertFalse(loop2[0].wasSkipped)
+
+        // Third listen: play 60s and stop.
+        clock.advanceBy(60_000L)
+        val finalEmitted = engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(pkg, PlaybackStateSnapshot(PlaybackStatus.STOPPED))
+        )
+        assertEquals(1, finalEmitted.size)
+        assertEquals(60_000L, finalEmitted[0].actualListenedMs)
+    }
+
+    @Test
+    fun frozenPlayerWithZeroUpdateTime_pastIdleTimeoutFor30Minutes_emitsOnceWithZeroPhantomRespawns() {
+        val clock = FakeClock(elapsedMs = 1_000L)
+        val engine = PlaySessionStateMachine(clock = clock, normalizer = MusicMetadataNormalizer())
+        val track = MediaMetadataSnapshot(
+            title = "Frozen Track",
+            artist = "Artist",
+            album = "Album",
+            durationMs = 180_000L
+        )
+        val allEmitted = mutableListOf<com.musictracker.app.domain.model.CompletedListenSession>()
+
+        allEmitted += engine.onPlaybackEvent(PlaybackEvent.MetadataChanged(pkg, track))
+        allEmitted += engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(PlaybackStatus.PLAYING, 0L, 1.0f, 0L)
+            )
+        )
+
+        // Advance to pos=60s at t=61_000L; projected track end = 196_000L.
+        clock.advanceBy(60_000L)
+        allEmitted += engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(PlaybackStatus.PLAYING, 60_000L, 1.0f, 0L)
+            )
+        )
+
+        // Continue emitting frozen PLAYING(pos=60_000L, updateTime=0L) every 10s for 30 minutes (180 ticks).
+        var finalizedAtLeastOnce = false
+        repeat(180) {
+            clock.advanceBy(10_000L)
+            val emitted = engine.onPlaybackEvent(
+                PlaybackEvent.StateChanged(
+                    pkg,
+                    PlaybackStateSnapshot(PlaybackStatus.PLAYING, 60_000L, 1.0f, 0L)
+                )
+            )
+            allEmitted += emitted
+            if (emitted.isNotEmpty()) {
+                finalizedAtLeastOnce = true
+            }
+            if (finalizedAtLeastOnce) {
+                assertNull(
+                    "Frozen PLAYING after idle timeout must not respawn nowTracking at t=${clock.elapsedMs}",
+                    engine.nowTracking.value
+                )
+            }
+        }
+
+        assertEquals(1, allEmitted.size)
+        assertEquals(195_000L, allEmitted[0].actualListenedMs)
+        assertFalse(allEmitted[0].wasSkipped)
+        assertNull(engine.nowTracking.value)
+    }
+
+    @Test
+    fun frozenSessionSnapshotAndZeroPosition_pastIdleTimeoutFor15Minutes_emitOnceWithoutRespawn() {
+        // Probe A: SessionSnapshot frozen at pos=60_000L for 15m.
+        val clockA = FakeClock(elapsedMs = 1_000L)
+        val engineA = PlaySessionStateMachine(clock = clockA, normalizer = MusicMetadataNormalizer())
+        val track = MediaMetadataSnapshot(
+            title = "Snapshot Frozen Track",
+            artist = "Artist",
+            album = "Album",
+            durationMs = 180_000L
+        )
+        val emittedA = mutableListOf<com.musictracker.app.domain.model.CompletedListenSession>()
+
+        emittedA += engineA.onPlaybackEvent(
+            PlaybackEvent.SessionSnapshot(
+                sourcePackage = pkg,
+                metadata = track,
+                state = PlaybackStateSnapshot(PlaybackStatus.PLAYING, 0L, 1.0f, 0L)
+            )
+        )
+        clockA.advanceBy(60_000L)
+        emittedA += engineA.onPlaybackEvent(
+            PlaybackEvent.SessionSnapshot(
+                sourcePackage = pkg,
+                metadata = track,
+                state = PlaybackStateSnapshot(PlaybackStatus.PLAYING, 60_000L, 1.0f, 0L)
+            )
+        )
+        repeat(90) {
+            clockA.advanceBy(10_000L)
+            emittedA += engineA.onPlaybackEvent(
+                PlaybackEvent.SessionSnapshot(
+                    sourcePackage = pkg,
+                    metadata = track,
+                    state = PlaybackStateSnapshot(PlaybackStatus.PLAYING, 60_000L, 1.0f, 0L)
+                )
+            )
+        }
+        assertEquals(1, emittedA.size)
+        assertEquals(195_000L, emittedA[0].actualListenedMs)
+        assertNull(engineA.nowTracking.value)
+
+        // Probe B: Frozen at pos=0L for 15m.
+        val clockB = FakeClock(elapsedMs = 1_000L)
+        val engineB = PlaySessionStateMachine(clock = clockB, normalizer = MusicMetadataNormalizer())
+        val emittedB = mutableListOf<com.musictracker.app.domain.model.CompletedListenSession>()
+
+        emittedB += engineB.onPlaybackEvent(PlaybackEvent.MetadataChanged(pkg, track))
+        emittedB += engineB.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(PlaybackStatus.PLAYING, 0L, 1.0f, 0L)
+            )
+        )
+        repeat(90) {
+            clockB.advanceBy(10_000L)
+            emittedB += engineB.onPlaybackEvent(
+                PlaybackEvent.StateChanged(
+                    pkg,
+                    PlaybackStateSnapshot(PlaybackStatus.PLAYING, 0L, 1.0f, 0L)
+                )
+            )
+        }
+        // First repeated callback at t=11_000L anchors lastPositionUpdateElapsedMs=11_000L ->
+        // projectedEnd = 11_000 + 180_000 + 15_000 = 206_000L -> actualListenedMs = 205_000L.
+        assertEquals(1, emittedB.size)
+        assertEquals(205_000L, emittedB[0].actualListenedMs)
+        assertNull(engineB.nowTracking.value)
+    }
+
+    @Test
+    fun stalledNonZeroUpdateTime_pastIdleTimeoutFor15Minutes_emitsOnceWithZeroNowTrackingRespawns() {
+        val clock = FakeClock(elapsedMs = 1_000L)
+        val engine = PlaySessionStateMachine(clock = clock, normalizer = MusicMetadataNormalizer())
+        val allEmitted = mutableListOf<com.musictracker.app.domain.model.CompletedListenSession>()
+
+        allEmitted += engine.onPlaybackEvent(PlaybackEvent.MetadataChanged(pkg, blindingLights))
+        allEmitted += engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(PlaybackStatus.PLAYING, 0L, 1.0f, clock.elapsedMs)
+            )
+        )
+
+        // Progress to pos=30s at t=31_000L.
+        clock.advanceBy(30_000L)
+        allEmitted += engine.onPlaybackEvent(
+            PlaybackEvent.StateChanged(
+                pkg,
+                PlaybackStateSnapshot(PlaybackStatus.PLAYING, 30_000L, 1.0f, clock.elapsedMs)
+            )
+        )
+
+        // Stall at pos=30_000L with advancing updateTime=now every 10s for 15 minutes (90 ticks).
+        var finalized = false
+        repeat(90) {
+            clock.advanceBy(10_000L)
+            val emitted = engine.onPlaybackEvent(
+                PlaybackEvent.StateChanged(
+                    pkg,
+                    PlaybackStateSnapshot(PlaybackStatus.PLAYING, 30_000L, 1.0f, clock.elapsedMs)
+                )
+            )
+            allEmitted += emitted
+            if (emitted.isNotEmpty()) {
+                finalized = true
+            }
+            if (finalized) {
+                assertNull(
+                    "Stalled updateTime>0 PLAYING after idle timeout must not respawn nowTracking",
+                    engine.nowTracking.value
+                )
+            }
+        }
+
+        assertEquals(1, allEmitted.size)
+        assertEquals(30_000L, allEmitted[0].actualListenedMs)
+        assertNull(engine.nowTracking.value)
+    }
+
+    @Test
+    fun frozenOverrunSuppression_clearsCleanlyOnPositionChangeTrackChangeOrExplicitPause() {
+        val track = MediaMetadataSnapshot(
+            title = "Frozen Track",
+            artist = "Artist",
+            album = "Album",
+            durationMs = 180_000L
+        )
+        val nextTrack = MediaMetadataSnapshot(
+            title = "Next Track",
+            artist = "Artist",
+            album = "Album",
+            durationMs = 180_000L
+        )
+
+        fun createSuppressedEngine(): Pair<FakeClock, PlaySessionStateMachine> {
+            val clock = FakeClock(elapsedMs = 1_000L)
+            val engine = PlaySessionStateMachine(clock = clock, normalizer = MusicMetadataNormalizer())
+            engine.onPlaybackEvent(PlaybackEvent.MetadataChanged(pkg, track))
+            engine.onPlaybackEvent(
+                PlaybackEvent.StateChanged(pkg, PlaybackStateSnapshot(PlaybackStatus.PLAYING, 0L, 1.0f, 0L))
+            )
+            clock.advanceBy(60_000L)
+            engine.onPlaybackEvent(
+                PlaybackEvent.StateChanged(pkg, PlaybackStateSnapshot(PlaybackStatus.PLAYING, 60_000L, 1.0f, 0L))
+            )
+            // Advance past overrun (196s) + idle timeout (180s) -> t = 391s.
+            clock.advanceBy(140_000L) // t = 201_000L -> overrun pauses at 196_000L
+            engine.onPlaybackEvent(
+                PlaybackEvent.StateChanged(pkg, PlaybackStateSnapshot(PlaybackStatus.PLAYING, 60_000L, 1.0f, 0L))
+            )
+            clock.advanceBy(190_000L) // t = 391_000L -> idle timeout finalizes and records suppression
+            val finalized = engine.onPlaybackEvent(
+                PlaybackEvent.StateChanged(pkg, PlaybackStateSnapshot(PlaybackStatus.PLAYING, 60_000L, 1.0f, 0L))
+            )
+            assertEquals(1, finalized.size)
+            assertNull(engine.nowTracking.value)
+            return clock to engine
+        }
+
+        // 1. Recovery via genuinely changed positionMs.
+        run {
+            val (clock, engine) = createSuppressedEngine()
+            clock.advanceBy(10_000L)
+            engine.onPlaybackEvent(
+                PlaybackEvent.StateChanged(pkg, PlaybackStateSnapshot(PlaybackStatus.PLAYING, 65_000L, 1.0f, 0L))
+            )
+            val resumed = engine.nowTracking.value
+            assertNotNull("Changed position must clear frozen suppression", resumed)
+            assertTrue(resumed!!.isPlaying)
+
+            clock.advanceBy(20_000L)
+            val emitted = engine.onPlaybackEvent(
+                PlaybackEvent.StateChanged(pkg, PlaybackStateSnapshot(PlaybackStatus.STOPPED))
+            )
+            assertEquals(1, emitted.size)
+            assertEquals(20_000L, emitted[0].actualListenedMs)
+        }
+
+        // 2. Recovery via track change (MetadataChanged).
+        run {
+            val (clock, engine) = createSuppressedEngine()
+            clock.advanceBy(10_000L)
+            engine.onPlaybackEvent(PlaybackEvent.MetadataChanged(pkg, nextTrack))
+            val started = engine.nowTracking.value
+            assertNotNull("Track change must clear frozen suppression and start new track", started)
+            assertEquals("Next Track", started!!.normalizedTitle)
+            assertTrue(started.isPlaying)
+
+            clock.advanceBy(25_000L)
+            val emitted = engine.onPlaybackEvent(
+                PlaybackEvent.StateChanged(pkg, PlaybackStateSnapshot(PlaybackStatus.STOPPED))
+            )
+            assertEquals(1, emitted.size)
+            assertEquals("Next Track", emitted[0].rawTitle)
+            assertEquals(25_000L, emitted[0].actualListenedMs)
+        }
+
+        // 3. Recovery via explicit PAUSED -> PLAYING at identical position.
+        run {
+            val (clock, engine) = createSuppressedEngine()
+            clock.advanceBy(10_000L)
+            engine.onPlaybackEvent(
+                PlaybackEvent.StateChanged(pkg, PlaybackStateSnapshot(PlaybackStatus.PAUSED, 60_000L, 0f, 0L))
+            )
+            assertNull(engine.nowTracking.value)
+
+            clock.advanceBy(5_000L)
+            engine.onPlaybackEvent(
+                PlaybackEvent.StateChanged(pkg, PlaybackStateSnapshot(PlaybackStatus.PLAYING, 60_000L, 1.0f, 0L))
+            )
+            val restarted = engine.nowTracking.value
+            assertNotNull("Explicit PAUSED -> PLAYING at same pos must clear frozen suppression", restarted)
+            assertTrue(restarted!!.isPlaying)
+
+            clock.advanceBy(30_000L)
+            val emitted = engine.onPlaybackEvent(
+                PlaybackEvent.StateChanged(pkg, PlaybackStateSnapshot(PlaybackStatus.STOPPED))
+            )
+            assertEquals(1, emitted.size)
+            assertEquals(30_000L, emitted[0].actualListenedMs)
+        }
+    }
 }

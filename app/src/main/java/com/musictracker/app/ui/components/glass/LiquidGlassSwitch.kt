@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -179,10 +180,7 @@ fun LiquidGlassSwitch(
     Box(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.45f)
-            .size(width = 52.dp, height = 32.dp)
-            .clip(CircleShape)
-            .background(trackColor)
-            .border(trackBorderWidth, trackBorderColor, CircleShape)
+            .sizeIn(minWidth = 52.dp, minHeight = 48.dp)
             .then(dragModifier)
             .toggleable(
                 value = checked,
@@ -196,10 +194,18 @@ fun LiquidGlassSwitch(
                     }
                     onCheckedChange(next)
                 }
-            )
-            .padding(3.dp),
-        contentAlignment = Alignment.CenterStart
+            ),
+        contentAlignment = Alignment.Center
     ) {
+        Box(
+            modifier = Modifier
+                .size(width = 52.dp, height = 32.dp)
+                .clip(CircleShape)
+                .background(trackColor)
+                .border(trackBorderWidth, trackBorderColor, CircleShape)
+                .padding(3.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
         val thumbFill = if (isLifted) {
             if (colors.isDark) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.68f)
         } else {
@@ -250,5 +256,6 @@ fun LiquidGlassSwitch(
                     shape = CircleShape
                 )
         )
+        }
     }
 }

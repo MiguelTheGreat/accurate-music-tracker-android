@@ -25,7 +25,7 @@ data class SyncPairingPayload(
     init {
         require(deviceId.isNotBlank()) { "deviceId must not be blank" }
         require(deviceName.isNotBlank()) { "deviceName must not be blank" }
-        require(host.isNotBlank()) { "host must not be blank" }
+        require(isValidHost(host)) { "host contains invalid or blank characters" }
         require(port in 1..65535) { "port must be in 1..65535, got $port" }
         require(isValidSharedSecret(sharedSecretBase64Url)) {
             "sharedSecretBase64Url must decode to exactly $SECRET_BYTE_LENGTH bytes (256-bit)"
@@ -240,11 +240,23 @@ data class SyncPairingPayload(
                 portStr = trimmed.substring(colon + 1).trim()
             }
 
-            require(host.isNotBlank()) { "Host must not be blank in $hostPort" }
+            require(isValidHost(host)) { "Host contains invalid or blank characters in $hostPort" }
             val port = portStr.toIntOrNull()
                 ?: throw IllegalArgumentException("Invalid port '$portStr' in $hostPort")
             require(port in 1..65535) { "Port out of range (1..65535): $port" }
             return host to port
+        }
+
+        /**
+         * Returns true if [host] is non-blank and contains no URL/authority delimiters,
+         * whitespace, or control characters.
+         */
+        fun isValidHost(host: String): Boolean {
+            if (host.isBlank()) return false
+            return host.none {
+                it == '/' || it == '?' || it == '#' || it == '@' || it == '\\' ||
+                    it.isWhitespace() || it.isISOControl()
+            }
         }
 
         private fun parseQueryParams(query: String): Map<String, String> {

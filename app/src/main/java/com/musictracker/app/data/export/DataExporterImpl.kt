@@ -20,9 +20,10 @@ class DataExporterImpl(
     private val database: MusicTrackerDatabase,
     private val dbFileProvider: () -> File,
     private val clock: TrackerClock,
-    private val appVersion: String = "2.0.0",
+    private val appVersion: String = "6.1.0",
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val json: Json = createExportJson()
+    private val json: Json = createExportJson(),
+    private val tempDirProvider: () -> File? = { null }
 ) : DataExporter {
 
     override suspend fun exportJson(outputStream: OutputStream): ExportResult =
@@ -63,6 +64,7 @@ class DataExporterImpl(
 
     override suspend fun exportSqliteBackup(outputStream: OutputStream): ExportResult =
         withContext(ioDispatcher) {
+            var tempExportFile: File? = null
             try {
                 val (tracks, events) = database.withTransaction {
                     database.trackDao().getAll() to database.listenEventDao().getAll()
@@ -81,7 +83,15 @@ class DataExporterImpl(
                     )
                 }
 
-                val bytesWritten = FileInputStream(dbFile).buffered().use { input ->
+                // Copy to a temporary file in cacheDir (never databases/) and strip sync_peers
+                // (256-bit LAN sync secrets) before streaming out; never mutate the live database.
+                val stagingDir = tempDirProvider()?.takeIf { it.isDirectory || it.mkdirs() }
+                val sanitizedFile = File.createTempFile("collecto_export_", ".db", stagingDir)
+                tempExportFile = sanitizedFile
+                dbFile.copyTo(sanitizedFile, overwrite = true)
+                stripSyncPeersFromCopy(sanitizedFile)
+
+                val bytesWritten = FileInputStream(sanitizedFile).buffered().use { input ->
                     input.copyTo(outputStream)
                 }
                 outputStream.flush()
@@ -98,8 +108,35 @@ class DataExporterImpl(
                     message = e.message ?: "SQLite backup failed",
                     cause = e
                 )
+            } finally {
+                tempExportFile?.let { tmp ->
+                    runCatching { tmp.delete() }
+                    runCatching { File("${tmp.absolutePath}-journal").delete() }
+                    runCatching { File("${tmp.absolutePath}-wal").delete() }
+                    runCatching { File("${tmp.absolutePath}-shm").delete() }
+                }
             }
         }
+
+    private fun stripSyncPeersFromCopy(copiedDbFile: File) {
+        val db = android.database.sqlite.SQLiteDatabase.openDatabase(
+            copiedDbFile.absolutePath,
+            null,
+            android.database.sqlite.SQLiteDatabase.OPEN_READWRITE
+        )
+        try {
+            val hasSyncPeersTable = db.rawQuery(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_peers' LIMIT 1",
+                null
+            ).use { cursor -> cursor.moveToFirst() }
+            if (hasSyncPeersTable) {
+                db.execSQL("DELETE FROM sync_peers")
+                db.execSQL("VACUUM")
+            }
+        } finally {
+            db.close()
+        }
+    }
 }
 
 private fun TrackEntity.toExportDto(): ExportTrackDto = ExportTrackDto(

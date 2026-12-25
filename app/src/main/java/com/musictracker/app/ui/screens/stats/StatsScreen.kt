@@ -684,8 +684,17 @@ fun StatsScreenContent(
                             activeStatsAlbum.album
                         )
                         val isCompletedInOrder = albumKey in uiState.completedAlbumKeys
-                        val resolvedFile = remember(activeStatsAlbum.artist, activeStatsAlbum.album, albumArtworkResolver) {
-                            runCatching { albumArtworkResolver(activeStatsAlbum.artist, activeStatsAlbum.album) }.getOrNull()
+                        val resolvedFile by androidx.compose.runtime.produceState<File?>(
+                            initialValue = null,
+                            activeStatsAlbum.artist,
+                            activeStatsAlbum.album,
+                            albumArtworkResolver
+                        ) {
+                            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                runCatching {
+                                    albumArtworkResolver(activeStatsAlbum.artist, activeStatsAlbum.album)
+                                }.getOrNull()
+                            }
                         }
                         val matchedKeepsake = remember(albumKey, uiState.completedAlbums) {
                             uiState.completedAlbums.firstOrNull {

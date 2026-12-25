@@ -286,10 +286,12 @@ class ArtworkCacheManager(
         }
         val scaled = downscaleIfNeeded(trimmed, maxDimensionPx)
         val parentDir = target.parentFile ?: run {
+            if (trimmed !== readable && trimmed !== scaled) runCatching { trimmed.recycle() }
             if (copiedHardware && scaled !== readable) runCatching { readable.recycle() }
             return null
         }
         if (!parentDir.exists() && !parentDir.mkdirs()) {
+            if (trimmed !== readable && trimmed !== scaled) runCatching { trimmed.recycle() }
             if (copiedHardware && scaled !== readable) runCatching { readable.recycle() }
             return null
         }
@@ -327,6 +329,9 @@ class ArtworkCacheManager(
             runCatching { tmpFile.delete() }
             null
         } finally {
+            if (trimmed !== readable && trimmed !== scaled) {
+                runCatching { trimmed.recycle() }
+            }
             if (copiedHardware && (!putInMemoryCache || scaled !== readable)) {
                 runCatching { readable.recycle() }
             }

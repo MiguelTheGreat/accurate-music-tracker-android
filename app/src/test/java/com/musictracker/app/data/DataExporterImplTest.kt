@@ -173,7 +173,7 @@ class DataExporterImplTest {
             out.toString(Charsets.UTF_8.name())
         )
         assertEquals(1, decoded.schemaVersion)
-        assertEquals("2.0.0", decoded.appVersion)
+        assertEquals("6.1.0", decoded.appVersion)
         assertTrue(decoded.tracks.isEmpty())
         assertTrue(decoded.listenEvents.isEmpty())
     }
@@ -347,6 +347,62 @@ class DataExporterImplTest {
             val error = result as ExportResult.Error
             assertTrue(error.message.contains("Stream closed"))
             assertTrue(error.cause is IOException)
+        } finally {
+            fileBackedDb.close()
+        }
+    }
+
+    @Test
+    fun exportSqliteBackup_stripsSyncPeersFromExportedCopyWithoutMutatingLiveDatabase() = runTest {
+        val dbDir = tempFolder.newFolder("sanitized_db")
+        val dbFile = File(dbDir, "music_tracker_sanitized.db")
+        val fileBackedDb = Room.databaseBuilder(
+            context,
+            MusicTrackerDatabase::class.java,
+            dbFile.absolutePath
+        )
+            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            fileBackedDb.syncPeerDao().upsert(
+                com.musictracker.app.data.db.SyncPeerEntity(
+                    deviceId = "pc-secret-1",
+                    deviceName = "Workstation",
+                    secretBase64 = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                    lastHost = "192.168.1.42",
+                    lastPort = 8765
+                )
+            )
+
+            val exporter = DataExporterImpl(
+                database = fileBackedDb,
+                dbFileProvider = { dbFile },
+                clock = fakeClock
+            )
+            val exportedFile = File(tempFolder.root, "exported_sanitized.db")
+            val result = FileOutputStream(exportedFile).use { out ->
+                exporter.exportSqliteBackup(out)
+            }
+            assertTrue(result is ExportResult.Success)
+
+            // Exported SQLite copy must have 0 rows in sync_peers
+            SQLiteDatabase.openDatabase(
+                exportedFile.absolutePath,
+                null,
+                SQLiteDatabase.OPEN_READONLY
+            ).use { sqlite ->
+                sqlite.rawQuery("SELECT COUNT(*) FROM sync_peers", null).use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(0, cursor.getInt(0))
+                }
+            }
+
+            // Live database must still retain the paired peer untouched
+            val livePeers = fileBackedDb.syncPeerDao().getAll()
+            assertEquals(1, livePeers.size)
+            assertEquals("pc-secret-1", livePeers.first().deviceId)
         } finally {
             fileBackedDb.close()
         }

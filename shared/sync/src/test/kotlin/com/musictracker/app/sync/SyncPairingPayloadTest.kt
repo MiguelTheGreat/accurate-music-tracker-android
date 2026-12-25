@@ -110,4 +110,26 @@ class SyncPairingPayloadTest {
     fun parseHostPort_rejectsOutOfRangePort() {
         SyncPairingPayload.parseHostPort("192.168.1.1:70000")
     }
+
+    @Test
+    fun decodeAndConstructor_rejectHostWithUrlDelimitersWhitespaceOrControlChars() {
+        val secret = SyncPairingPayload.generateSharedSecret()
+        val maliciousHosts = listOf(
+            "evil.com/.local",
+            "evil.com?.ts.net",
+            "evil.com#.local",
+            "evil.com@pc.local",
+            "evil.com\\.local",
+            "evil.com .local",
+            "evil.com\n.local",
+            "evil.com\u0000.local"
+        )
+        for (badHost in maliciousHosts) {
+            assertFalse("Expected isValidHost to reject '$badHost'", SyncPairingPayload.isValidHost(badHost))
+            val encodedHost = java.net.URLEncoder.encode(badHost, "UTF-8")
+            val uri = "collecto1://sync?v=1&deviceId=evil&name=Evil+PC&host=$encodedHost&port=8765&secret=$secret"
+            val result = runCatching { SyncPairingPayload.decode(uri) }
+            assertTrue("Expected decode to reject malicious host '$badHost'", result.isFailure)
+        }
+    }
 }

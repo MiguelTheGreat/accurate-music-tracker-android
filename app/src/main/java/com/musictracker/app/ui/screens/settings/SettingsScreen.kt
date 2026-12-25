@@ -145,9 +145,14 @@ fun SettingsRoute(
         }
     }
 
-    var pendingImportFormat by remember { mutableStateOf<ImportFormat?>(null) }
+    var pendingImportFormatName by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
+    var pendingDeepLinkSyncPayload by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
     var showImportFormatSheet by remember { mutableStateOf(false) }
-    var showDesktopSyncSheet by remember { mutableStateOf(false) }
+    var showDesktopSyncSheet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val desktopSyncManager = remember(context) {
         (context.applicationContext as? com.musictracker.app.MusicTrackerApplication)
             ?.appContainer
@@ -156,16 +161,20 @@ fun SettingsRoute(
 
     androidx.compose.runtime.LaunchedEffect(incomingSyncPayload, desktopSyncManager) {
         val payload = incomingSyncPayload?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        // Security (S-1): Never auto-pair or upload listening history from a BROWSABLE deep link.
+        // Open DesktopSyncSheet with an explicit confirmation prompt showing deviceName & host:port.
+        pendingDeepLinkSyncPayload = payload
         showDesktopSyncSheet = true
-        desktopSyncManager?.pairAndSyncFromQr(payload)
         onConsumeIncomingSyncPayload()
     }
 
     val importDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        val format = pendingImportFormat
-        pendingImportFormat = null
+        val format = pendingImportFormatName?.let { name ->
+            runCatching { ImportFormat.valueOf(name) }.getOrNull()
+        }
+        pendingImportFormatName = null
         if (uri != null && format != null) {
             viewModel.importData(format) { context.contentResolver.openInputStream(uri) }
         }
@@ -257,14 +266,16 @@ fun SettingsRoute(
             }
         },
         onRefreshArtworkCache = {
-            viewModel.refreshArtworkCache {
-                @OptIn(coil.annotation.ExperimentalCoilApi::class)
-                runCatching {
-                    val loader = coil.Coil.imageLoader(context)
-                    loader.memoryCache?.clear()
-                    loader.diskCache?.clear()
+            viewModel.refreshArtworkCache(
+                onBeforeClear = {
+                    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+                    runCatching {
+                        val loader = coil.Coil.imageLoader(context)
+                        loader.memoryCache?.clear()
+                        loader.diskCache?.clear()
+                    }
                 }
-            }
+            )
         },
         modifier = modifier
     )
@@ -274,7 +285,7 @@ fun SettingsRoute(
             onDismiss = { showImportFormatSheet = false },
             onSelectFormat = { format ->
                 showImportFormatSheet = false
-                pendingImportFormat = format
+                pendingImportFormatName = format.name
                 val mimeTypes = when (format) {
                     ImportFormat.LASTFM_CSV -> arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")
                     ImportFormat.COLLECTO_JSON,
@@ -284,7 +295,7 @@ fun SettingsRoute(
                 try {
                     importDocumentLauncher.launch(mimeTypes)
                 } catch (_: ActivityNotFoundException) {
-                    pendingImportFormat = null
+                    pendingImportFormatName = null
                     viewModel.reportImportError(
                         format,
                         "No file manager available to open import file"
@@ -294,10 +305,15 @@ fun SettingsRoute(
         )
     }
 
-    if (showDesktopSyncSheet && desktopSyncManager != null) {
+    if ((showDesktopSyncSheet || pendingDeepLinkSyncPayload != null) && desktopSyncManager != null) {
         DesktopSyncSheet(
             syncManager = desktopSyncManager,
-            onDismiss = { showDesktopSyncSheet = false }
+            pendingPairingPayload = pendingDeepLinkSyncPayload,
+            onConsumePendingPairingPayload = { pendingDeepLinkSyncPayload = null },
+            onDismiss = {
+                pendingDeepLinkSyncPayload = null
+                showDesktopSyncSheet = false
+            }
         )
     }
 }

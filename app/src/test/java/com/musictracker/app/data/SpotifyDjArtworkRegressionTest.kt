@@ -255,4 +255,209 @@ class SpotifyDjArtworkRegressionTest {
             repo.computeVisualFingerprint(songRealBitmap)
         )
     }
+
+    @Test
+    fun `OnlineArtworkFetcher upgrades cleartext http cover URLs to https`() = runTest {
+        val fetcher = OnlineArtworkFetcher(
+            httpClient = FakeArtworkHttpClient(
+                textResponses = mapOf(
+                    "api.deezer.com/search?" to """
+                        {
+                          "data": [
+                            {
+                              "id": 301,
+                              "title": "Midnight City",
+                              "artist": { "name": "M83" },
+                              "album": {
+                                "id": 401,
+                                "title": "Hurry Up, We're Dreaming",
+                                "cover_xl": "http://cdn.example.com/m83.jpg"
+                              }
+                            }
+                          ]
+                        }
+                    """.trimIndent()
+                )
+            )
+        )
+
+        val meta = fetcher.fetchTrackMetadata(
+            artist = "M83",
+            title = "Midnight City",
+            album = "Hurry Up, We're Dreaming"
+        )
+        assertEquals("https://cdn.example.com/m83.jpg", meta?.coverUrl)
+    }
+
+    @Test
+    fun `rapid concurrent captureArtworkBitmap updates drain cleanly without losing latest bitmap`() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val cacheManager = ArtworkCacheManager(cacheRootDir = tempFolder.newFolder("art_drain"))
+        val repo = ArtworkRepository(
+            cacheManager = cacheManager,
+            onlineFetcher = OnlineArtworkFetcher(FakeArtworkHttpClient()),
+            onlineArtworkEnabledFlow = flowOf(false),
+            ioDispatcher = dispatcher
+        )
+        val clock = object : TrackerClock {
+            override fun currentTimeMillis(): Long = 1_760_000_000_000L
+            override fun elapsedRealtimeMs(): Long = 10_000L
+        }
+        val allowlist = object : AllowlistRepository {
+            override val allowedPackages: Flow<Set<String>> = MutableStateFlow(DefaultAllowlist.packages).asStateFlow()
+            override val dismissedSuggestionPackages: Flow<Set<String>> = MutableStateFlow(emptySet<String>()).asStateFlow()
+            override suspend fun setPackageAllowed(packageName: String, allowed: Boolean) {}
+            override suspend fun dismissSuggestion(packageName: String) {}
+            override suspend fun resetToDefaults() {}
+        }
+        val coordinator = MediaSessionCoordinator(
+            playSessionEngine = PlaySessionStateMachine(clock, MusicMetadataNormalizer()),
+            allowlistRepository = allowlist,
+            listeningRepository = com.musictracker.app.ui.FakeListeningRepository(),
+            clock = clock,
+            scope = backgroundScope,
+            ioDispatcher = dispatcher,
+            schedulerDispatcher = dispatcher,
+            artworkRepository = repo
+        )
+
+        val snapshot = MediaMetadataSnapshot(title = "Burst Track", artist = "Burst Artist", album = "Burst Album")
+        val key = MusicMetadataNormalizer().normalize(snapshot.title, snapshot.artist).dedupKey
+
+        val colors = listOf(Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW, Color.MAGENTA)
+        colors.forEach { c ->
+            coordinator.captureArtworkBitmap(bitmap = solidBitmap(c), snapshot = snapshot)
+        }
+
+        assertNotNull("Expected burst artwork capture to persist final bitmap", repo.getCachedTrackArtworkFile(key))
+    }
+
+    @Test
+    fun `isPrivateLanOrTailscaleHost distinguishes private LAN and Tailscale hosts from public internet IPs`() {
+        // Valid private LAN, Tailscale, loopback, and IPv6 ULA/link-local hosts
+        val validPrivateHosts = listOf(
+            "192.168.1.42",
+            "10.0.0.5",
+            "127.0.0.1",
+            "169.254.1.1",
+            "172.16.0.0",
+            "172.31.255.255",
+            "100.64.0.0",
+            "100.100.50.1",
+            "100.127.255.255",
+            "my-pc.local",
+            "my-pc.lan",
+            "my-pc.home",
+            "my-pc.ts.net",
+            "localhost",
+            "::1",
+            "[::1]",
+            "fe80::1",
+            "[fe80::1]",
+            "fe80::1%wlan0",
+            "[fd00::1]",
+            "fc00::1"
+        )
+        for (host in validPrivateHosts) {
+            assertTrue(
+                "Expected '$host' to be classified as private LAN/Tailscale",
+                com.musictracker.app.ui.screens.settings.isPrivateLanOrTailscaleHost(host)
+            )
+        }
+
+        // Public hosts, boundary misses, and all 13 adversarial bypass cases
+        val rejectedHosts = listOf(
+            "1.2.3.4",
+            "8.8.8.8",
+            "100.63.255.255",
+            "100.128.0.0",
+            "172.15.255.255",
+            "172.32.0.0",
+            "evil.example.com",
+            "192.168.1.1.evil.com",
+            "[2001:db8::1]",
+            "::ffff:1.2.3.4",
+            "evil.com/.local",
+            "evil.com?.local",
+            "evil.com#.local",
+            "evil.com/.ts.net",
+            "evil.com@pc.local",
+            ".local",
+            "fc::1",
+            "fd::1",
+            "fc1::1",
+            "fc.evil.com:443",
+            "fd.evil.com:80",
+            "fe80:evil.com",
+            "+10.0.0.1"
+        )
+        for (host in rejectedHosts) {
+            assertFalse(
+                "Expected '$host' to be rejected as non-private/malformed",
+                com.musictracker.app.ui.screens.settings.isPrivateLanOrTailscaleHost(host)
+            )
+        }
+    }
+
+    @Test
+    fun `OnlineArtworkFetcher upgrades cleartext http URLs in downloadImageBytes and all iTunes parsers`() = runTest {
+        val fakeBytes = byteArrayOf(1, 2, 3, 4)
+        val fakeHttp = FakeArtworkHttpClient(
+            byteResponses = mapOf(
+                "https://cdn.example.com/art.jpg?ref=http://keep.me/1" to fakeBytes
+            )
+        )
+        val fetcher = OnlineArtworkFetcher(fakeHttp)
+
+        // downloadImageBytes must upgrade http:// -> https:// while preserving query params
+        val downloaded = fetcher.downloadImageBytes("http://cdn.example.com/art.jpg?ref=http://keep.me/1")
+        assertNotNull(downloaded)
+        assertEquals(listOf("https://cdn.example.com/art.jpg?ref=http://keep.me/1"), fakeHttp.requestedUrls)
+
+        // parseItunesTrackMetadata must upgrade http:// -> https://
+        val itunesTrackJson = """
+            {
+              "results": [
+                {
+                  "artistName": "Daft Punk",
+                  "collectionName": "Discovery",
+                  "artworkUrl100": "http://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg",
+                  "primaryGenreName": "Electronic",
+                  "trackCount": 14,
+                  "trackNumber": 1
+                }
+              ]
+            }
+        """.trimIndent()
+        val trackMeta = fetcher.parseItunesTrackMetadata(itunesTrackJson, targetAlbum = "Discovery", targetArtist = "Daft Punk")
+        assertEquals("https://is1-ssl.mzstatic.com/image/thumb/600x600bb.jpg", trackMeta?.coverUrl)
+
+        // parseItunesAlbumLookup must upgrade http:// -> https://
+        val itunesAlbumLookupJson = """
+            {
+              "results": [
+                {
+                  "wrapperType": "collection",
+                  "collectionName": "Discovery",
+                  "artistName": "Daft Punk",
+                  "primaryGenreName": "Electronic",
+                  "trackCount": 2,
+                  "artworkUrl100": "HTTP://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg"
+                },
+                { "wrapperType": "track", "kind": "song", "trackName": "One More Time", "discNumber": 1, "trackNumber": 1 },
+                { "wrapperType": "track", "kind": "song", "trackName": "Aerodynamic", "discNumber": 1, "trackNumber": 2 }
+              ]
+            }
+        """.trimIndent()
+        val albumTracklist = fetcher.parseItunesAlbumLookup(itunesAlbumLookupJson)
+        assertEquals("https://is1-ssl.mzstatic.com/image/thumb/600x600bb.jpg", albumTracklist?.coverUrl)
+
+        // parseBestItunesAlbumCoverUrl must upgrade http:// -> https://
+        val bestAlbumCover = fetcher.parseBestItunesAlbumCoverUrl(
+            jsonText = itunesTrackJson,
+            targetArtist = "Daft Punk",
+            targetAlbum = "Discovery"
+        )
+        assertEquals("https://is1-ssl.mzstatic.com/image/thumb/600x600bb.jpg", bestAlbumCover)
+    }
 }

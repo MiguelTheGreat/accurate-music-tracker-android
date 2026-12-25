@@ -17,6 +17,7 @@ import com.musictracker.app.tracking.AndroidSystemPermissionHelper
 import com.musictracker.app.tracking.MusicNotificationListenerService
 import com.musictracker.app.tracking.TrackingDisconnectReason
 import com.musictracker.app.tracking.TrackingHealthNotifier
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import java.util.Locale
@@ -37,53 +38,59 @@ class TrackingWatchdogWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        val prefs = resolvePreferencesStore()
-        val isAccessGranted = permissionGrantedOverride?.invoke()
-            ?: AndroidSystemPermissionHelper(applicationContext).isNotificationAccessGranted()
+        return try {
+            val prefs = resolvePreferencesStore()
+            val isAccessGranted = permissionGrantedOverride?.invoke()
+                ?: AndroidSystemPermissionHelper(applicationContext).isNotificationAccessGranted()
 
-        if (!isAccessGranted) {
-            val everGranted = prefs?.hasEverGrantedNotificationAccess?.first() ?: false
-            if (everGranted) {
-                maybeNotifyDisconnect(
-                    prefs = prefs,
-                    reason = TrackingDisconnectReason.ACCESS_REVOKED
-                )
+            if (!isAccessGranted) {
+                val everGranted = prefs?.hasEverGrantedNotificationAccess?.first() ?: false
+                if (everGranted) {
+                    maybeNotifyDisconnect(
+                        prefs = prefs,
+                        reason = TrackingDisconnectReason.ACCESS_REVOKED
+                    )
+                }
+                return Result.success()
             }
-            return Result.success()
+
+            // Notification Access is granted — remember this so future revocations can alert the user.
+            runCatching { prefs?.markNotificationAccessGranted() }
+
+            if (isCurrentlyConnected()) {
+                // Fast-path: tracking is healthy. Clear any stale alert and exit immediately.
+                cancelNotification()
+                runCatching { prefs?.clearDisconnectAlertCooldown() }
+                return Result.success()
+            }
+
+            // Listener is unbound despite Notification Access being granted.
+            // Try silent recovery first, then verify after a short delay.
+            val shouldForceRebind = inputData.getBoolean(KEY_FORCE_REBIND_ON_FAILURE, false)
+            triggerSilentRebind(force = shouldForceRebind)
+
+            val verifyDelayMs = verificationDelayMsOverride ?: DEFAULT_VERIFICATION_DELAY_MS
+            if (verifyDelayMs > 0L) {
+                delay(verifyDelayMs)
+            }
+
+            if (isCurrentlyConnected()) {
+                cancelNotification()
+                runCatching { prefs?.clearDisconnectAlertCooldown() }
+                return Result.success()
+            }
+
+            // Silent recovery did not restore the binding — notify the user (with 12h cooldown).
+            maybeNotifyDisconnect(
+                prefs = prefs,
+                reason = TrackingDisconnectReason.LISTENER_UNBOUND
+            )
+            Result.success()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            Result.retry()
         }
-
-        // Notification Access is granted — remember this so future revocations can alert the user.
-        prefs?.markNotificationAccessGranted()
-
-        if (isCurrentlyConnected()) {
-            // Fast-path: tracking is healthy. Clear any stale alert and exit immediately.
-            cancelNotification()
-            prefs?.clearDisconnectAlertCooldown()
-            return Result.success()
-        }
-
-        // Listener is unbound despite Notification Access being granted.
-        // Try silent recovery first, then verify after a short delay.
-        val shouldForceRebind = inputData.getBoolean(KEY_FORCE_REBIND_ON_FAILURE, false)
-        triggerSilentRebind(force = shouldForceRebind)
-
-        val verifyDelayMs = verificationDelayMsOverride ?: DEFAULT_VERIFICATION_DELAY_MS
-        if (verifyDelayMs > 0L) {
-            delay(verifyDelayMs)
-        }
-
-        if (isCurrentlyConnected()) {
-            cancelNotification()
-            prefs?.clearDisconnectAlertCooldown()
-            return Result.success()
-        }
-
-        // Silent recovery did not restore the binding — notify the user (with 12h cooldown).
-        maybeNotifyDisconnect(
-            prefs = prefs,
-            reason = TrackingDisconnectReason.LISTENER_UNBOUND
-        )
-        return Result.success()
     }
 
     private fun isCurrentlyConnected(): Boolean {
@@ -121,7 +128,7 @@ class TrackingWatchdogWorker(
         val notified = notifyActionOverride?.invoke(reason)
             ?: TrackingHealthNotifier.showDisconnectAlert(applicationContext, reason)
         if (notified) {
-            prefs?.recordDisconnectAlertSent(nowMs)
+            runCatching { prefs?.recordDisconnectAlertSent(nowMs) }
         }
     }
 

@@ -190,4 +190,16 @@ class TrackingWatchdogWorkerTest {
             TrackingWatchdogScheduler.DEFAULT_REPEAT_MINUTES >= 180L
         )
     }
+
+    @Test
+    fun `unexpected DataStore exception during doWork returns Result_retry instead of crashing`() = runTest {
+        TrackingWatchdogWorker.permissionGrantedOverride = {
+            throw java.io.IOException("Simulated transient storage failure")
+        }
+
+        val worker = TestListenableWorkerBuilder<TrackingWatchdogWorker>(context).build()
+        val result = worker.doWork()
+
+        assertEquals(ListenableWorker.Result.retry(), result)
+    }
 }

@@ -2,8 +2,10 @@ package com.musictracker.app.di
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import com.musictracker.app.data.artwork.ArtworkCacheManager
@@ -63,6 +65,7 @@ class AppContainer(
 
     private val preferencesDataStore: DataStore<Preferences> by lazy {
         PreferenceDataStoreFactory.create(
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
             produceFile = { appContext.preferencesDataStoreFile(PREFERENCES_FILE_NAME) }
         )
     }
@@ -169,10 +172,15 @@ class AppContainer(
     }
 
     val dataExporter: DataExporter by lazy {
+        val resolvedVersion = runCatching {
+            appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "6.1.0"
         DataExporterImpl(
             database = database,
             dbFileProvider = { appContext.getDatabasePath(MusicTrackerDatabase.DATABASE_NAME) },
-            clock = clock
+            clock = clock,
+            appVersion = resolvedVersion,
+            tempDirProvider = { appContext.cacheDir }
         )
     }
 

@@ -3,10 +3,13 @@ package com.musictracker.app.ui
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import com.musictracker.app.domain.model.NowTrackingState
 import com.musictracker.app.ui.navigation.MusicTrackerNavHost
 import com.musictracker.app.ui.navigation.TestTags
@@ -82,6 +85,8 @@ class NavigationAndAccessibilityTest {
         // Switch to Settings
         composeTestRule.onNodeWithTag(TestTags.NAV_TAB_SETTINGS).performClick()
         composeTestRule.onNodeWithTag(TestTags.NAV_TAB_SETTINGS).assertIsSelected()
+        composeTestRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag(TestTags.SETTINGS_NOTIF_STATUS))
         composeTestRule.onNodeWithTag(TestTags.SETTINGS_NOTIF_STATUS).assertIsDisplayed()
 
         // Switch back to Home

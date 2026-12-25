@@ -626,6 +626,7 @@ private fun LiquidWaterModalOverlay(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
+                        onClickLabel = "Close sheet",
                         onClick = requestDismiss
                     )
             )
@@ -778,7 +779,7 @@ private fun LiquidWaterModalOverlay(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .pointerInput(isReduced, flingDismissVelocityPx) {
+                                    .pointerInput(isReduced, flingDismissVelocityPx, requestDismiss, dragReturnSpec) {
                                         val velocityTracker = VelocityTracker()
                                         detectVerticalDragGestures(
                                             onDragStart = {

@@ -232,4 +232,109 @@ class StatsViewModelTest {
             cancelAndIgnoreRemainingEvents()
         }
     }
+
+    @Test
+    fun `getCachedAlbumArtworkFile does not return artwork from a different album by the same artist`() = runTest {
+        val tempDir = java.nio.file.Files.createTempDirectory("stats_vm_album_art").toFile()
+        try {
+            val cacheManager = com.musictracker.app.data.artwork.ArtworkCacheManager(cacheRootDir = tempDir)
+            val artworkRepo = com.musictracker.app.data.artwork.ArtworkRepository(
+                cacheManager = cacheManager,
+                onlineFetcher = com.musictracker.app.data.artwork.OnlineArtworkFetcher(
+                    httpClient = object : com.musictracker.app.data.artwork.ArtworkHttpClient {
+                        override suspend fun getText(url: String): String? = null
+                        override suspend fun getBytes(url: String): ByteArray? = null
+                    }
+                ),
+                onlineArtworkEnabledFlow = kotlinx.coroutines.flow.flowOf(false),
+                ioDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)
+            )
+            // Seed cached artwork for "Artist A" / "Track From Album A"
+            val trackKey = com.musictracker.app.domain.normalization.MusicMetadataNormalizer
+                .buildDedupKey("Artist A", "Track From Album A")
+            val trackDir = java.io.File(tempDir, "tracks").apply { mkdirs() }
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(trackKey.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            java.io.File(trackDir, "$digest.webp").writeBytes(byteArrayOf(1, 2, 3, 4))
+
+            val baseRepo = FakeListeningRepository()
+            val repo = object : com.musictracker.app.data.repository.ListeningRepository by baseRepo {
+                override fun observeTopTracks(sinceEpochMs: Long, limit: Int) =
+                    MutableStateFlow(
+                        listOf(
+                            com.musictracker.app.domain.model.TopTrackStat(
+                                trackId = 1L,
+                                title = "Track From Album A",
+                                artist = "Artist A",
+                                album = "Album A",
+                                artworkUri = null,
+                                totalListenedMs = 180_000L,
+                                playCount = 3
+                            )
+                        )
+                    )
+            }
+
+            val viewModel = StatsViewModel(
+                listeningRepository = repo,
+                clock = FakeTrackerClock(epochMs = Instant.parse("2025-03-15T12:00:00Z").toEpochMilli()),
+                zoneId = ZoneOffset.UTC,
+                artworkRepository = artworkRepo,
+                prewarmDelayMs = Long.MAX_VALUE,
+                ioDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)
+            )
+
+            viewModel.uiState.test {
+                expectMostRecentItem()
+                // Requesting Album B by Artist A must NOT fall back to Album A's track art
+                org.junit.Assert.assertNull(viewModel.getCachedAlbumArtworkFile("Artist A", "Album B"))
+                // Requesting Album A by Artist A SHOULD fall back to Album A's track art
+                org.junit.Assert.assertNotNull(viewModel.getCachedAlbumArtworkFile("Artist A", "Album A"))
+                cancelAndIgnoreRemainingEvents()
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `unsubscribing from uiState stops upstream Room collectors after WhileSubscribed timeout`() = runTest {
+        val baseRepo = FakeListeningRepository()
+        val liveEventsFlow = MutableStateFlow(emptyList<com.musictracker.app.domain.model.ListenEventInsightSample>())
+        val activeAllTimeCollectors = java.util.concurrent.atomic.AtomicInteger(0)
+        val repo = object : com.musictracker.app.data.repository.ListeningRepository by baseRepo {
+            override fun observeAllListenEventTimestamps() = kotlinx.coroutines.flow.flow {
+                activeAllTimeCollectors.incrementAndGet()
+                try {
+                    liveEventsFlow.collect { emit(it) }
+                } finally {
+                    activeAllTimeCollectors.decrementAndGet()
+                }
+            }
+        }
+
+        val viewModel = StatsViewModel(
+            listeningRepository = repo,
+            clock = FakeTrackerClock(epochMs = Instant.parse("2025-03-15T12:00:00Z").toEpochMilli()),
+            zoneId = ZoneOffset.UTC,
+            prewarmDelayMs = Long.MAX_VALUE,
+            ioDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher(testScheduler)
+        )
+
+        viewModel.uiState.test {
+            expectMostRecentItem()
+            assertEquals(1, activeAllTimeCollectors.get())
+            cancelAndIgnoreRemainingEvents()
+        }
+
+        // Advance past uiState (30s) + allTimeSnapshotFlow (30s) stopTimeoutMillis on viewModelScope's scheduler
+        mainDispatcherRule.dispatcher.scheduler.advanceTimeBy(65_000L)
+        mainDispatcherRule.dispatcher.scheduler.runCurrent()
+        assertEquals(
+            "Upstream Room collectors must unsubscribe after WhileSubscribed timeout",
+            0,
+            activeAllTimeCollectors.get()
+        )
+    }
 }

@@ -142,9 +142,15 @@ object AdAndPlaceholderFilter {
             RegexOption.IGNORE_CASE
         )
 
-    private val AD_LABEL_PREFIX_REGEX =
+    private val AD_LABEL_DELIMITED_PREFIX_REGEX =
         Regex(
-            "^(?:(?:advertisement|audio\\s+ad|video\\s+ad|sponsored)(?:\\s*[·•∙●‧|:\\-–—]|\\s*$)|sponsored\\s+by\\b)",
+            "^(?:advertisement|audio\\s+ad|video\\s+ad|sponsored)(?:\\s*[·•∙●‧|:\\-–—]|\\s*$)",
+            RegexOption.IGNORE_CASE
+        )
+
+    private val SPONSORED_BY_PREFIX_REGEX =
+        Regex(
+            "^sponsored\\s+by\\b",
             RegexOption.IGNORE_CASE
         )
 
@@ -182,7 +188,7 @@ object AdAndPlaceholderFilter {
         if (
             AD_COUNT_REGEX.containsMatchIn(normalizedTitle) ||
             AD_TIMER_REGEX.containsMatchIn(normalizedTitle) ||
-            AD_LABEL_PREFIX_REGEX.containsMatchIn(normalizedTitle) ||
+            AD_LABEL_DELIMITED_PREFIX_REGEX.containsMatchIn(normalizedTitle) ||
             PLAY_AFTER_AD_REGEX.containsMatchIn(normalizedTitle)
         ) {
             return true
@@ -220,7 +226,8 @@ object AdAndPlaceholderFilter {
         return normalized in EXACT_AD_ARTISTS ||
             AD_COUNT_REGEX.containsMatchIn(normalized) ||
             AD_TIMER_REGEX.containsMatchIn(normalized) ||
-            AD_LABEL_PREFIX_REGEX.containsMatchIn(normalized) ||
+            AD_LABEL_DELIMITED_PREFIX_REGEX.containsMatchIn(normalized) ||
+            SPONSORED_BY_PREFIX_REGEX.containsMatchIn(normalized) ||
             PLAY_AFTER_AD_REGEX.containsMatchIn(normalized)
     }
 

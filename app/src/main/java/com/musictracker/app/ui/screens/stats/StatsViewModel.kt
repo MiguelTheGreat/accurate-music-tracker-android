@@ -72,7 +72,8 @@ class StatsViewModel(
         repo.getCachedTrackArtworkFile(albumKey)?.let { return it }
         val state = uiState.value
         val matchingTrack = (state.topTracks + state.selectedArtistTopTracks).firstOrNull {
-            it.artist.equals(artist, ignoreCase = true)
+            it.artist.equals(artist, ignoreCase = true) &&
+                it.album.equals(album, ignoreCase = true)
         }
         return matchingTrack?.let {
             repo.getCachedTrackArtworkFile(MusicMetadataNormalizer.buildDedupKey(it.artist, it.title))
@@ -228,7 +229,10 @@ class StatsViewModel(
         .flowOn(ioDispatcher)
         .shareIn(
             scope = viewModelScope,
-            started = SharingStarted.Lazily,
+            started = SharingStarted.WhileSubscribed(
+                stopTimeoutMillis = 30_000L,
+                replayExpirationMillis = Long.MAX_VALUE
+            ),
             replay = 1
         )
 
@@ -309,7 +313,10 @@ class StatsViewModel(
             .flowOn(ioDispatcher)
             .shareIn(
                 scope = scope,
-                started = SharingStarted.Lazily,
+                started = SharingStarted.WhileSubscribed(
+                    stopTimeoutMillis = 60_000L,
+                    replayExpirationMillis = Long.MAX_VALUE
+                ),
                 replay = 1
             )
     }
@@ -487,7 +494,10 @@ class StatsViewModel(
         .flowOn(ioDispatcher)
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.Lazily,
+            started = SharingStarted.WhileSubscribed(
+                stopTimeoutMillis = 30_000L,
+                replayExpirationMillis = Long.MAX_VALUE
+            ),
             initialValue = StatsUiState(isLoading = true)
         )
 

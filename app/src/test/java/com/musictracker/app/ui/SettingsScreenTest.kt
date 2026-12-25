@@ -103,12 +103,20 @@ class SettingsScreenTest {
         }
 
         // Verify permission status cards & deep-link clicks
+        composeTestRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag(TestTags.SETTINGS_NOTIF_STATUS))
         composeTestRule.onNodeWithTag(TestTags.SETTINGS_NOTIF_STATUS).assertTextContains("Active")
+        composeTestRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag(TestTags.SETTINGS_NOTIF_BTN))
         composeTestRule.onNodeWithTag(TestTags.SETTINGS_NOTIF_BTN).performClick()
         assertEquals(1, permissions.openNotificationSettingsCalls)
 
+        composeTestRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag(TestTags.SETTINGS_BATTERY_STATUS))
         composeTestRule.onNodeWithTag(TestTags.SETTINGS_BATTERY_STATUS)
             .assertTextContains("Optimized", substring = true)
+        composeTestRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasTestTag(TestTags.SETTINGS_BATTERY_BTN))
         composeTestRule.onNodeWithTag(TestTags.SETTINGS_BATTERY_BTN).performClick()
         assertEquals(1, permissions.requestBatteryExemptionCalls)
 

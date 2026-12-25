@@ -26,22 +26,20 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.musictracker.app.data.db.SyncPeerEntity
 import com.musictracker.app.data.sync.AndroidDesktopSyncManager
 import com.musictracker.app.data.sync.toPeerConfig
+import com.musictracker.app.sync.SyncPairingPayload
 import com.musictracker.app.ui.components.content.SheetCircleIconButton
 import com.musictracker.app.ui.components.content.StandardMaterialCard
 import com.musictracker.app.ui.components.glass.LiquidGlassSheet
@@ -67,23 +66,107 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private val SyncTimeFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("MMM d, HH:mm")
 
-@OptIn(ExperimentalMaterial3Api::class)
+internal fun isPrivateLanOrTailscaleHost(host: String): Boolean {
+    val trimmed = host.trim()
+    if (trimmed.isEmpty()) return false
+    if (trimmed.any {
+            it == '/' || it == '?' || it == '#' || it == '@' || it == '\\' ||
+                it.isWhitespace() || it.isISOControl()
+        }
+    ) {
+        return false
+    }
+
+    val hasOpeningBracket = trimmed.startsWith("[")
+    val hasClosingBracket = trimmed.endsWith("]")
+    if (hasOpeningBracket != hasClosingBracket) return false
+    val unwrapped = if (hasOpeningBracket) {
+        trimmed.substring(1, trimmed.length - 1).lowercase(Locale.ROOT)
+    } else {
+        trimmed.lowercase(Locale.ROOT)
+    }
+    if (unwrapped.isEmpty()) return false
+
+    if (unwrapped.contains(':')) {
+        val ipv6 = if (unwrapped.startsWith("fe80:") && unwrapped.contains('%')) {
+            val zoneIndex = unwrapped.indexOf('%')
+            if (zoneIndex == unwrapped.lastIndex) return false
+            unwrapped.substring(0, zoneIndex)
+        } else {
+            unwrapped
+        }
+        if (ipv6 == "::1") return true
+        if (ipv6.count { it == ':' } < 2) return false
+        if (!ipv6.all { it in '0'..'9' || it in 'a'..'f' || it == ':' }) return false
+        val firstHextet = ipv6.substringBefore(':')
+        if (firstHextet.length != 4) return false
+        val firstGroup = firstHextet.toIntOrNull(16) ?: return false
+        // IPv6 link-local (fe80::/10) or unique local (fc00::/7)
+        return firstGroup in 0xfe80..0xfebf || firstGroup in 0xfc00..0xfdff
+    }
+
+    if (hasOpeningBracket) return false
+    if (unwrapped == "localhost") return true
+
+    val privateSuffixes = listOf(".local", ".lan", ".home", ".ts.net")
+    val matchedSuffix = privateSuffixes.firstOrNull { unwrapped.endsWith(it) }
+    if (matchedSuffix != null) {
+        if (unwrapped.length <= matchedSuffix.length) return false
+        if (unwrapped.startsWith(".") || unwrapped.endsWith(".") || unwrapped.contains("..")) return false
+        val labels = unwrapped.split('.')
+        return labels.all { label ->
+            label.length in 1..63 &&
+                !label.startsWith('-') &&
+                !label.endsWith('-') &&
+                label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
+        }
+    }
+
+    // IPv4 RFC1918, loopback, link-local, and Tailscale CGNAT (100.64.0.0/10)
+    val octets = unwrapped.split('.')
+    if (octets.size == 4) {
+        if (octets.any { it.length !in 1..3 || !it.all { ch -> ch in '0'..'9' } }) return false
+        val o0 = octets[0].toIntOrNull() ?: return false
+        val o1 = octets[1].toIntOrNull() ?: return false
+        val o2 = octets[2].toIntOrNull() ?: return false
+        val o3 = octets[3].toIntOrNull() ?: return false
+        if (o0 !in 0..255 || o1 !in 0..255 || o2 !in 0..255 || o3 !in 0..255) return false
+        return when {
+            o0 == 10 -> true
+            o0 == 127 -> true
+            o0 == 192 && o1 == 168 -> true
+            o0 == 172 && o1 in 16..31 -> true
+            o0 == 169 && o1 == 254 -> true
+            o0 == 100 && o1 in 64..127 -> true
+            else -> false
+        }
+    }
+    return false
+}
+
 @Composable
 fun DesktopSyncSheet(
     syncManager: AndroidDesktopSyncManager,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    pendingPairingPayload: String? = null,
+    onConsumePendingPairingPayload: () -> Unit = {}
 ) {
     val uiState by syncManager.uiState.collectAsStateWithLifecycle()
     val colors = LiquidGlassTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
 
-    var pairingInput by remember { mutableStateOf("") }
-    var manualEndpointInput by remember { mutableStateOf("") }
+    var pairingInput by rememberSaveable { mutableStateOf("") }
+    var manualEndpointInput by rememberSaveable { mutableStateOf("") }
+    val parsedPendingPayload = remember(pendingPairingPayload) {
+        pendingPairingPayload?.let { raw ->
+            runCatching { SyncPairingPayload.decode(raw) }.getOrNull()
+        }
+    }
 
     com.musictracker.app.ui.components.glass.LiquidWaterModal(
         onDismiss = onDismiss,
@@ -121,6 +204,21 @@ fun DesktopSyncSheet(
                     icon = Icons.Rounded.Close,
                     contentDescription = "Close PC sync sheet",
                     onClick = requestDismiss
+                )
+            }
+
+            if (pendingPairingPayload != null) {
+                PendingDeepLinkPairingCard(
+                    parsedPayload = parsedPendingPayload,
+                    isBusy = uiState.isSyncing,
+                    onConfirm = {
+                        val raw = pendingPairingPayload
+                        onConsumePendingPairingPayload()
+                        scope.launch {
+                            syncManager.pairAndSyncFromQr(raw)
+                        }
+                    },
+                    onCancel = onConsumePendingPairingPayload
                 )
             }
 
@@ -659,3 +757,113 @@ private fun Modifier.syncLiftedNestedGlass(
         .background(liftOverlay)
         .border(width = borderWidth, brush = fresnelRim, shape = shape)
 }
+
+@Composable
+private fun PendingDeepLinkPairingCard(
+    parsedPayload: SyncPairingPayload?,
+    isBusy: Boolean,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val colors = LiquidGlassTheme.colors
+    val isLocalHost = parsedPayload?.let { isPrivateLanOrTailscaleHost(it.host) } ?: false
+    val accent = if (parsedPayload == null || !isLocalHost) colors.accentRed else colors.accentBlue
+
+    StandardMaterialCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("desktop_sync_pending_confirm_card"),
+        contentPadding = PaddingValues(14.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Confirm PC pairing",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = accent
+            )
+
+            if (parsedPayload == null) {
+                Text(
+                    text = "The incoming sync link is invalid or incomplete. Cancel and scan a fresh QR code from Collecto PC.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.labelSecondary
+                )
+            } else {
+                Text(
+                    text = "Pair and sync your listening history with:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.labelSecondary
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = parsedPayload.deviceName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.labelPrimary
+                    )
+                    Text(
+                        text = "${parsedPayload.host}:${parsedPayload.port}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.labelSecondary
+                    )
+                }
+
+                if (!isLocalHost) {
+                    Text(
+                        text = "Warning: This address is not on a private local Wi-Fi or Tailscale network. Only pair if you explicitly trust this host.",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.accentRed,
+                        modifier = Modifier.testTag("desktop_sync_non_lan_warning")
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.standardCardElevatedFill)
+                        .border(0.75.dp, colors.standardCardBorder, RoundedCornerShape(12.dp))
+                        .clickable(onClick = onCancel)
+                        .testTag("desktop_sync_confirm_cancel"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Cancel",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.labelPrimary
+                    )
+                }
+
+                if (parsedPayload != null) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(accent.copy(alpha = 0.18f))
+                            .border(0.75.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                            .clickable(enabled = !isBusy, onClick = onConfirm)
+                            .testTag("desktop_sync_confirm_pair"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Pair & Sync",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accent
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

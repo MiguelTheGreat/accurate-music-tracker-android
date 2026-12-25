@@ -229,9 +229,8 @@ class OnlineArtworkFetcher(
     }
 
     suspend fun downloadImageBytes(url: String): ByteArray? {
-        val trimmed = url.trim()
-        if (!isHttpUrl(trimmed)) return null
-        return httpClient.getBytes(trimmed)
+        val safeUrl = normalizeHttpsUrl(url) ?: return null
+        return httpClient.getBytes(safeUrl)
     }
 
     internal fun parseDeezerArtistImageUrl(jsonText: String): String? {
@@ -281,12 +280,8 @@ class OnlineArtworkFetcher(
                 }
             }
             val chosen = bestObj ?: return null
-            val rawUrl = chosen.optString("artworkUrl100").trim()
-            val coverUrl = if (isHttpUrl(rawUrl)) {
-                rawUrl.replace("100x100bb", "600x600bb")
-            } else {
-                null
-            }
+            val coverUrl = normalizeHttpsUrl(chosen.optString("artworkUrl100"))
+                ?.replace("100x100bb", "600x600bb")
             val genre = chosen.optString("primaryGenreName").trim().ifBlank { null }
             val trackCount = chosen.optInt("trackCount", -1).takeIf { it > 0 }
             val trackNumber = chosen.optInt("trackNumber", -1).takeIf { it > 0 }
@@ -621,9 +616,8 @@ class OnlineArtworkFetcher(
                         albumArtist = item.optString("artistName").trim().ifBlank { null }
                         genre = item.optString("primaryGenreName").trim().ifBlank { null }
                         declaredTrackCount = item.optInt("trackCount", -1).takeIf { it > 0 }
-                        val rawUrl = item.optString("artworkUrl100").trim()
-                        if (isHttpUrl(rawUrl)) {
-                            coverUrl = rawUrl.replace("100x100bb", "600x600bb")
+                        normalizeHttpsUrl(item.optString("artworkUrl100"))?.let { normalized ->
+                            coverUrl = normalized.replace("100x100bb", "600x600bb")
                         }
                     }
                     "track" -> {
@@ -713,8 +707,7 @@ class OnlineArtworkFetcher(
             var bestScore = Int.MIN_VALUE
             for (i in 0 until results.length()) {
                 val item = results.optJSONObject(i) ?: continue
-                val rawUrl = item.optString("artworkUrl100").trim()
-                if (!isHttpUrl(rawUrl)) continue
+                val normalizedUrl = normalizeHttpsUrl(item.optString("artworkUrl100")) ?: continue
                 val candArtist = normalizeTitleForMatch(item.optString("artistName").orEmpty())
                 val artistScore = scoreArtistMatch(candArtist, normTargetArtist)
                 if (normTargetArtist != null && artistScore < 0) continue
@@ -722,7 +715,7 @@ class OnlineArtworkFetcher(
                 val score = scoreAlbumCandidate(title, targetAlbum) + artistScore
                 if (score > bestScore) {
                     bestScore = score
-                    bestUrl = rawUrl.replace("100x100bb", "600x600bb")
+                    bestUrl = normalizedUrl.replace("100x100bb", "600x600bb")
                 }
             }
             bestUrl
@@ -790,12 +783,20 @@ class OnlineArtworkFetcher(
 
     private fun firstValidHttpUrl(vararg candidates: String?): String? {
         for (candidate in candidates) {
-            val trimmed = candidate?.trim().orEmpty()
-            if (isHttpUrl(trimmed)) {
-                return trimmed
-            }
+            val normalized = normalizeHttpsUrl(candidate)
+            if (normalized != null) return normalized
         }
         return null
+    }
+
+    internal fun normalizeHttpsUrl(url: String?): String? {
+        val trimmed = url?.trim().orEmpty()
+        if (!isHttpUrl(trimmed)) return null
+        return if (trimmed.startsWith("http://", ignoreCase = true)) {
+            "https://" + trimmed.substring("http://".length)
+        } else {
+            trimmed
+        }
     }
 
     private fun isHttpUrl(url: String): Boolean =

@@ -154,7 +154,11 @@ fun HomeRoute(
     onConsumeIncomingOpenDiscover: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val baseUiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val remoteLivePresence by viewModel.remoteLivePresence.collectAsStateWithLifecycle()
+    val uiState = remember(baseUiState, remoteLivePresence) {
+        baseUiState.copy(remoteLivePresence = remoteLivePresence)
+    }
     val context = LocalContext.current
 
     val resumeScope = androidx.compose.runtime.rememberCoroutineScope()

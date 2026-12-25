@@ -7,6 +7,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import com.musictracker.app.domain.model.MediaMetadataSnapshot
 import com.musictracker.app.domain.model.PlaybackStateSnapshot
@@ -15,6 +17,7 @@ import com.musictracker.app.e2e.harness.E2eTestEnvironment
 import com.musictracker.app.e2e.harness.FakeMediaControllerDriver
 import com.musictracker.app.e2e.harness.FakeSystemPermissionHelper
 import com.musictracker.app.e2e.harness.scrollToTag
+import com.musictracker.app.e2e.harness.scrollToText
 import com.musictracker.app.e2e.harness.setLiquidGlassContent
 import com.musictracker.app.e2e.harness.waitUntilIdle
 import com.musictracker.app.tracking.InstalledAppInfo
@@ -128,6 +131,9 @@ class T3AllowlistToLiveUiE2eTest {
 
         val spotifySwitchTag = TestTags.settingsAllowlistSwitch("com.spotify.music")
         composeRule.scrollToTag(spotifySwitchTag)
+        composeRule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[0]
+            .performTouchInput { swipeUp() }
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag(spotifySwitchTag).performClick()
 
         // Coordinator detaches Spotify and finalizes the 15s session into Room
@@ -142,6 +148,7 @@ class T3AllowlistToLiveUiE2eTest {
 
         composeRule.onNodeWithText("Nothing Playing").assertIsDisplayed()
         composeRule.onNodeWithTag(TestTags.HOME_RECENT_LIST).assertIsDisplayed()
+        composeRule.scrollToText("Time")
         composeRule.onNodeWithText("Time").assertIsDisplayed()
     }
 }

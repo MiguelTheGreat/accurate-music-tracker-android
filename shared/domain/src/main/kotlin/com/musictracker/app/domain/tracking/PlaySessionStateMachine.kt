@@ -46,7 +46,8 @@ class PlaySessionStateMachine(
         var lastPlayingPositionMs: Long = 0L,
         var lastPositionUpdateElapsedMs: Long = 0L,
         var lastRealProgressElapsedMs: Long = 0L,
-        var lastPlaybackSpeed: Float = 1.0f
+        var lastPlaybackSpeed: Float = 1.0f,
+        var pausedByOverrunOrStall: Boolean = false
     ) {
         fun toNowTrackingState(): NowTrackingState = NowTrackingState(
             sourcePackage = identity.sourcePackage,
@@ -64,6 +65,11 @@ class PlaySessionStateMachine(
         )
     }
 
+    private data class FrozenFinalization(
+        val dedupKey: String,
+        val positionMs: Long
+    )
+
     private val lock = Any()
     private val _nowTracking = MutableStateFlow<NowTrackingState?>(null)
     override val nowTracking: StateFlow<NowTrackingState?> = _nowTracking.asStateFlow()
@@ -71,6 +77,7 @@ class PlaySessionStateMachine(
     private var currentSession: SessionRecord? = null
     private val latestMetadataByPackage = mutableMapOf<String, MediaMetadataSnapshot>()
     private val latestStateByPackage = mutableMapOf<String, PlaybackStateSnapshot>()
+    private val frozenAfterOverrunOrStallByPackage = mutableMapOf<String, FrozenFinalization>()
 
     override fun onPlaybackEvent(event: PlaybackEvent): List<CompletedListenSession> =
         synchronized(lock) {
@@ -164,6 +171,7 @@ class PlaySessionStateMachine(
 
             latestMetadataByPackage.remove(pkg)
             latestStateByPackage.remove(pkg)
+            frozenAfterOverrunOrStallByPackage.remove(pkg)
 
             if (currentSession?.identity?.sourcePackage == pkg) {
                 finalizeOrDiscardCurrent(now, isLoopRestart = false, emitted = emitted)
@@ -180,6 +188,7 @@ class PlaySessionStateMachine(
 
             latestMetadataByPackage.clear()
             latestStateByPackage.clear()
+            frozenAfterOverrunOrStallByPackage.clear()
             finalizeOrDiscardCurrent(now, isLoopRestart = false, emitted = emitted)
 
             publishNowTracking()
@@ -200,6 +209,7 @@ class PlaySessionStateMachine(
                 finalizeOrDiscardCurrent(now, isLoopRestart = false, emitted = emitted)
             }
             latestMetadataByPackage.remove(pkg)
+            frozenAfterOverrunOrStallByPackage.remove(pkg)
             return false
         }
 
@@ -214,6 +224,7 @@ class PlaySessionStateMachine(
             rawArtist = metadata.artist.trim()
         )
         val incomingNorm = normalizer.normalize(incomingIdentity.rawTitle, incomingIdentity.rawArtist)
+        clearFrozenSuppressionIfDifferentTrack(pkg, incomingNorm.dedupKey)
         val session = currentSession
 
         return when {
@@ -250,7 +261,8 @@ class PlaySessionStateMachine(
                 val latestState = latestStateByPackage[pkg]
                 if (
                     latestState?.status == PlaybackStatus.PLAYING &&
-                    !isStalePreExistingPlayingState(latestState, metadata.durationMs, now)
+                    !isStalePreExistingPlayingState(latestState, metadata.durationMs, now) &&
+                    !isSuppressedFrozenStart(pkg, metadata, latestState)
                 ) {
                     startNewSession(
                         pkg = pkg,
@@ -267,7 +279,8 @@ class PlaySessionStateMachine(
                 val latestState = latestStateByPackage[pkg]
                 if (
                     latestState?.status == PlaybackStatus.PLAYING &&
-                    !isStalePreExistingPlayingState(latestState, metadata.durationMs, now)
+                    !isStalePreExistingPlayingState(latestState, metadata.durationMs, now) &&
+                    !isSuppressedFrozenStart(pkg, metadata, latestState)
                 ) {
                     finalizeOrDiscardCurrent(now, isLoopRestart = false, emitted = emitted)
                     startNewSession(
@@ -290,6 +303,7 @@ class PlaySessionStateMachine(
         emitted: MutableList<CompletedListenSession>
     ) {
         latestStateByPackage[pkg] = state
+        updateFrozenSuppressionForState(pkg, state)
         val session = currentSession
 
         when {
@@ -299,7 +313,8 @@ class PlaySessionStateMachine(
                     if (
                         meta != null &&
                         !AdAndPlaceholderFilter.isAdOrPlaceholder(meta) &&
-                        !isStalePreExistingPlayingState(state, meta.durationMs, now)
+                        !isStalePreExistingPlayingState(state, meta.durationMs, now) &&
+                        !isSuppressedFrozenStart(pkg, meta, state)
                     ) {
                         finalizeOrDiscardCurrent(now, isLoopRestart = false, emitted = emitted)
                         startNewSession(
@@ -319,7 +334,8 @@ class PlaySessionStateMachine(
                     if (
                         meta != null &&
                         !AdAndPlaceholderFilter.isAdOrPlaceholder(meta) &&
-                        !isStalePreExistingPlayingState(state, meta.durationMs, now)
+                        !isStalePreExistingPlayingState(state, meta.durationMs, now) &&
+                        !isSuppressedFrozenStart(pkg, meta, state)
                     ) {
                         startNewSession(
                             pkg = pkg,
@@ -363,6 +379,7 @@ class PlaySessionStateMachine(
                 )
             }
             latestMetadataByPackage.remove(pkg)
+            frozenAfterOverrunOrStallByPackage.remove(pkg)
             if (state != null) {
                 latestStateByPackage[pkg] = state
             }
@@ -370,26 +387,30 @@ class PlaySessionStateMachine(
         }
 
         val validMeta = metadata?.takeIf { it.title.isNotBlank() }
+        val incomingIdentity = validMeta?.let {
+            TrackIdentity(
+                sourcePackage = pkg,
+                rawTitle = it.title.trim(),
+                rawArtist = it.artist.trim()
+            )
+        }
+        val incomingDedupKey = incomingIdentity?.let {
+            normalizer.normalize(it.rawTitle, it.rawArtist).dedupKey
+        }
         if (validMeta != null) {
             latestMetadataByPackage[pkg] = validMeta
+            if (incomingDedupKey != null) {
+                clearFrozenSuppressionIfDifferentTrack(pkg, incomingDedupKey)
+            }
         }
         if (state != null) {
             latestStateByPackage[pkg] = state
+            updateFrozenSuppressionForState(pkg, state)
         }
 
         var metadataPatched = false
         val session = currentSession
         if (session != null && session.identity.sourcePackage == pkg) {
-            val incomingIdentity = validMeta?.let {
-                TrackIdentity(
-                    sourcePackage = pkg,
-                    rawTitle = it.title.trim(),
-                    rawArtist = it.artist.trim()
-                )
-            }
-            val incomingDedupKey = incomingIdentity?.let {
-                normalizer.normalize(it.rawTitle, it.rawArtist).dedupKey
-            }
             if (
                 incomingIdentity != null &&
                 incomingDedupKey != null &&
@@ -431,7 +452,8 @@ class PlaySessionStateMachine(
                 if (
                     effectiveMeta != null &&
                     !AdAndPlaceholderFilter.isAdOrPlaceholder(effectiveMeta) &&
-                    !isStalePreExistingPlayingState(state, effectiveMeta.durationMs, now)
+                    !isStalePreExistingPlayingState(state, effectiveMeta.durationMs, now) &&
+                    !isSuppressedFrozenStart(pkg, effectiveMeta, state)
                 ) {
                     if (session != null) {
                         finalizeOrDiscardCurrent(now, isLoopRestart = false, emitted = emitted)
@@ -460,6 +482,7 @@ class PlaySessionStateMachine(
                 val effectiveEnd = resolveEffectiveEnd(session, now, state)
                 closePlayingSegment(session, effectiveEnd)
                 promoteIfEligible(session, effectiveEnd)
+                session.pausedByOverrunOrStall = false
                 if (session.pausedSinceElapsedMs == null) {
                     session.pausedSinceElapsedMs = effectiveEnd
                 }
@@ -470,6 +493,7 @@ class PlaySessionStateMachine(
                 val stallEnd = session.lastRealProgressElapsedMs.coerceAtMost(now)
                 closePlayingSegment(session, stallEnd)
                 promoteIfEligible(session, stallEnd)
+                session.pausedByOverrunOrStall = true
                 if (session.pausedSinceElapsedMs == null) {
                     session.pausedSinceElapsedMs = now
                 }
@@ -519,13 +543,20 @@ class PlaySessionStateMachine(
                         lastPlaybackSpeed = state.playbackSpeed.takeIf { it > 0.05f && it.isFinite() } ?: 1.0f
                     )
                 } else {
-                    if (session.segmentStartElapsedMs == null) {
-                        session.segmentStartElapsedMs = now
-                        session.lastRealProgressElapsedMs = now
+                    val positionChanged = state.positionMs >= 0L && state.positionMs != session.lastPlayingPositionMs
+                    if (session.segmentStartElapsedMs == null && session.pausedByOverrunOrStall && !positionChanged) {
+                        checkIdlePauseTimeout(now, emitted)
+                    } else {
+                        val resumedFromPause = session.segmentStartElapsedMs == null && !session.pausedByOverrunOrStall
+                        if (session.segmentStartElapsedMs == null) {
+                            session.segmentStartElapsedMs = now
+                            session.lastRealProgressElapsedMs = now
+                        }
+                        session.pausedSinceElapsedMs = null
+                        session.pausedByOverrunOrStall = false
+                        updatePlayingTelemetry(session, state, now, resumedFromPause = resumedFromPause)
+                        promoteIfEligible(session, now)
                     }
-                    session.pausedSinceElapsedMs = null
-                    updatePlayingTelemetry(session, state, now)
-                    promoteIfEligible(session, now)
                 }
             }
 
@@ -537,6 +568,7 @@ class PlaySessionStateMachine(
                 val effectiveEnd = resolveEffectiveEnd(session, now, state)
                 closePlayingSegment(session, effectiveEnd)
                 promoteIfEligible(session, effectiveEnd)
+                session.pausedByOverrunOrStall = false
                 if (isNearEndPause(session, state)) {
                     finalizeOrDiscardCurrent(now, isLoopRestart = false, emitted = emitted, state = state)
                 } else {
@@ -629,6 +661,7 @@ class PlaySessionStateMachine(
         val projectedEnd = (projectedTrackEndMs(session, state) ?: now).coerceAtMost(now)
         closePlayingSegment(session, projectedEnd)
         promoteIfEligible(session, projectedEnd)
+        session.pausedByOverrunOrStall = true
         if (session.pausedSinceElapsedMs == null) {
             session.pausedSinceElapsedMs = projectedEnd
         }
@@ -656,15 +689,17 @@ class PlaySessionStateMachine(
     private fun updatePlayingTelemetry(
         session: SessionRecord,
         state: PlaybackStateSnapshot,
-        now: Long
+        now: Long,
+        resumedFromPause: Boolean = false
     ) {
         if (state.lastPositionUpdateTimeMs > 0L &&
             state.lastPositionUpdateTimeMs < session.lastPositionUpdateElapsedMs
         ) {
             return
         }
+        val positionChanged = state.positionMs >= 0L && state.positionMs != session.lastPlayingPositionMs
         if (state.positionMs >= 0L) {
-            if (state.positionMs != session.lastPlayingPositionMs) {
+            if (positionChanged) {
                 session.lastRealProgressElapsedMs =
                     if (state.lastPositionUpdateTimeMs > 0L) state.lastPositionUpdateTimeMs else now
             }
@@ -675,6 +710,13 @@ class PlaySessionStateMachine(
                 session.lastRealProgressElapsedMs = state.lastPositionUpdateTimeMs
             }
             session.lastPositionUpdateElapsedMs = state.lastPositionUpdateTimeMs
+        } else if (
+            state.lastPositionUpdateTimeMs <= 0L &&
+            state.positionMs >= 0L &&
+            (positionChanged || resumedFromPause || session.lastPositionUpdateElapsedMs == 0L) &&
+            now > session.lastPositionUpdateElapsedMs
+        ) {
+            session.lastPositionUpdateElapsedMs = now
         }
         if (state.playbackSpeed > 0.05f && state.playbackSpeed.isFinite()) {
             session.lastPlaybackSpeed = state.playbackSpeed
@@ -743,12 +785,53 @@ class PlaySessionStateMachine(
         }
     }
 
+    private fun updateFrozenSuppressionForState(pkg: String, state: PlaybackStateSnapshot) {
+        val frozen = frozenAfterOverrunOrStallByPackage[pkg] ?: return
+        val isActivelyPlayingState = state.status == PlaybackStatus.PLAYING &&
+            state.playbackSpeed.isFinite() &&
+            state.playbackSpeed > 0f
+        if (!isActivelyPlayingState || (state.positionMs >= 0L && state.positionMs != frozen.positionMs)) {
+            frozenAfterOverrunOrStallByPackage.remove(pkg)
+        }
+    }
+
+    private fun clearFrozenSuppressionIfDifferentTrack(pkg: String, incomingDedupKey: String) {
+        val frozen = frozenAfterOverrunOrStallByPackage[pkg] ?: return
+        if (incomingDedupKey != frozen.dedupKey) {
+            frozenAfterOverrunOrStallByPackage.remove(pkg)
+        }
+    }
+
+    private fun isSuppressedFrozenStart(
+        pkg: String,
+        metadata: MediaMetadataSnapshot,
+        state: PlaybackStateSnapshot?
+    ): Boolean {
+        val frozen = frozenAfterOverrunOrStallByPackage[pkg] ?: return false
+        val incomingDedupKey = normalizer.normalize(metadata.title.trim(), metadata.artist.trim()).dedupKey
+        if (incomingDedupKey != frozen.dedupKey) {
+            frozenAfterOverrunOrStallByPackage.remove(pkg)
+            return false
+        }
+        val pos = state?.positionMs ?: -1L
+        if (pos >= 0L && pos != frozen.positionMs) {
+            frozenAfterOverrunOrStallByPackage.remove(pkg)
+            return false
+        }
+        return true
+    }
+
     private fun checkIdlePauseTimeout(now: Long, emitted: MutableList<CompletedListenSession>) {
         val session = currentSession ?: return
         if (session.segmentStartElapsedMs != null) return
         val pausedSince = session.pausedSinceElapsedMs ?: return
         if ((now - pausedSince).coerceAtLeast(0L) >= idlePauseTimeoutMs) {
-            finalizeOrDiscardCurrent(now, isLoopRestart = false, emitted = emitted)
+            finalizeOrDiscardCurrent(
+                now = now,
+                isLoopRestart = false,
+                emitted = emitted,
+                fromIdlePauseTimeout = true
+            )
         }
     }
 
@@ -756,13 +839,21 @@ class PlaySessionStateMachine(
         now: Long,
         isLoopRestart: Boolean,
         emitted: MutableList<CompletedListenSession>,
-        state: PlaybackStateSnapshot? = null
+        state: PlaybackStateSnapshot? = null,
+        fromIdlePauseTimeout: Boolean = false
     ) {
         val session = currentSession ?: return
         val effectiveEnd = resolveEffectiveEnd(session, now, state)
         closePlayingSegment(session, effectiveEnd)
         promoteIfEligible(session, effectiveEnd)
         currentSession = null
+
+        if (fromIdlePauseTimeout && session.pausedByOverrunOrStall && !isLoopRestart) {
+            frozenAfterOverrunOrStallByPackage[session.identity.sourcePackage] = FrozenFinalization(
+                dedupKey = session.dedupKey,
+                positionMs = session.lastPlayingPositionMs
+            )
+        }
 
         if (session.phase == Phase.ACTIVE && session.accumulatedMs > 0L) {
             val actualMs = session.accumulatedMs
@@ -806,6 +897,7 @@ class PlaySessionStateMachine(
         now: Long,
         state: PlaybackStateSnapshot? = null
     ) {
+        frozenAfterOverrunOrStallByPackage.remove(pkg)
         val identity = TrackIdentity(
             sourcePackage = pkg,
             rawTitle = metadata.title.trim(),

@@ -166,12 +166,20 @@ class LanSyncIntegrationTest {
             )
 
             // 4. Encrypted /sync/live WebSocket presence stream
+            val firstSnapshotReceived = kotlinx.coroutines.CompletableDeferred<Unit>()
             val collectedDeferred = async {
                 withTimeout(5_000L) {
-                    client.observeLivePresence(peer).take(2).toList()
+                    val received = mutableListOf<LivePresenceSnapshot>()
+                    client.observeLivePresence(peer).take(2).collect { snap ->
+                        received += snap
+                        if (!firstSnapshotReceived.isCompleted) {
+                            firstSnapshotReceived.complete(Unit)
+                        }
+                    }
+                    received
                 }
             }
-            delay(150L)
+            withTimeout(5_000L) { firstSnapshotReceived.await() }
             presenceFlow.value = LivePresenceSnapshot(
                 deviceId = "windows-pc",
                 deviceName = "Miguel's PC",

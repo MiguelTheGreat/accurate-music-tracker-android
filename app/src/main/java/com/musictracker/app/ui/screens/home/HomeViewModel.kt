@@ -48,7 +48,8 @@ class HomeViewModel(
     private val suggestedPlayerFlow: StateFlow<SuggestedPlayer?> = MutableStateFlow(null),
     private val allowlistRepository: AllowlistRepository? = null,
     private val onTogglePlayPauseAction: () -> Boolean = { false },
-    private val desktopSyncManager: AndroidDesktopSyncManager? = null
+    private val desktopSyncManager: AndroidDesktopSyncManager? = null,
+    private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
 
     private val isNotificationAccessGrantedFlow = MutableStateFlow(
@@ -152,8 +153,9 @@ class HomeViewModel(
         }
     }
 
-    private val remoteLivePresenceFlow: Flow<LivePresenceSnapshot?> =
-        desktopSyncManager?.remoteLivePresence ?: flowOf(null)
+    val remoteLivePresence: StateFlow<LivePresenceSnapshot?> =
+        desktopSyncManager?.remoteLivePresence
+            ?: MutableStateFlow(null)
 
     private val coreUiStateFlow: Flow<HomeUiState> = combine(
         baseUiStateFlow,
@@ -214,13 +216,8 @@ class HomeViewModel(
         }
     }
 
-    val uiState: StateFlow<HomeUiState> = combine(
-        coreUiStateFlow,
-        remoteLivePresenceFlow
-    ) { state, remotePresence ->
-        state.copy(remoteLivePresence = remotePresence)
-    }
-        .flowOn(Dispatchers.IO)
+    val uiState: StateFlow<HomeUiState> = coreUiStateFlow
+        .flowOn(ioDispatcher)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Lazily,

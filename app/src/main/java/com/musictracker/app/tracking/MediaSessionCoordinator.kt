@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -391,15 +392,19 @@ class MediaSessionCoordinator(
 
         val albumLower = snapshot.album.trim().lowercase(java.util.Locale.ROOT)
         val artistLower = snapshot.artist.trim().lowercase(java.util.Locale.ROOT)
-        // Coalesce latest bitmap so late real-cover upgrades arriving while an earlier capture is
-        // in flight are never silently dropped.
-        pendingArtworkCaptures[dedupKey] = PendingArtworkCapture(
-            bitmap = bitmap,
-            albumLower = albumLower,
-            artistLower = artistLower
-        )
-        if (!inFlightArtworkCaptures.add(dedupKey)) return
-        launchTrackArtworkDrain(repo = repo, dedupKey = dedupKey)
+        // Coalesce latest bitmap atomically so late real-cover upgrades arriving while an earlier
+        // capture is in flight or draining are never lost or overwritten out of order.
+        val shouldLaunch = synchronized(artworkCaptureLock) {
+            pendingArtworkCaptures[dedupKey] = PendingArtworkCapture(
+                bitmap = bitmap,
+                albumLower = albumLower,
+                artistLower = artistLower
+            )
+            inFlightArtworkCaptures.add(dedupKey)
+        }
+        if (shouldLaunch) {
+            launchTrackArtworkDrain(repo = repo, dedupKey = dedupKey)
+        }
     }
 
     private fun launchTrackArtworkDrain(
@@ -407,9 +412,17 @@ class MediaSessionCoordinator(
         dedupKey: String
     ) {
         scope.launch(ioDispatcher) {
+            var exitedCleanly = false
             try {
                 while (true) {
-                    val pending = pendingArtworkCaptures.remove(dedupKey) ?: break
+                    val pending = synchronized(artworkCaptureLock) {
+                        val next = pendingArtworkCaptures.remove(dedupKey)
+                        if (next == null) {
+                            inFlightArtworkCaptures.remove(dedupKey)
+                            exitedCleanly = true
+                        }
+                        next
+                    } ?: break
                     if (pending.bitmap.isRecycled) continue
                     artworkCaptureMutex.withLock {
                         if (pending.bitmap.isRecycled) return@withLock
@@ -429,11 +442,19 @@ class MediaSessionCoordinator(
                     Log.w(TAG, "Failed to cache playback artwork bitmap", t)
                 }
             } finally {
-                inFlightArtworkCaptures.remove(dedupKey)
-                val late = pendingArtworkCaptures.remove(dedupKey)
-                if (late != null && !late.bitmap.isRecycled) {
-                    pendingArtworkCaptures[dedupKey] = late
-                    if (inFlightArtworkCaptures.add(dedupKey)) {
+                if (!exitedCleanly) {
+                    val shouldRelaunch = synchronized(artworkCaptureLock) {
+                        val hasPending = pendingArtworkCaptures[dedupKey]
+                            ?.let { !it.bitmap.isRecycled } == true
+                        if (hasPending && scope.isActive) {
+                            true
+                        } else {
+                            pendingArtworkCaptures.remove(dedupKey)
+                            inFlightArtworkCaptures.remove(dedupKey)
+                            false
+                        }
+                    }
+                    if (shouldRelaunch) {
                         launchTrackArtworkDrain(repo = repo, dedupKey = dedupKey)
                     }
                 }
